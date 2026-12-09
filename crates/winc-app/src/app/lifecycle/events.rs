@@ -188,16 +188,35 @@ impl ApplicationHandler<UserEvent> for App {
         })
         .collect();
 
-        let fonts = self.frame.fonts.clone();
-        let renderer =
-            match Renderer::with_font_system(window.clone(), self.palette.frame_bg, fonts) {
-                Ok(renderer) => renderer,
-                Err(e) => {
-                    eprintln!("winc: 无法初始化渲染：{e}");
-                    self.give_up_window(event_loop);
-                    return;
+        #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+        let renderer = winc_gpu_platform::Presenter::new(window.clone())
+            .map_err(|error| error.to_string())
+            .and_then(|presenter| {
+                if std::env::var_os("WINC_FRAME_LOG").is_some() {
+                    let adapter = presenter.adapter_info();
+                    eprintln!(
+                        "winc: GPU surface uses {:?} ({})",
+                        adapter.backend, adapter.name
+                    );
                 }
-            };
+                Renderer::with_gpu_font_system(
+                    window.clone(),
+                    self.palette.frame_bg,
+                    self.frame.fonts.clone(),
+                    presenter,
+                )
+                .map_err(|error| error.to_string())
+            });
+        #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+        let renderer = Err::<Renderer, _>("GPU presentation is unsupported on this platform");
+        let renderer = match renderer {
+            Ok(renderer) => renderer,
+            Err(error) => {
+                eprintln!("winc: 无法初始化渲染：{error}");
+                self.give_up_window(event_loop);
+                return;
+            }
+        };
 
         #[cfg(test)]
         let renderer = FrameRenderer::unpooled(renderer);

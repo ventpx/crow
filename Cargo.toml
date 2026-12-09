@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "xtask"]
+members = ["crates/*", "xtask", "vendor/winc-gpu-platform"]
 default-members = ["crates/winc"]
 
 [workspace.package]
