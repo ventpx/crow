@@ -10,6 +10,8 @@ pub(crate) struct GlyphGeometry {
 pub(crate) enum GlyphLayer {
     Outline {
         edges: Vec<[f32; 4]>,
+        /// Synthesized weight, merged with the fill coverage before blending.
+        widened: Vec<[f32; 4]>,
         /// Straight ARGB, or the run's foreground color.
         color: Option<u32>,
     },
@@ -24,7 +26,8 @@ impl GlyphGeometry {
         self.layers
             .iter()
             .map(|layer| match layer {
-                GlyphLayer::Outline { edges, .. } => std::mem::size_of_val(edges.as_slice()),
+                GlyphLayer::Outline { edges, widened, .. } =>
+                    std::mem::size_of_val(edges.as_slice()) + std::mem::size_of_val(widened.as_slice()),
                 GlyphLayer::Bitmap { rgba, .. } => rgba.len(),
             })
             .sum::<usize>()
@@ -36,8 +39,8 @@ pub(crate) fn outline_geometry(layers: Vec<GlyphLayer>) -> Option<GlyphGeometry>
     let mut low = [f32::INFINITY; 2];
     let mut high = [f32::NEG_INFINITY; 2];
     for layer in &layers {
-        if let GlyphLayer::Outline { edges, .. } = layer {
-            for &[x, y, xx, yy] in edges {
+        if let GlyphLayer::Outline { edges, widened, .. } = layer {
+            for &[x, y, xx, yy] in edges.iter().chain(widened) {
                 low[0] = low[0].min(x).min(xx);
                 low[1] = low[1].min(y).min(yy);
                 high[0] = high[0].max(x).max(xx);

@@ -783,6 +783,7 @@ impl GlyphCache {
                                 color.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
                             GlyphLayer::Outline {
                                 edges: edges(path.data().commands()),
+                                widened: Vec::new(),
                                 color: Some(u32::from_be_bytes([a, r, g, b])),
                             }
                         })
@@ -804,22 +805,21 @@ impl GlyphCache {
                 outline(scaler, key.glyph)?
             };
             place(&mut path, slant);
-            let mut layers = vec![GlyphLayer::Outline {
-                edges: edges(path.data().commands()),
-                color: None,
-            }];
             let widen = size_px * (face.embolden + widening(key.widen));
-            if widen > 0.0 {
+            let widened = if widen > 0.0 {
                 let mut stroke = Stroke::new(widen);
                 stroke.join(Join::Miter);
                 let mut widened = Vec::new();
                 zeno::apply(path.data(), stroke, None, &mut widened);
-                layers.push(GlyphLayer::Outline {
-                    edges: edges(widened),
-                    color: None,
-                });
-            }
-            outline_geometry(layers)
+                edges(widened)
+            } else {
+                Vec::new()
+            };
+            outline_geometry(vec![GlyphLayer::Outline {
+                edges: edges(path.data().commands()),
+                widened,
+                color: None,
+            }])
         };
         self.geometry
             .get_or_insert_with(

@@ -138,8 +138,15 @@ fn wallpaper_color(draw: Draw, p: vec2<i32>) -> u32 {
 // in the sample row. Summed edge areas give signed coverage of the pixel.
 fn sample_outline(draw: Draw, pixel: vec2<f32>, size: vec2<f32>) -> u32 {
     var coverage = 0.0;
+    var widened = 0.0;
+    let glyph = draw.operation.y == 5u;
+    let base = draw.operation.z + select(0u, 1u, glyph);
+    var fill_edges = draw.operation.w;
+    if glyph {
+        fill_edges = data[draw.operation.z];
+    }
     for (var i = 0u; i < draw.operation.w; i++) {
-        let edge = draw.operation.z + i * 4u;
+        let edge = base + i * 4u;
         let a = (bitcast<vec2<f32>>(vec2<u32>(data[edge], data[edge + 1u])) - pixel) / size;
         let b = (bitcast<vec2<f32>>(vec2<u32>(data[edge + 2u], data[edge + 3u])) - pixel) / size;
         let y0 = clamp(a.y, 0.0, 1.0);
@@ -161,9 +168,14 @@ fn sample_outline(draw: Draw, pixel: vec2<f32>, size: vec2<f32>) -> u32 {
                 width = (0.5 * (high + low) * (high - low) + max(hi - 1.0, 0.0)) / (hi - lo);
             }
         }
-        coverage += (y1 - y0) * width;
+        let area = (y1 - y0) * width;
+        if i < fill_edges {
+            coverage += area;
+        } else {
+            widened += area;
+        }
     }
-    var area = abs(coverage);
+    var area = max(abs(coverage), abs(widened));
     if draw.operation.y == 1u && draw.settings.x != 0.0 {
         area = 1.0 - abs(1.0 - (area - 2.0 * floor(area * 0.5)));
     }
