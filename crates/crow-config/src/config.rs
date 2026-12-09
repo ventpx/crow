@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 
 use crate::files::{config_dir, write_atomic};
 use crate::json::{self, Json};
-use fields::*;
 use crow_i18n::{LocaleChoice, t};
+use fields::*;
 
 pub use auto_pairs::{AutoPair, AutoPairs};
 pub use fields::set_settings_sections;

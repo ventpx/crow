@@ -4,8 +4,8 @@
 
 use std::path::{Path, PathBuf};
 
-use ropey::Rope;
 use crow_editor::{Document, Untitled, untitled_id};
+use ropey::Rope;
 
 use super::*;
 

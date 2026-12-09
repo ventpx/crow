@@ -9,10 +9,10 @@
 
 use std::sync::LazyLock;
 
-use regex::Regex;
-use ropey::Rope;
 use crow_i18n::t;
 use crow_syntax::Language;
+use regex::Regex;
+use ropey::Rope;
 
 /// 符号的种类，决定列表中显示的图标和种类名。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

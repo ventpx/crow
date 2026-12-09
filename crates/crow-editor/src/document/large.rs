@@ -11,10 +11,10 @@ mod utf8;
 use original::*;
 pub(crate) use utf8::*;
 
+use crow_backend::fs::{Handle, Stamp};
 use std::io::{self, Write};
 use std::ops::ControlFlow;
 use std::sync::{Arc, Mutex, PoisonError};
-use crow_backend::fs::{Handle, Stamp};
 
 use crow_core::text::{EditBuffer, Line, Lines};
 use crow_i18n::t;

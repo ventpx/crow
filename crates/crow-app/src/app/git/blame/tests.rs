@@ -1,7 +1,7 @@
 //! 逐行追溯的测试：改动前后的行沿袭，改过的行记为未提交。
 
-use ropey::Rope;
 use crow_editor::git::{Blame, BlameCommit, BlameFile, BlameOrigin};
+use ropey::Rope;
 
 use super::shifted;
 

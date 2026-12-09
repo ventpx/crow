@@ -1,8 +1,8 @@
 //! 协议编辑的范围校验和格式化结果的应用。
 
-use ropey::Rope;
 use crow_core::{Change, Indent};
 use crow_lsp::{Formatting, InteractiveRequest, PositionEncoding, Range, Request, TextEdit};
+use ropey::Rope;
 
 use super::features::Feature;
 use super::*;

@@ -3,8 +3,8 @@
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
-use ropey::Rope;
 use crow_lsp::{InteractiveRequest, Request, Signature, SignatureQuery};
+use ropey::Rope;
 
 use super::features::{Feature, Lane};
 use super::hover::{HoverLine, markup_lines};

@@ -21,9 +21,9 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Arc, Mutex, PoisonError, atomic::Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
-use ropey::Rope;
 use crow_search::{Budget, Filter, Matcher, Searcher};
 pub use crow_search::{LineMatch, MAX_THREADS, Query};
+use ropey::Rope;
 
 use crate::document::{Document, DocumentId};
 use crate::editing::search::Search;

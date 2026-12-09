@@ -316,10 +316,10 @@ fn refreshing_the_log_updates_the_repository_state_and_reports_it() {
 #[test]
 fn unloaded_parent_and_graph_line_auto_load_history_with_bound() {
     use crate::app::git::log::LogTarget;
+    use crow_editor::git::log::BATCH;
     use std::fmt::Write as _;
     use std::io::Write as _;
     use std::process::{Command, Stdio};
-    use crow_editor::git::log::BATCH;
 
     let Some((mut app, root)) = git_app("git-log-auto-seek", false) else {
         return;

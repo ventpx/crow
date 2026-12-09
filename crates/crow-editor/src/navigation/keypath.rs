@@ -4,9 +4,9 @@
 //! 开头扫到光标处，取仍未闭合的对象和数组；YAML 从光标行向上按缩进找上级；TOML 找最近的表头。
 //! JSON 的扫描可以在上次停下的地方继续（[`KeyPathScan`]），每隔 [`CHECKPOINT`] 个字符记下状态。
 
-use ropey::Rope;
 use crow_core::Lines;
 use crow_core::text::Line;
+use ropey::Rope;
 
 /// 键路径中的一段。
 #[derive(Debug, Clone, PartialEq, Eq)]

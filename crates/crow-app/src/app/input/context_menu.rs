@@ -4,8 +4,8 @@
 //! 每个菜单先用 [`MenuEntry`] 描述各项（文字、快捷键、图标、子菜单），再交给平台显示；
 //! 选中后返回 [`MenuCommand`]，由 [`App::run_menu_command`] 统一执行。
 
-use std::path::{Path, PathBuf};
 use crow_editor::encoding::CHOICES;
+use std::path::{Path, PathBuf};
 
 #[cfg(any(target_os = "macos", test))]
 use cpui_render::Snapshot;

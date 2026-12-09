@@ -13,11 +13,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError, mpsc};
 use std::time::Duration;
 
-use ed25519_dalek::{Signature, VerifyingKey};
 use crow_i18n::t;
+use ed25519_dalek::{Signature, VerifyingKey};
 
-use crate::web::{Failure, curl, fetch, wget};
 use crate::crow::UpdateState;
+use crate::web::{Failure, curl, fetch, wget};
 #[cfg(unix)]
 use appimage as platform;
 #[cfg(windows)]

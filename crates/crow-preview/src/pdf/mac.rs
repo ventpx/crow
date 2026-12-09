@@ -6,6 +6,7 @@
 
 use std::path::Path;
 
+use crow_i18n::t;
 use objc2_core_foundation::{
     CFData, CFRetained, CFString, CFURL, CFURLPathStyle, CGPoint, CGRect, CGSize,
 };
@@ -13,7 +14,6 @@ use objc2_core_graphics::{
     CGBitmapContextCreate, CGColorSpace, CGContext, CGDataProvider, CGImageAlphaInfo,
     CGInterpolationQuality, CGPDFBox, CGPDFDocument, CGPDFPage, kCGColorSpaceSRGB,
 };
-use crow_i18n::t;
 
 use super::PageSize;
 use crate::image::Pixels;

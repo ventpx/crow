@@ -655,8 +655,8 @@ fn expanding_recursively_does_not_follow_symlinks() {
 #[cfg(unix)]
 #[test]
 fn folders_that_cannot_be_read_on_this_thread_are_filled_in_later() {
-    use std::os::unix::ffi::OsStrExt;
     use crow_backend::remote;
+    use std::os::unix::ffi::OsStrExt;
 
     let local = crate::test_util::scratch("ws-remote");
     fs::create_dir_all(local.join("only/inner")).unwrap();

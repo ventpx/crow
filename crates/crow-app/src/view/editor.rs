@@ -31,7 +31,6 @@ use std::fmt::Write as _;
 use std::ops::{ControlFlow, Range};
 use std::sync::Arc;
 
-use ropey::RopeSlice;
 use crow_core::text::{self, Columns, MAX_LINE_BYTES, MAX_LINE_CHARS};
 use crow_core::{Indent, Lines, Selection, movement};
 use crow_editor::PictureState;
@@ -39,6 +38,7 @@ use crow_editor::Unsupported;
 use crow_i18n::t;
 use crow_preview::image::Source;
 use crow_syntax::TokenKind;
+use ropey::RopeSlice;
 
 use super::*;
 use crate::app::{BraceKey, Focus, MARK_W, PlaceholderAction, fold_column, mark_x, ruler_rows};

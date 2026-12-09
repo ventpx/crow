@@ -15,8 +15,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use objc2::runtime::Bool;
 use crow_i18n::t;
+use objc2::runtime::Bool;
 
 use super::files::{ns_string, rust_string};
 use super::*;

@@ -5,8 +5,8 @@
 //! 每帧比较选区的标识（[`Picked`]），变化时才取出选中的内容；文档中的选区只保存原文的快照，
 //! 文字在需要时取出，长度上限与复制相同（[`COPY_LIMIT`]）。
 
-use ropey::Rope;
 use crow_editor::{COPY_LIMIT, DocumentId};
+use ropey::Rope;
 
 #[cfg(any(target_os = "linux", test))]
 use crate::app::Drag;

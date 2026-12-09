@@ -22,11 +22,11 @@ use std::os::fd::{AsRawFd, OwnedFd};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use pty::{Command, Pty};
 use crow_pty::Terminal;
 use crow_pty::protocol::{
     Decoder, Event, FromHelper, Line, MAGIC, Message, Size, StartFailure, Theme, ToHelper, VERSION,
 };
+use pty::{Command, Pty};
 
 /// 单次读取伪终端输出的缓冲大小（字节）。
 ///

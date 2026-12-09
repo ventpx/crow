@@ -9,8 +9,8 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use roxmltree::{Document, Node, ParsingOptions};
 use crow_i18n::t;
+use roxmltree::{Document, Node, ParsingOptions};
 
 use crate::ooxml::resolve;
 use crate::zip::{self, Archive};

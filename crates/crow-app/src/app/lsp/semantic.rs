@@ -5,13 +5,13 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ropey::Rope;
 use crow_core::text::MAX_LINE_CHARS;
 use crow_editor::ByteEdit;
 use crow_lsp::{
     InteractiveRequest, Position, PositionEncoding, Request, SemanticOptions, SemanticTokens,
 };
 use crow_syntax::{Token, TokenKind};
+use ropey::Rope;
 
 use super::features::{Feature, Lane};
 use super::*;

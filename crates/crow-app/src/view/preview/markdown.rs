@@ -30,8 +30,8 @@ pub(in crate::view) use viewer::draw_diagram_view;
 
 mod drag_view;
 mod overlay;
-use overlay::{caret_bar, draw_heading_folds, draw_source_numbers, room_below};
 use crow_typeset::Item;
+use overlay::{caret_bar, draw_heading_folds, draw_source_numbers, room_below};
 
 use crate::app::preview::markdown::laid::*;
 use crate::layout::drawn_scroll;

@@ -6,10 +6,10 @@
 //! 不在提交途中询问，跳过对应的文件。格式化在磁盘上进行：勾选式下打开着的文件先保存；暂存
 //! 视图提交的是暂存区，有未保存修改、或磁盘上与暂存区不同的文件不整理，暂存区只多出格式的变化。
 
-use ropey::Rope;
 use crow_core::LineEnding;
 use crow_editor::format::{Cancel as FormatCancel, Job, Survey, Task};
 use crow_editor::git::Change;
+use ropey::Rope;
 
 use super::*;
 use crate::app::NoticeKind;

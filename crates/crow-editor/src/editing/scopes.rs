@@ -5,10 +5,10 @@
 //! 整个文件（[`fold_ranges`]）。多行字符串、块注释中的行不参与缩进判断：调用方用 `quoted` 说明
 //! 某一行的行首是否位于字符串或注释内。
 
-use ropey::RopeSlice;
 use crow_core::Lines;
 use crow_core::text;
 use crow_syntax::Language;
+use ropey::RopeSlice;
 
 /// 查找所在块时向上最多查看的行数（行）。
 ///

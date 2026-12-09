@@ -10,13 +10,13 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
-use ropey::Rope;
 use crow_core::movement;
 use crow_editor::definition::{self, Finder, Kind};
 use crow_editor::usages::{self, Filter};
 use crow_editor::{FileResult, MAX_SEARCH_THREADS, ProjectSearch, Query};
 use crow_i18n::t;
 use crow_syntax::{Language, Token};
+use ropey::Rope;
 
 use super::*;
 use crate::layout::SidebarView;

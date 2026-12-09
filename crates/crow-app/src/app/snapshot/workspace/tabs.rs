@@ -592,8 +592,8 @@ fn svg_split_preview_follows_the_text() {
 /// 分栏和预览之间来回切，文字没改时直接用对方已经解析好的图，不再解析一遍。
 #[test]
 fn switching_between_split_and_preview_reuses_the_parsed_svg() {
-    use std::sync::Arc;
     use crow_editor::{PictureState, PreviewMode};
+    use std::sync::Arc;
 
     let dir = sample_folder("svg-split-reuse");
     let path = dir.join("box.svg");

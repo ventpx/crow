@@ -3,8 +3,8 @@
 use super::*;
 use crate::app::StartAction;
 use crate::app::input::context_menu::{MenuCommand, MenuEntry, MenuTarget};
-use crate::keymap::Action;
 use crate::crow::Crow;
+use crate::keymap::Action;
 
 /// 查找绘制出的开始页点击区域。
 fn start_rect(app: &App, action: StartAction) -> Rect {

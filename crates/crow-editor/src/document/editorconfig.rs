@@ -7,9 +7,9 @@
 use std::ops::Range;
 use std::path::{Component, Path};
 
-use regex::Regex;
 use crow_core::indent::Indent;
 use crow_core::text::LineEnding;
+use regex::Regex;
 
 /// 一个文件适用的 `EditorConfig` 设置。
 ///

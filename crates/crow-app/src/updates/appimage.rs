@@ -12,8 +12,8 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use ed25519_dalek::VerifyingKey;
 use crow_i18n::t;
+use ed25519_dalek::VerifyingKey;
 
 use super::{Item, cannot_write, download, verify};
 

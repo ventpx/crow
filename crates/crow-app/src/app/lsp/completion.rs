@@ -4,7 +4,6 @@
 
 use std::time::{Duration, Instant};
 
-use ropey::Rope;
 use crow_core::{EditKind, Selection, Transaction};
 use crow_editor::ByteEdit;
 use crow_editor::symbols::SymbolKind;
@@ -12,6 +11,7 @@ use crow_lsp::{
     Completion, CompletionEdit, CompletionItem, CompletionLabelDetails, CompletionTrigger,
     PositionEncoding, Request, TextEdit,
 };
+use ropey::Rope;
 
 use super::features::{Feature, Lane};
 use super::*;

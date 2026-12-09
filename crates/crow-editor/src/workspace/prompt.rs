@@ -8,8 +8,8 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
-use ropey::Rope;
 use crow_search::{Filter, Probe, Scope};
+use ropey::Rope;
 
 use super::listing::probe_remote;
 

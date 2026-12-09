@@ -6,11 +6,11 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use ropey::Rope;
 use crow_core::edit::{self, EditKind};
 use crow_core::{Change, History, Lines, Selection, Transaction, movement};
 use crow_vim::{AppCommand, Code, Fold, Host, HostOption, Indentation, Input, Key, Message, Mode};
 use crow_vim::{Named, Query, Scroll, Shared, Vim, notation};
+use ropey::Rope;
 
 /// 窗口的高度（行），与无界面录制时相同。
 const HEIGHT: usize = 23;

@@ -156,8 +156,8 @@ impl App {
     /// Arch 包和 Scoop 装的提示用各自的命令更新。
     #[cfg(not(target_os = "macos"))]
     pub(in crate::app) fn update_now(&mut self) {
-        use crate::updates::Delivery;
         use crate::crow::UpdateState;
+        use crate::updates::Delivery;
         let state = self.link.shared.update_state.borrow().clone();
         match state {
             UpdateState::Ready(_) => {

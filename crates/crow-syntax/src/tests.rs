@@ -1,7 +1,7 @@
 //! 文档高亮的失效、回看范围与嵌入区域。
 
-use ropey::Rope;
 use crow_core::text::MAX_LINE_BYTES;
+use ropey::Rope;
 
 use super::*;
 

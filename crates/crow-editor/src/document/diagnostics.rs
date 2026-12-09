@@ -8,8 +8,8 @@ mod index;
 use std::cell::OnceCell;
 use std::ops::Range;
 
-use ropey::Rope;
 use crow_lsp::{Diagnostic, PositionEncoding, Severity};
+use ropey::Rope;
 
 use super::Document;
 pub(crate) use index::Diagnostics;

@@ -3,8 +3,8 @@
 
 use std::ops::ControlFlow;
 
-use ropey::Rope;
 use crow_core::text::{EditBuffer, Line, Lines};
+use ropey::Rope;
 
 use crate::document::large::LargeText;
 

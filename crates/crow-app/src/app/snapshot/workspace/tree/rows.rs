@@ -249,8 +249,8 @@ fn dragging_past_the_sidebar_reaches_merged_folders_that_do_not_fit() {
 
 #[test]
 fn tree_sort_order_setting_resorts_open_file_tree_and_resets_to_name() {
-    use std::time::{Duration, SystemTime};
     use crow_config::TreeSortOrder;
+    use std::time::{Duration, SystemTime};
 
     let dir = sample_folder("tree-sort-order-setting");
     let root = dir.join("project");

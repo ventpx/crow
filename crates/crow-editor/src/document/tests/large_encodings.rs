@@ -12,8 +12,8 @@ fn large_sample(encoding: Encoding, line: &str) -> Vec<u8> {
 
 #[test]
 fn large_encodings_open_search_edit_and_round_trip() {
-    use std::sync::atomic::AtomicBool;
     use crow_search::{Matcher, Options, search_file};
+    use std::sync::atomic::AtomicBool;
 
     let dir = scratch("large-charsets");
     let path = dir.join("sample.txt");

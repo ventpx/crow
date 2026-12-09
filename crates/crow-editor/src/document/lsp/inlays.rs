@@ -6,9 +6,9 @@
 
 use std::ops::Range;
 
-use ropey::Rope;
 use crow_core::text::{Gaps, MAX_LINE_CHARS, text_cells};
 use crow_lsp::InlayHint;
+use ropey::Rope;
 
 use crate::document::swatches::{SWATCH_CELLS, Swatch};
 

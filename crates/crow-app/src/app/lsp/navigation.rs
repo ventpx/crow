@@ -4,10 +4,10 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::mpsc;
 
-use ropey::Rope;
 use crow_core::Lines;
 use crow_editor::LARGE_FILE;
 use crow_lsp::Severity;
+use ropey::Rope;
 
 use super::*;
 use crate::app::editor::definition::{Place, PlacesKind, local_place, merge_lines};

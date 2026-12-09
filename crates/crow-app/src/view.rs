@@ -9,9 +9,9 @@ use std::borrow::Cow;
 use std::ops::Range;
 
 use cpui_render::{Color, Font, Frame, Rect, Stroke};
-use unicode_segmentation::UnicodeSegmentation;
 use crow_editor::EntryKind;
 use crow_i18n::t;
+use unicode_segmentation::UnicodeSegmentation;
 
 use crate::app::animation::{Card, dialog_curve, reveal};
 use crate::app::workspace::picker::picker_parts;

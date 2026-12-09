@@ -4,8 +4,8 @@ use std::borrow::Cow;
 use std::ops::Range;
 use std::path::PathBuf;
 
-use ropey::Rope;
 use crow_editor::Command;
+use ropey::Rope;
 
 use super::*;
 

@@ -964,8 +964,8 @@ fn required_text_does_not_change_the_results() {
 #[cfg(unix)]
 #[test]
 fn folders_on_a_remote_host_are_searched_on_the_host() {
-    use std::os::unix::ffi::OsStrExt;
     use crow_backend::remote;
+    use std::os::unix::ffi::OsStrExt;
 
     let local = scratch("search-remote");
     write(&local, "src/main.rs", b"let needle = 1;\nNEEDLE again\n");

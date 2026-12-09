@@ -7,8 +7,8 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 
-use roxmltree::Document;
 use crow_i18n::t;
+use roxmltree::Document;
 
 use super::{Area, MAX_COLUMNS, MAX_ROWS, Rows, Sheet, Table};
 use crate::ooxml::{package_target, parse, part, relations, text};

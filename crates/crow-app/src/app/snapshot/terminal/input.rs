@@ -4,8 +4,8 @@
 
 use super::*;
 use super::{cell_center, show_terminal};
-use std::path::Path;
 use crow_pty::protocol::ToHelper;
+use std::path::Path;
 
 /// 返回截至目前写给程序的全部字节。
 fn sent_input(app: &App, log: &Path) -> Vec<u8> {

@@ -2,10 +2,10 @@
 //!
 //! 用于在文档中就地预览、确认之后再由其他途径应用的修改，例如就地重命名符号。
 
-use ropey::Rope;
 use crow_config::AutoPairs;
 use crow_core::edit::Transaction;
 use crow_core::{Lines, Selection};
+use ropey::Rope;
 
 use crate::editing::folding::Tracked;
 use crate::{Command, Document};

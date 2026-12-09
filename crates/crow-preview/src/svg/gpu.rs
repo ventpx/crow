@@ -2,8 +2,8 @@
 
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
-use wgpu::util::DeviceExt;
 use crow_gpu_platform::wgpu;
+use wgpu::util::DeviceExt;
 
 use super::render::Area;
 

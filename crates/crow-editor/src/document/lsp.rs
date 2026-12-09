@@ -6,9 +6,9 @@ use std::cell::OnceCell;
 use std::ops::Range;
 use std::path::Path;
 
-use ropey::Rope;
 use crow_core::text::Gaps;
 use crow_lsp::{Change, Diagnostic, DocumentChanges, PositionEncoding, SyncKind};
+use ropey::Rope;
 
 use super::Document;
 use super::diagnostics::{Diagnostics, ProblemLines, char_span, lines_changed};

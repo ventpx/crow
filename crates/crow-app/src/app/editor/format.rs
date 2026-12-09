@@ -3,12 +3,12 @@
 use std::collections::BTreeMap;
 use std::sync::mpsc::{self, Receiver, Sender};
 
-use ropey::Rope;
 use crow_core::Change;
 use crow_editor::format::{
     Cancel, FormatError, FormatRange, Formatted, Formatter, Job, Plan, Program, Survey, Task,
 };
 use crow_i18n::t;
+use ropey::Rope;
 
 use super::*;
 

@@ -9,8 +9,8 @@ use super::*;
 use crate::app::animation::CaretTarget;
 use crate::app::hits::{DiagnosticHit, InlayHit, InlaySpot};
 use crate::app::vim::CaretShape;
-use inline_diagnostics::Worst;
 use crow_lsp::Severity;
+use inline_diagnostics::Worst;
 
 /// 查找光标所在词的其他出现时，在可见列两侧额外检查的字符数（字符）。
 ///

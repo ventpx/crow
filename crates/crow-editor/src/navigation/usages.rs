@@ -9,8 +9,8 @@
 
 use std::path::Path;
 
-use ropey::Rope;
 use crow_syntax::{Highlighter, Language, Token, TokenKind};
+use ropey::Rope;
 
 use super::definition::{Finder, is_text};
 use super::symbols::{self, SymbolKind};

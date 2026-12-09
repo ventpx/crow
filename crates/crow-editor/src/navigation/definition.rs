@@ -6,9 +6,9 @@
 
 use std::path::Path;
 
+use crow_syntax::Language;
 use regex::Regex;
 use ropey::Rope;
-use crow_syntax::Language;
 
 use super::symbols::is_c_family;
 use super::usages::token_kinds;

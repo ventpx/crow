@@ -7,12 +7,12 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 
-use ropey::Rope;
 use crow_editor::DocumentId;
 use crow_editor::diff_view::{DiffSide, DiffView, FilePair};
 use crow_editor::encoding::decode_unknown;
 use crow_editor::{LARGE_FILE, display_name, looks_binary};
 use crow_i18n::t;
+use ropey::Rope;
 
 use super::*;
 use crate::app::NoticeKind;

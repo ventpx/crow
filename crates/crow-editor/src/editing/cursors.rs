@@ -12,11 +12,11 @@ use positions::*;
 
 use std::ops::Range;
 
-use memchr::memmem::Finder;
 use crow_core::edit::{Change, EditKind, Transaction, selected_lines, shift_selection};
 use crow_core::selection::merge;
 use crow_core::{Lines, Selection, movement};
 use crow_i18n::t;
+use memchr::memmem::Finder;
 
 use crate::Document;
 use crate::document::content::Content;

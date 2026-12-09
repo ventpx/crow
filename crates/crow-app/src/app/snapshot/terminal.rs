@@ -599,8 +599,8 @@ fn only_the_tab_in_view_reflows_when_the_width_changes() {
 fn restored_remote_tabs_wait_for_the_shell_setup() {
     use crate::app::remote;
     use crate::app::terminal::shells::ShellChoice;
-    use std::os::unix::ffi::OsStrExt;
     use crow_pty::protocol::ToHelper;
+    use std::os::unix::ffi::OsStrExt;
     let dir = sample_folder("terminal-remote-setup");
     let mut app = app_with(&dir.join("short.rs"), true);
     app.config.terminal_enabled = Some(true);

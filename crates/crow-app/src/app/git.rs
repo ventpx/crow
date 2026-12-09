@@ -37,7 +37,6 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use ropey::Rope;
 use crow_editor::diff_view::{BlameSource, DiffSide, DiffView};
 use crow_editor::encoding::{decode_known, decode_unknown};
 use crow_editor::format::Cancel;
@@ -45,6 +44,7 @@ use crow_editor::git::{self, Branch, Change, Git, Stash, Status, Unavailable, Wo
 use crow_editor::shell::Shell;
 use crow_editor::{DocumentId, Encoding, LARGE_FILE, looks_binary};
 use crow_i18n::t;
+use ropey::Rope;
 
 use super::diff::worktree_title;
 pub(crate) use diffs::DiffKind;

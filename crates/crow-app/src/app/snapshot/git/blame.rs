@@ -112,10 +112,10 @@ fn blame_annotates_lines_and_jumps_to_the_commit_in_the_log() {
 
 #[test]
 fn blame_click_finds_a_commit_older_than_the_first_log_batch() {
+    use crow_editor::git::log::BATCH;
     use std::fmt::Write as _;
     use std::io::Write as _;
     use std::process::Stdio;
-    use crow_editor::git::log::BATCH;
 
     let Some((mut app, root)) = git_app("git-blame-deep-log", false) else {
         return;

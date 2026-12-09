@@ -8,9 +8,9 @@ use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crow_core::Lines;
 use memchr::memmem::Finder;
 use regex::{Regex, RegexBuilder};
-use crow_core::Lines;
 
 mod pieces;
 pub use pieces::Pieces;

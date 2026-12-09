@@ -5,7 +5,7 @@
 //! （`settle_for_test`）。
 
 use super::*;
-use crate::crow::{Request, Crow};
+use crate::crow::{Crow, Request};
 
 /// 两个窗口：第一个开着 `name` 目录里的 `src/main.rs`，第二个在开始页。
 fn two_windows(

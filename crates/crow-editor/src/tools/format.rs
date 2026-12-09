@@ -33,12 +33,12 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use ropey::Rope;
 use crow_config::Json;
 use crow_core::diff;
 use crow_core::{Change, EditKind, LineEnding, Selection, Transaction, indent};
 use crow_i18n::t;
 use crow_syntax::Language;
+use ropey::Rope;
 
 use crate::document::content::Content;
 use crate::tools::shell::process::{self, MAX_OUTPUT, RunError};

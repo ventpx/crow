@@ -1,8 +1,8 @@
 //! GPU 上的滤镜工作区。中间图像使用预乘 RGBA32Float，交还的纹理可用于后续原语。
 use super::{Affine, Area, Composite, Filter, Input, Kind, Transfer, device_area};
 use crate::svg::gpu::{GpuLayer, GpuSvg};
-use std::{cell::RefCell, rc::Rc, sync::OnceLock};
 use crow_gpu_platform::wgpu::{self, util::DeviceExt};
+use std::{cell::RefCell, rc::Rc, sync::OnceLock};
 
 type Pool = Rc<RefCell<Vec<wgpu::TextureView>>>;
 

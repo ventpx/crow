@@ -7,9 +7,9 @@
 
 use std::ops::Range;
 
-use ropey::Rope;
 use crow_core::text::MAX_LINE_CHARS;
 use crow_syntax::{Highlighter, Token, TokenKind};
+use ropey::Rope;
 
 use super::Document;
 use super::content::Content;

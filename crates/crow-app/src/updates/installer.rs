@@ -17,9 +17,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, PoisonError};
 
+use crow_i18n::t;
 use ed25519_dalek::VerifyingKey;
 use sha2::{Digest, Sha256};
-use crow_i18n::t;
 
 use super::{Item, cannot_write, download, verify};
 

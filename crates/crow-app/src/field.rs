@@ -7,8 +7,8 @@
 //! 越界时不会 panic。
 
 use cpui_render::Rect;
-use unicode_segmentation::UnicodeSegmentation;
 use crow_core::movement::{WordClass, word_class};
+use unicode_segmentation::UnicodeSegmentation;
 
 /// 撤销栈最多保留的步数（步）。
 ///

@@ -3,10 +3,10 @@
 //! 才打开文件。
 
 use crate::app::scroll::set_scroll_line;
-use ropey::Rope;
 use crow_core::{Lines, Selection};
 use crow_editor::diff_view::{DiffView, RIGHT, ReadSelection};
 use crow_editor::{Document, DocumentId};
+use ropey::Rope;
 
 use super::{CaretShape, VimState};
 use crate::app::{App, Focus, PromptKind};

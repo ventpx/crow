@@ -18,10 +18,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crow_backend::fs::Stamp;
 
-use ropey::Rope;
 use crow_config::Json;
 use crow_core::Selection;
 use crow_core::text::LineEnding;
+use ropey::Rope;
 
 use crate::{Document, Editor, Encoding, LoadedFile, Opened};
 

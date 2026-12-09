@@ -7,11 +7,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-use ropey::Rope;
 use crow_editor::diff_view::{BlameSource, DiffSide, DiffView};
 use crow_editor::format::Cancel;
 use crow_editor::{Document, Encoding, LARGE_FILE, PreviewKind};
 use crow_i18n::t;
+use ropey::Rope;
 
 use super::*;
 

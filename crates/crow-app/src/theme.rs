@@ -3,19 +3,19 @@
 //! 尺寸常量的单位均为逻辑像素。[`Palette`] 保存一套配色，[`ViewFonts`] 保存运行期的字号和行高；
 //! 文件类型图标的记号和颜色由 [`file_kind`] 按文件名给出。
 
+mod crow;
 mod custom;
 mod kinds;
 mod list;
 mod palettes;
 mod veil;
 pub(crate) mod vscode;
-mod crow;
 
+pub use crow::*;
 pub use kinds::*;
 pub use list::*;
 pub use palettes::*;
 pub use veil::*;
-pub use crow::*;
 
 use std::borrow::Cow;
 use std::time::Duration;

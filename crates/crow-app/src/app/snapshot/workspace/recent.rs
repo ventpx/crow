@@ -3,8 +3,8 @@
 //! 文件」）。
 
 use super::*;
+use crate::crow::{Crow, Request};
 use crate::keymap::Action;
-use crate::crow::{Request, Crow};
 
 /// 返回 `path` 规范化后的路径，与最近列表中记录的形式相同。
 fn canonical(path: &Path) -> PathBuf {

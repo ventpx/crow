@@ -7,8 +7,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use roxmltree::Node;
 use crow_i18n::t;
+use roxmltree::Node;
 
 use super::{Book, Contents, LocalName, Package, TocEntry, locate, parse_text};
 use crate::convert::{escape, html_attr, link_target, previewable_image};

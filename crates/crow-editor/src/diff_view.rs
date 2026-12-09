@@ -8,12 +8,12 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use ropey::Rope;
 use crow_core::Lines;
 use crow_core::diff::{self, LineHunk};
 use crow_core::text::{self, MAX_LINE_CHARS};
 use crow_core::wrap::Breaks;
 use crow_syntax::{Highlighter, Language};
+use ropey::Rope;
 
 use crate::document::rope_starts_quoted;
 use crate::editing::folding::line_breaks;

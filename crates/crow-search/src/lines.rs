@@ -2,8 +2,8 @@
 
 use std::ops::{ControlFlow, Range};
 
-use memchr::{memchr_iter, memchr2_iter};
 use crow_core::Lines;
+use memchr::{memchr_iter, memchr2_iter};
 
 use crate::matcher::{Matcher, count_chars, joined};
 

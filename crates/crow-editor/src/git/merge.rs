@@ -7,8 +7,8 @@
 use std::ops::Range;
 use std::path::Path;
 
-use ropey::{Rope, RopeSlice};
 use crow_core::diff::{LineHunk, line_hunks};
+use ropey::{Rope, RopeSlice};
 
 use super::*;
 

@@ -24,10 +24,10 @@ pub(super) use transfer::Transfers;
 use crate::app::scroll::set_scroll_line;
 use std::path::Path;
 
-use std::sync::mpsc::{Receiver, Sender, channel};
-use std::time::Instant;
 use crow_core::diff::{Pick, StageLine};
 use crow_core::{Lines, Selection, movement};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::Instant;
 
 use cpui_render::Rect;
 use crow_editor::background;

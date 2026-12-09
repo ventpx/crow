@@ -7,8 +7,8 @@
 use std::cell::Cell;
 use std::ops::Range;
 
-use ropey::Rope;
 use crow_vim::Place;
+use ropey::Rope;
 
 use crate::app::App;
 use crate::app::preview::markdown::laid::Laid;

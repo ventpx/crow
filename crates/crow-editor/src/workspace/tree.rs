@@ -1401,11 +1401,11 @@ pub fn list_dir_with(dir: &Path, listing: Listing) -> io::Result<Vec<DirEntry>> 
 }
 
 mod folders;
+pub use crow_search::natural_cmp;
+pub(crate) use crow_search::{is_listed_file, walker};
 pub use folders::FolderLinks;
 use folders::folder_path;
 pub(crate) use folders::{folder_prefixes, labelled_path};
-pub use crow_search::natural_cmp;
-pub(crate) use crow_search::{is_listed_file, walker};
 mod fetch;
 pub use fetch::{DirFetch, DirFetched, Expansion};
 mod scan;

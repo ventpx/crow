@@ -915,9 +915,9 @@ fn the_server_watches_a_folder_and_reports_changes() {
 /// 远端的搜索随之结束，其间别的请求照常应答。
 #[test]
 fn the_server_searches_a_folder_and_stops_when_asked() {
-    use std::io::BufReader;
     use crow_search::host::{self, Mode, Record, Request};
     use crow_search::{LineMatch, Query};
+    use std::io::BufReader;
 
     let target = connect("search");
     let dir = scratch("search");

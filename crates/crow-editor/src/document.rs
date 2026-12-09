@@ -4,6 +4,7 @@
 //! 列对齐、折叠、粘滞滚动等派生数据按 `revision` 判断缓存是否失效。本模块还负责读写磁盘文件（编码、
 //! 换行风格、BOM）和检查外部修改。
 
+use crow_backend::fs::Stamp;
 use std::borrow::Cow;
 use std::cell::Cell;
 use std::io::{self, BufReader, Read, Write};
@@ -11,9 +12,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
-use crow_backend::fs::Stamp;
 
-use ropey::Rope;
 use crow_core::edit::{EditKind, Transaction};
 use crow_core::selection::merge;
 use crow_core::text::{Aligned, CellLayout, ColumnWidths, Columns};
@@ -21,6 +20,7 @@ use crow_core::transform::{JsonError, JsonLayout};
 use crow_core::{History, Indent, LineEnding, Lines, Selection, diff, indent, transform};
 use crow_i18n::t;
 use crow_syntax::{Highlighter, Token};
+use ropey::Rope;
 
 use crate::Command;
 use crate::diff_view::DiffView;
@@ -31,14 +31,14 @@ use crate::editing::modal::Marks;
 use crate::editing::scopes::{self, FoldRange, Scope, ScopeMemo};
 use crate::navigation::bookmarks::Bookmarks;
 use content::Content;
+use crow_preview::image::Picture;
+use crow_preview::table::Table;
 use editorconfig::FileConfig;
 pub use edits::ByteEdit;
 use edits::EditLog;
 pub(crate) use edits::Measured;
 use encoding::{self as charset, Encoding, UTF8_BOM, utf16_text, utf16_unmarked};
 use large::LargeText;
-use crow_preview::image::Picture;
-use crow_preview::table::Table;
 
 mod brackets;
 mod changed;
@@ -61,8 +61,8 @@ pub(crate) mod swatches;
 #[cfg(test)]
 mod tests;
 
-use disk::load;
 pub(crate) use crow_config::files::sync_dir;
+use disk::load;
 
 /// 文档的标识，在同一个 [`crate::Editor`] 内唯一。
 ///

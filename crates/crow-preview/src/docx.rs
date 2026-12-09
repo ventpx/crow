@@ -11,8 +11,8 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use roxmltree::{Document, Node};
 use crow_i18n::t;
+use roxmltree::{Document, Node};
 
 use crate::convert::{escape, html_attr, link_target, previewable_image};
 use crate::ooxml::{package_target, parse, part, relations};

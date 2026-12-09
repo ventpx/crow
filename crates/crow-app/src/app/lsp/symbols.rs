@@ -3,10 +3,10 @@
 use std::borrow::Cow;
 use std::time::{Duration, Instant};
 
-use ropey::Rope;
 use crow_editor::scopes::Scope;
 use crow_editor::symbols::{Symbol, SymbolKind};
 use crow_lsp::{DocumentSymbol, InteractiveRequest, PositionEncoding, Request};
+use ropey::Rope;
 
 use super::features::Feature;
 use super::*;
