@@ -44,7 +44,13 @@ impl Target {
             multiview: None,
             cache: None,
         });
-        Self { window, platform, scene: Scene::default(), canvas: None, blit }
+        Self {
+            window,
+            platform,
+            scene: Scene::default(),
+            canvas: None,
+            blit,
+        }
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {
@@ -79,8 +85,14 @@ impl Target {
             label: Some("CPUI presentation inputs"),
             layout: &self.blit.get_bind_group_layout(0),
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: canvas.pixels().as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: width.as_entire_binding() },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: canvas.pixels().as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: width.as_entire_binding(),
+                },
             ],
         });
         {
@@ -90,7 +102,10 @@ impl Target {
                     view: &view,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
                 })],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,

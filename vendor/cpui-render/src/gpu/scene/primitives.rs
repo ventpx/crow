@@ -21,7 +21,12 @@ impl Scene {
             [x1, y1, right, bottom],
             [left, y1, x0, bottom],
         ] {
-            let visible = [clip[0].max(bounds[0]), clip[1].max(bounds[1]), clip[2].min(bounds[2]), clip[3].min(bounds[3])];
+            let visible = [
+                clip[0].max(bounds[0]),
+                clip[1].max(bounds[1]),
+                clip[2].min(bounds[2]),
+                clip[3].min(bounds[3]),
+            ];
             self.draws.push(Draw {
                 area,
                 clip: visible,
@@ -56,6 +61,10 @@ impl Scene {
 }
 
 fn clamp_radius(area: PixelRect, radius: f32) -> f32 {
-    let half = (area[2].saturating_sub(area[0]).min(area[3].saturating_sub(area[1]))).max(0) as f32 / 2.0;
+    let half = (area[2]
+        .saturating_sub(area[0])
+        .min(area[3].saturating_sub(area[1])))
+    .max(0) as f32
+        / 2.0;
     radius.clamp(0.0, half)
 }

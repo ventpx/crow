@@ -1,22 +1,17 @@
-//! Drawing a frame: converts logical to physical pixels for [`Canvas`].
+//! Drawing a frame: converts logical coordinates into GPU scene commands.
 
 use crate::text::emoji as sequence;
 
 use std::ops::Range;
-use std::sync::Arc;
 
-use crate::cache::StrokeCache;
-use crate::draw::canvas::{
-    BLEND_COST, Canvas, Covered, IRect, Scratch, Stroke, Tinted, Wall, corner_tiles, stroke_area,
-};
+use crate::draw::canvas::{Covered, IRect, Stroke, Wall, corner_tiles};
 use crate::geometry::{pixel, pixel_round, round_half_up};
-use crate::parallel;
 use crate::text::antialias::Raster;
-use crate::text::glyphs::{GlyphCache, GlyphFormat, GlyphKey, RangeLine, Shaped};
+use crate::text::glyphs::{GlyphCache, GlyphKey, RangeLine, Shaped};
 use crate::text::line::{Direction, LineGlyph, ShapedLine, needs_line};
 use crate::text::punctuation::PunctuationContext;
 use crate::text::{FontStyle, Metrics};
-use crate::vector::{Paint, raster_bounds, rasterize_to_canvas};
+use crate::vector::Paint;
 use crate::{Color, FillRule, Font, FontKind, Path, Rect, StrokeStyle, TextAntialias};
 
 mod cells;
@@ -24,35 +19,7 @@ mod effects;
 
 pub use effects::Capture;
 
-/// Pending glyphs are blended on reaching this count.
-const PENDING_LIMIT: usize = 4096;
-
-pub(crate) struct GlyphOp {
-    data: Arc<[u8]>,
-    /// Bitmap area in physical pixels.
-    area: IRect,
-    clip: IRect,
-    /// `0xAARRGGBB`, or opacity (0–255) for color glyphs.
-    color: u32,
-    format: GlyphFormat,
-}
-
-/// Glyphs queued for parallel blending; blend them before drawing anything that overlaps.
-#[derive(Default)]
-pub(crate) struct Pending {
-    ops: Vec<GlyphOp>,
-    /// Bounds of the visible parts.
-    bounds: Option<IRect>,
-    pixels: usize,
-}
-
-impl Pending {
-    pub(crate) fn enabled(canvas: &Canvas<'_>) -> bool {
-        canvas.threads > 1
-    }
-}
-
-/// The drawing context of one frame: canvas, glyph cache, coverage tables and clip.
+/// Records a frame's GPU draw commands with its fonts, coverage settings and clip.
 ///
 /// Draws in call order, within the clip of [`Frame::within`] and the opacity of
 /// [`Frame::with_opacity`].
@@ -68,13 +35,9 @@ impl Pending {
 /// # });
 /// ```
 pub struct Frame<'a> {
-    pub(crate) canvas: Canvas<'a>,
-    #[cfg(feature = "gpu")]
-    pub(crate) gpu: Option<&'a mut crate::gpu::Scene>,
-    /// Caches, buffers and tables borrowed from [`Renderer`](crate::Renderer).
+    pub(crate) gpu: &'a mut crate::gpu::Scene,
+    /// Fonts and cached geometry borrowed from [`Renderer`](crate::Renderer).
     pub(crate) glyphs: &'a mut GlyphCache,
-    pub(crate) strokes: &'a mut StrokeCache,
-    pub(crate) scratch: &'a mut Scratch,
     pub(crate) gamma: &'a [u8; 256],
     /// Whether `gamma` is the dark table; part of the glyph key.
     pub(crate) dark: bool,
@@ -95,55 +58,13 @@ pub struct Frame<'a> {
     pub(crate) background: u32,
     /// Base rectangles already filled with the background; see [`Frame::base`].
     pub(crate) based: &'a [(IRect, u32)],
-    /// `Some` queues glyphs for parallel blending.
-    pub(crate) pending: Option<&'a mut Pending>,
     /// Backdrop colors move toward and the share of the own color kept; see [`Frame::with_fade`].
     pub(crate) toward: Option<(Color, f32)>,
     /// The background image layer, if any.
     pub(crate) wall: Option<Wall<'a>>,
 }
 
-impl<'a> Frame<'a> {
-    /// Returns what a surface of the faded `color` writes with the background image showing
-    /// through it; `None` without an image, or when the color is not opaque and is blended.
-    fn tinted(&self, color: Color) -> Option<Tinted<'a>> {
-        let wall = self.wall?;
-        (color.a >= 1.0).then(|| wall.tinted(color))
-    }
-}
-
 impl Frame<'_> {
-    pub(crate) fn flush(&mut self) {
-        let Some(pending) = self.pending.as_deref_mut() else {
-            return;
-        };
-        let Some(bounds) = pending.bounds.take() else {
-            return;
-        };
-        let (shape, stride, threads) =
-            (self.canvas.shape(), self.canvas.stride, self.canvas.threads);
-        let (ops, work) = (&pending.ops, pending.pixels * BLEND_COST);
-        let lines = self.canvas.lines(bounds.y0, bounds.y1);
-        parallel::bands(lines, stride, threads, work, |first, band| {
-            let mut band = Canvas::band(band, bounds.y0 as usize + first, shape);
-            for op in ops {
-                band.glyph(op.format, op.area, &op.data, op.color, op.clip);
-            }
-        });
-        pending.ops.clear();
-        pending.pixels = 0;
-    }
-
-    /// Blends queued glyphs that overlap `area`, preserving draw order.
-    fn settle(&mut self, area: IRect) {
-        let overlaps = (self.pending.as_deref())
-            .and_then(|p| p.bounds)
-            .is_some_and(|bounds| !bounds.intersect(area).is_empty());
-        if overlaps {
-            self.flush();
-        }
-    }
-
     /// Returns the canvas bounds in logical pixels, origin top left (the whole window on screen).
     ///
     /// # Examples
@@ -251,42 +172,18 @@ impl Frame<'_> {
             .to_pixels(self.scale)
             .translate((self.shift.0 + shift.0, self.shift.1 + shift.1));
         let clip = outer.intersect(IRect { x0, y0, x1, y1 }).intersect(area);
-        #[cfg(feature = "gpu")]
-        if let Some(gpu) = self.gpu.as_deref_mut() {
-            let saved = corner_tiles(area, radius * self.scale)
-                .and_then(|(r, _)| gpu.capture(gpu_rect(clip)).map(|(_, capture)| (r, capture)));
-            self.limit = clip;
-            let result = paint(self);
-            self.limit = outer;
-            if let Some((r, saved)) = saved
-                && let Some(gpu) = self.gpu.as_deref_mut()
-            {
-                gpu.restore_corners(&saved, gpu_rect(area), gpu_rect(clip), r);
-            }
-            return result;
-        }
-        // The corners as they are before `paint`, to be put back outside the arcs after it.
-        let corners = corner_tiles(area, radius * self.scale).map(|(r, tiles)| {
-            let none = IRect::new(0, 0, 0, 0);
-            let tiles = tiles.map(|tile| self.canvas.visible(tile, clip).unwrap_or(none));
-            let bounds = tiles.into_iter().fold(none, IRect::union);
-            // Glyphs not yet drawn there go under the corners.
-            self.settle(bounds);
-            let base = self.scratch.corners.len();
-            for tile in tiles.into_iter().filter(|tile| !tile.is_empty()) {
-                self.canvas.copy_append(tile, &mut self.scratch.corners);
-            }
-            (r, tiles, bounds, base)
+        let saved = corner_tiles(area, radius * self.scale).map(|(radius, corners)| {
+            let captures = corners.map(|corner| self.gpu.capture(gpu_rect(corner.intersect(clip))));
+            (radius, captures)
         });
         self.limit = clip;
         let result = paint(self);
         self.limit = outer;
-        if let Some((r, tiles, bounds, base)) = corners {
-            // As do the glyphs drawn inside.
-            self.settle(bounds);
-            let saved = &self.scratch.corners[base..];
-            self.canvas.restore_rounded_corners(area, r, tiles, saved);
-            self.scratch.corners.truncate(base);
+        if let Some((radius, captures)) = saved {
+            for (clipped, capture) in captures.into_iter().flatten() {
+                self.gpu
+                    .restore_corners(&capture, gpu_rect(area), clipped, radius);
+            }
         }
         result
     }
@@ -377,13 +274,13 @@ impl Frame<'_> {
             height as i32,
         );
         let clip = self.clip(clip);
-        #[cfg(feature = "gpu")]
-        if let Some(gpu) = self.gpu.as_deref_mut() {
-            gpu.image(gpu_rect(area), gpu_rect(clip), (width,height), rgba, opacity as u8);
-            return;
-        }
-        self.settle(area.intersect(clip));
-        self.canvas.rgba(area, rgba, opacity, clip);
+        self.gpu.image(
+            gpu_rect(area),
+            gpu_rect(clip),
+            (width, height),
+            rgba,
+            opacity as u8,
+        );
     }
 
     /// Draws a non-premultiplied RGBA image scaled to `rect` (logical pixels), unfiltered.
@@ -410,13 +307,13 @@ impl Frame<'_> {
         }
         let area = self.area(rect);
         let clip = self.clip(clip);
-        #[cfg(feature = "gpu")]
-        if let Some(gpu) = self.gpu.as_deref_mut() {
-            gpu.image(gpu_rect(area), gpu_rect(clip), (width,height), rgba, opacity as u8);
-            return;
-        }
-        self.settle(area.intersect(clip));
-        self.canvas.rgba_scaled(area, size, rgba, opacity, clip);
+        self.gpu.image(
+            gpu_rect(area),
+            gpu_rect(clip),
+            (width, height),
+            rgba,
+            opacity as u8,
+        );
     }
 
     /// Draws the base layer: the opaque rectangles `rects` that lie directly on the background,
@@ -452,34 +349,20 @@ impl Frame<'_> {
         if painted {
             return;
         }
-        #[cfg(feature = "gpu")]
-        if let Some(gpu) = self.gpu.as_deref_mut() {
-            gpu.clear(self.background);
-            if let Some(wall) = self.wall {
-                gpu.wallpaper(&wall);
-                let all = gpu_rect(self.limit);
-                gpu.surface_rect(all, all, Color::hex(self.background & 0x00ff_ffff), [0.0; 4]);
-            }
-            for &(rect, color) in rects {
-                if rect.w > 0.0 && rect.h > 0.0 {
-                    let area = rect.to_pixels(self.scale).translate(self.shift);
-                    gpu.surface_rect(gpu_rect(area), gpu_rect(self.limit), color, [0.0; 4]);
-                }
-            }
-            return;
+        if self.opaque {
+            self.gpu.clear(self.background);
+        } else {
+            self.gpu.clear_transparent();
         }
-        self.flush();
-        if !self.based.is_empty() {
-            if self.canvas.alpha {
-                // No background to fill: the canvas clears, and the opaque rects follow.
-                let all = IRect::new(0, 0, self.canvas.width as i32, self.canvas.height as i32);
-                self.canvas.clear(all);
-            } else {
-                let all = IRect::new(0, 0, self.canvas.width as i32, self.canvas.height as i32);
-                let background = self.background | 0xff00_0000;
-                let tint = self.wall.map(|wall| wall.tinted(Color::hex(background & 0x00ff_ffff)));
-                self.canvas.rect(all, background, all, None, tint);
-            }
+        if let Some(wall) = self.wall {
+            self.gpu.wallpaper(&wall);
+            let all = gpu_rect(self.limit);
+            self.gpu.surface_rect(
+                all,
+                all,
+                Color::hex(self.background & 0x00ff_ffff),
+                [0.0; 4],
+            );
         }
         for &(rect, color) in rects {
             self.surface(rect, color);
@@ -602,24 +485,13 @@ impl Frame<'_> {
 
         let area = self.area(rect);
         let clip = clip.map_or(self.limit, |c| self.clip(c));
-        #[cfg(feature = "gpu")]
-        if let Some(gpu) = self.gpu.as_deref_mut() {
-            let radii = radii.map(|r| r * self.scale);
-            if surface {
-                gpu.surface_rect(gpu_rect(area), gpu_rect(clip), color, radii);
-            } else {
-                gpu.rect(gpu_rect(area), gpu_rect(clip), color.argb(), radii);
-            }
-            return;
-        }
-        self.settle(area.intersect(clip));
-
-        let tint = surface.then(|| self.tinted(color)).flatten();
-        if radii.iter().any(|&r| r > 0.0) {
-            let radii = radii.map(|r| r * self.scale);
-            self.canvas.rounded_rect(area, radii, color.argb(), clip, None, tint);
+        let radii = radii.map(|r| r * self.scale);
+        if surface {
+            self.gpu
+                .surface_rect(gpu_rect(area), gpu_rect(clip), color, radii);
         } else {
-            self.canvas.rect(area, color.argb(), clip, None, tint);
+            self.gpu
+                .rect(gpu_rect(area), gpu_rect(clip), color.argb(), radii);
         }
     }
 
@@ -655,7 +527,7 @@ impl Frame<'_> {
     /// frame.rounded(card, 8.0, Color::hex(0xffffff));
     /// # });
     /// ```
-    pub fn rect_except(&mut self, rect: Rect, radius: f32, color: Color, covered: Covered) {
+    pub fn rect_except(&mut self, rect: Rect, radius: f32, color: Color, _covered: Covered) {
         let color = self.faded(color);
         if rect.w <= 0.0 || rect.h <= 0.0 || color.a <= 0.0 {
             return;
@@ -663,14 +535,9 @@ impl Frame<'_> {
         let area = self.area(rect);
         let clip = self.limit;
         let radii = [radius * self.scale; 4];
-        #[cfg(feature = "gpu")]
-        if let Some(gpu) = self.gpu.as_deref_mut() {
-            // The caller promises this portion is fully covered by a later opaque draw.
-            gpu.rect(gpu_rect(area), gpu_rect(clip), color.argb(), radii);
-            return;
-        }
-        self.settle(area.intersect(clip));
-        (self.canvas).rounded_rect(area, radii, color.argb(), clip, Some(covered), None);
+        // The caller promises this portion is fully covered by a later opaque draw.
+        self.gpu
+            .rect(gpu_rect(area), gpu_rect(clip), color.argb(), radii);
     }
 
     /// Fills outside the corner arcs of `rect` with `color`, rounding content already drawn there.
@@ -716,23 +583,22 @@ impl Frame<'_> {
         }
         let area = self.area(rect);
         let clip = self.limit;
-        #[cfg(feature = "gpu")]
-        if let Some(gpu) = self.gpu.as_deref_mut() {
-            if surface {
-                gpu.trim_surface(gpu_rect(area), gpu_rect(clip), color, radius * self.scale);
-            } else {
-                gpu.trim(gpu_rect(area), gpu_rect(clip), color.argb(), radius * self.scale);
-            }
-            return;
+        if surface {
+            self.gpu
+                .trim_surface(gpu_rect(area), gpu_rect(clip), color, radius * self.scale);
+        } else {
+            self.gpu.trim(
+                gpu_rect(area),
+                gpu_rect(clip),
+                color.argb(),
+                radius * self.scale,
+            );
         }
-        self.settle(area.intersect(clip));
-        let tint = surface.then(|| self.tinted(color)).flatten();
-        (self.canvas).round_corners(area, radius * self.scale, color.argb(), clip, tint);
     }
 
     /// Draws lines, circles and arcs with a pen `width` logical pixels wide.
     ///
-    /// Icon-sized sets are cached as coverage masks, with the same result as direct stroking.
+    /// Stroke contours are prepared on the CPU and rasterized by the GPU.
     ///
     /// # Examples
     ///
@@ -757,29 +623,19 @@ impl Frame<'_> {
         }
 
         let (clip, shift) = (self.clip(clip), self.shift);
-        let bounds = stroke_area(shapes, width, self.scale)
-            .map_or(clip, |area| area.translate(shift).intersect(clip));
-        #[cfg(feature = "gpu")]
-        if let Some(gpu) = self.gpu.as_deref_mut() {
-            let (mut points, mut verbs) = (Vec::new(), Vec::new());
-            crate::vector::write_strokes(shapes, &mut verbs, &mut points);
-            let transform = zeno::Transform::scale(self.scale, self.scale);
-            let style = zeno::Style::Stroke(crate::vector::round_stroke(width, self.scale));
-            let (edges, even_odd) = crate::vector::gpu_edges((&points, &verbs), style, transform, shift);
-            gpu.outline(gpu_path_bounds(&edges), gpu_rect(clip), color.argb(), &edges, even_odd);
-            return;
-        }
-        self.settle(bounds);
-        match self.strokes.get(shapes, width, self.scale, &mut self.scratch.vector) {
-            // Stroke coverage is linear: no text gamma.
-            Some((area, mask)) => {
-                (self.canvas).coverage(area.translate(shift), mask, color.argb(), clip);
-            }
-            None => {
-                let vector = &mut self.scratch.vector;
-                (self.canvas).stroke(shapes, width, self.scale, shift, color.argb(), clip, vector);
-            }
-        }
+        let (mut points, mut verbs) = (Vec::new(), Vec::new());
+        crate::vector::write_strokes(shapes, &mut verbs, &mut points);
+        let transform = zeno::Transform::scale(self.scale, self.scale);
+        let style = zeno::Style::Stroke(crate::vector::round_stroke(width, self.scale));
+        let (edges, even_odd) =
+            crate::vector::gpu_edges((&points, &verbs), style, transform, shift);
+        self.gpu.outline(
+            gpu_path_bounds(&edges),
+            gpu_rect(clip),
+            color.argb(),
+            &edges,
+            even_odd,
+        );
     }
 
     /// Fills `path` (logical pixels) with `color` inside `clip`, using `rule`.
@@ -834,29 +690,15 @@ impl Frame<'_> {
         let s = self.scale;
         let (clip_px, shift) = (self.clip(clip), self.shift);
         let transform = zeno::Transform::new(s, 0.0, 0.0, s, offset.0 * s, offset.1 * s);
-        let vector = &mut self.scratch.vector;
-        let style = paint.to_zeno(s, &mut vector.dashes, data.0);
-        #[cfg(feature = "gpu")]
-        if let Some(gpu) = self.gpu.as_deref_mut() {
-            let (edges, even_odd) = crate::vector::gpu_edges(data, style, transform, shift);
-            let bounds = gpu_path_bounds(&edges);
-            gpu.outline(bounds, gpu_rect(clip_px), color.argb(), &edges, even_odd);
-            return;
-        }
-        let Some(bounds) = raster_bounds(data, style, transform, &mut vector.zeno) else {
-            return;
-        };
-        let Some(visible) = self.canvas.visible(bounds.translate(shift), clip_px) else {
-            return;
-        };
-        self.settle(visible);
-        let vector = &mut self.scratch.vector;
-        let style = paint.to_zeno(s, &mut vector.dashes, data.0);
-        let (zeno, mask) = (&mut vector.zeno, &mut vector.mask);
-        let color = color.argb();
-        let canvas = &mut self.canvas;
-        rasterize_to_canvas(
-            canvas, data, style, transform, shift, color, visible, zeno, mask,
+        let mut dashes = Vec::new();
+        let style = paint.to_zeno(s, &mut dashes, data.0);
+        let (edges, even_odd) = crate::vector::gpu_edges(data, style, transform, shift);
+        self.gpu.outline(
+            gpu_path_bounds(&edges),
+            gpu_rect(clip_px),
+            color.argb(),
+            &edges,
+            even_odd,
         );
     }
 
@@ -880,25 +722,24 @@ impl Frame<'_> {
         let s = self.scale;
         let clip = self.clip(clip);
         let shift = self.shift;
-        #[cfg(feature = "gpu")]
-        if let Some(gpu) = self.gpu.as_deref_mut() {
-            let mut points = points.iter().copied().map(|(x, y)| [x * s + shift.0 as f32, y * s + shift.1 as f32]).peekable();
-            if let Some(&first) = points.peek() {
-                let source = points.chain(std::iter::once(first)).collect::<Vec<_>>();
-                let edges = source.windows(2).map(|p| [p[0][0], p[0][1], p[1][0], p[1][1]]).collect::<Vec<_>>();
-                gpu.outline(gpu_path_bounds(&edges), gpu_rect(clip), color.argb(), &edges, false);
-            }
+        if points.len() < 3 {
             return;
         }
-        self.settle(clip);
-        let Scratch {
-            points: scaled,
-            cover,
-            ..
-        } = &mut *self.scratch;
-        scaled.clear();
-        scaled.extend(points.iter().map(|&(x, y)| (x * s, y * s)));
-        self.canvas.polygon(scaled, shift, color.argb(), clip, cover);
+        let points = points
+            .iter()
+            .map(|&(x, y)| [x * s + shift.0 as f32, y * s + shift.1 as f32]);
+        let edges: Vec<_> = points
+            .clone()
+            .zip(points.cycle().skip(1))
+            .map(|([a, b], [c, d])| [a, b, c, d])
+            .collect();
+        self.gpu.outline(
+            gpu_path_bounds(&edges),
+            gpu_rect(clip),
+            color.argb(),
+            &edges,
+            false,
+        );
     }
 
     /// Draws a soft shadow of a rounded rectangle, moved down by `offset` and spread by `blur`
@@ -923,7 +764,7 @@ impl Frame<'_> {
         blur: f32,
         offset: f32,
         color: Color,
-        covered: Option<Covered>,
+        _covered: Option<Covered>,
     ) {
         let color = self.faded(color);
         if color.a <= 0.0 {
@@ -938,19 +779,13 @@ impl Frame<'_> {
             x1: area.x1 + reach,
             y1: area.y1 + reach,
         };
-        #[cfg(feature = "gpu")]
-        if let Some(gpu) = self.gpu.as_deref_mut() {
-            gpu.shadow(gpu_rect(spread), gpu_rect(clip), gpu_rect(area), color.argb(), radius * self.scale, blur * self.scale);
-            return;
-        }
-        self.settle(spread.intersect(clip));
-        self.canvas.shadow(
-            area,
+        self.gpu.shadow(
+            gpu_rect(spread),
+            gpu_rect(clip),
+            gpu_rect(area),
+            color.argb(),
             radius * self.scale,
             blur * self.scale,
-            color.argb(),
-            clip,
-            covered,
         );
     }
 
@@ -1419,11 +1254,8 @@ impl Frame<'_> {
             raster: Raster::Grayscale,
             hinted: self.hinted(resolved.slot, quarters),
         };
-        let glyph = self.glyphs.get(key, size_px, size, self.gamma)?;
-        (glyph.height > 0).then(|| {
-            let top = f32::from(glyph.top) / s;
-            (top, f32::from(glyph.height) / s - top)
-        })
+        let [_, top, _, bottom] = self.glyphs.gpu_glyph(key, size_px, size)?.bounds;
+        (top < bottom).then_some((-top as f32 / s, bottom as f32 / s))
     }
 
     /// Returns the metrics of `kind` at `size`, as [`FontSystem::metrics`](crate::FontSystem::metrics).
@@ -1517,84 +1349,62 @@ impl Frame<'_> {
             raster,
             hinted,
         };
-        #[cfg(feature = "gpu")]
-        if let Some(gpu) = self.gpu.as_deref_mut() {
-            use crate::gpu::paths::GlyphLayer;
-            if let Some(glyph) = self.glyphs.gpu_glyph(key, size_px, optical_size) {
-                let pen = (pixel(snapped) + self.shift.0, baseline_px + self.shift.1);
-                let [x0, y0, x1, y1] = glyph.bounds;
-                let area = [x0 + pen.0, y0 + pen.1, x1 + pen.0, y1 + pen.1];
-                for layer in &glyph.layers {
-                    match layer {
-                        GlyphLayer::Outline { edges, color: ink } => {
-                            let argb = ink.map_or(color.argb(), |ink| {
-                                let alpha = ((ink >> 24) as f32 * color.a).round() as u32;
-                                (ink & 0x00ff_ffff) | (alpha << 24)
-                            });
-                            gpu.glyph(area, gpu_rect(clip), argb, edges, pen, key.raster, self.gamma);
-                        }
-                        GlyphLayer::Bitmap { size, rgba } => {
-                            gpu.image(area, gpu_rect(clip), *size, rgba, (color.a * 255.0) as u8);
-                        }
-                    }
+        use crate::gpu::paths::GlyphLayer;
+        let Some(glyph) = self.glyphs.gpu_glyph(key, size_px, optical_size) else {
+            return;
+        };
+        let pen = (pixel(snapped) + self.shift.0, baseline_px + self.shift.1);
+        let [x0, y0, x1, y1] = glyph.bounds;
+        let area = [x0 + pen.0, y0 + pen.1, x1 + pen.0, y1 + pen.1];
+        for layer in &glyph.layers {
+            match layer {
+                GlyphLayer::Outline { edges, color: ink } => {
+                    let argb = ink.map_or(color.argb(), |ink| {
+                        let alpha = ((ink >> 24) as f32 * color.a).round() as u32;
+                        (ink & 0x00ff_ffff) | (alpha << 24)
+                    });
+                    self.gpu.glyph(
+                        area,
+                        gpu_rect(clip),
+                        argb,
+                        edges,
+                        pen,
+                        key.raster,
+                        self.gamma,
+                    );
+                }
+                GlyphLayer::Bitmap { size, rgba } => {
+                    self.gpu
+                        .image(area, gpu_rect(clip), *size, rgba, (color.a * 255.0) as u8);
                 }
             }
-            return;
-        }
-        let Some(glyph) = self.glyphs.get(key, size_px, optical_size, self.gamma) else {
-            return;
-        };
-
-        let area = IRect::new(
-            pixel(snapped) + glyph.left as i32 + self.shift.0,
-            baseline_px - glyph.top as i32 + self.shift.1,
-            glyph.width as i32,
-            glyph.height as i32,
-        );
-
-        let format = glyph.format;
-        let color = match format {
-            GlyphFormat::Color => (color.a.clamp(0.0, 1.0) * 255.0) as u32,
-            _ => color.argb(),
-        };
-        let Some(pending) = self.pending.as_deref_mut() else {
-            self.canvas.glyph(format, area, &glyph.data, color, clip);
-            return;
-        };
-        let seen = area.intersect(clip).intersect(self.canvas.region);
-        if seen.is_empty() {
-            return;
-        }
-        pending.bounds = Some(pending.bounds.map_or(seen, |b| b.union(seen)));
-        pending.pixels += seen.pixels();
-        pending.ops.push(GlyphOp {
-            data: Arc::clone(&glyph.data),
-            area,
-            clip,
-            color,
-            format,
-        });
-        if pending.ops.len() >= PENDING_LIMIT {
-            self.flush();
         }
     }
 }
 
-#[cfg(feature = "gpu")]
 fn gpu_rect(rect: IRect) -> crate::gpu::PixelRect {
     [rect.x0, rect.y0, rect.x1, rect.y1]
 }
 
-#[cfg(feature = "gpu")]
 fn gpu_path_bounds(edges: &[[f32; 4]]) -> crate::gpu::PixelRect {
-    let (mut left, mut top, mut right, mut bottom) = (f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
+    let (mut left, mut top, mut right, mut bottom) = (
+        f32::INFINITY,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        f32::NEG_INFINITY,
+    );
     for &[x0, y0, x1, y1] in edges {
         left = left.min(x0).min(x1);
         top = top.min(y0).min(y1);
         right = right.max(x0).max(x1);
         bottom = bottom.max(y0).max(y1);
     }
-    [left.floor() as i32, top.floor() as i32, right.ceil() as i32, bottom.ceil() as i32]
+    [
+        left.floor() as i32,
+        top.floor() as i32,
+        right.ceil() as i32,
+        bottom.ceil() as i32,
+    ]
 }
 
 /// East Asian wide characters snap to whole pixels, so thousands of ideographs are not cached

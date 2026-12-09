@@ -44,7 +44,12 @@ impl Scene {
             }
         };
         let offset = self.data.len() as u32;
-        self.data.extend(edges.iter().flatten().map(|coordinate| coordinate.to_bits()));
+        self.data.extend(
+            edges
+                .iter()
+                .flatten()
+                .map(|coordinate| coordinate.to_bits()),
+        );
         self.draws.push(Draw {
             area,
             clip,
