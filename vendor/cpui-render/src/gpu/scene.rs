@@ -54,6 +54,15 @@ impl Draw {
         self.operation[2] = offset;
     }
 
+    fn visible(&self, width: u32, height: u32) -> [u32; 4] {
+        [
+            self.area[0].max(self.clip[0]).clamp(0, width as i32) as u32,
+            self.area[1].max(self.clip[1]).clamp(0, height as i32) as u32,
+            self.area[2].min(self.clip[2]).clamp(0, width as i32) as u32,
+            self.area[3].min(self.clip[3]).clamp(0, height as i32) as u32,
+        ]
+    }
+
     pub(super) fn set_outline_offset(&mut self, offset: u32) {
         self.operation[2] = offset;
     }
@@ -277,23 +286,40 @@ impl Scene {
         });
     }
 
-    pub(super) fn bins(draws: &[Draw], width: u32, height: u32, tiles_x: u32) -> Option<Vec<u32>> {
-        let height_tiles = height.div_ceil(TILE);
-        let len = (tiles_x * height_tiles + 1) as usize;
+    /// Physical bounding rectangle of visible commands in a pass with an existing backdrop.
+    pub(super) fn visible_bounds(draws: &[Draw], width: u32, height: u32) -> Option<[u32; 4]> {
+        draws
+            .iter()
+            .map(|draw| draw.visible(width, height))
+            .filter(|&[x0, y0, x1, y1]| x0 < x1 && y0 < y1)
+            .reduce(|[x0, y0, x1, y1], [left, top, right, bottom]| {
+                [x0.min(left), y0.min(top), x1.max(right), y1.max(bottom)]
+            })
+    }
+
+    pub(super) fn bins(
+        draws: &[Draw],
+        [left, top, right, bottom]: [u32; 4],
+    ) -> Option<(u32, Vec<u32>)> {
+        let column = left / TILE;
+        let row = top / TILE;
+        let tiles_x = right.div_ceil(TILE) - column;
+        let tiles_y = bottom.div_ceil(TILE) - row;
+        let len = (tiles_x * tiles_y + 1) as usize;
         let mut bins = vec![0u32; len];
         let mut count = 0usize;
         let tiles = |draw: &Draw| {
-            let left = draw.area[0].max(draw.clip[0]).clamp(0, width as i32) as u32;
-            let top = draw.area[1].max(draw.clip[1]).clamp(0, height as i32) as u32;
-            let right = draw.area[2].min(draw.clip[2]).clamp(0, width as i32) as u32;
-            let bottom = draw.area[3].min(draw.clip[3]).clamp(0, height as i32) as u32;
+            let [x0, y0, right, bottom] = draw.visible(right, bottom);
+            let left = x0.max(left);
+            let top = y0.max(top);
             let rows = if left < right && top < bottom {
                 top / TILE..bottom.div_ceil(TILE)
             } else {
                 0..0
             };
             rows.flat_map(move |y| {
-                (left / TILE..right.div_ceil(TILE)).map(move |x| (y * tiles_x + x) as usize)
+                (left / TILE..right.div_ceil(TILE))
+                    .map(move |x| ((y - row) * tiles_x + x - column) as usize)
             })
         };
         for draw in draws {
@@ -317,6 +343,6 @@ impl Scene {
                 positions[tile] += 1;
             }
         }
-        Some(bins)
+        Some((tiles_x, bins))
     }
 }

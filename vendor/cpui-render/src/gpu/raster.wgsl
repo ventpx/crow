@@ -18,6 +18,7 @@ struct Frame {
     tiles_x: u32,
     base: u32,
     options: vec4<u32>,
+    region: vec4<u32>,
 }
 
 @group(0) @binding(0) var<storage, read_write> pixels: array<u32>;
@@ -363,12 +364,14 @@ fn cache_glyph(@builtin(global_invocation_id) gid: vec3<u32>) {
 
 @compute @workgroup_size(8, 8)
 fn raster(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if gid.x >= frame.width || gid.y >= frame.height {
+    if any(gid.xy >= frame.region.zw) {
         return;
     }
-    let p = vec2<i32>(gid.xy);
-    let tile = (gid.y / 16u) * frame.tiles_x + gid.x / 16u;
-    let index = gid.y * frame.width + gid.x;
+    let position = gid.xy + frame.region.xy;
+    let p = vec2<i32>(position);
+    let tile_at = position / vec2<u32>(16u) - frame.region.xy / vec2<u32>(16u);
+    let tile = tile_at.y * frame.tiles_x + tile_at.x;
+    let index = position.y * frame.width + position.x;
     var color = rgba(frame.base);
     if frame.options.y != 0u {
         color = rgba(pixels[index]);

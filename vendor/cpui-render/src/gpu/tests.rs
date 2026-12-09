@@ -3,8 +3,10 @@ use super::{Canvas, Scene};
 #[test]
 fn queued_frames_preserve_capture_order_after_upload_slots_wrap() {
     const FRAMES: u32 = 8;
+    const WIDTH: u32 = 48;
+    const HEIGHT: u32 = 40;
     let (device, queue) = crow_gpu_platform::offscreen_device().unwrap();
-    let canvas = Canvas::new(&device, 2, 1).unwrap();
+    let canvas = Canvas::new(&device, WIDTH, HEIGHT).unwrap();
     let readback = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("Queued frame results"),
         size: canvas.pixels().size() * u64::from(FRAMES),
@@ -12,24 +14,42 @@ fn queued_frames_preserve_capture_order_after_upload_slots_wrap() {
         mapped_at_creation: false,
     });
     let mut scene = Scene::default();
-    scene.set_target((2, 1));
-    let all = [0, 0, 2, 1];
-    let left = [0, 0, 1, 1];
+    scene.set_target((WIDTH, HEIGHT));
+    let all = [0, 0, WIDTH as i32, HEIGHT as i32];
+    // This second pass starts at a non-zero tile origin and misses the tile edges.
+    let covered = [23, 19, 35, 28];
+    let restored = [25, 20, 31, 26];
     let mut submitted = None;
-    let expected: Vec<u32> = (0..FRAMES)
-        .flat_map(|index| [0xff00_ff00 + index, 0xff00_0040 + index])
-        .collect();
-    for (index, colors) in expected.as_chunks::<2>().0.iter().enumerate() {
-        scene.clear(0xff00_0000);
-        scene.rect(left, all, colors[0], [0.0; 4]);
-        let (_, capture) = scene.capture(left).unwrap();
-        scene.rect(all, all, colors[1], [0.0; 4]);
+    let mut expected = Vec::new();
+    for index in 0..FRAMES {
+        let base = 0xff00_ff00 + index;
+        let foreground = 0xff00_0040 + index;
+        scene.clear(base);
+        let (_, capture) = scene.capture(restored).unwrap();
+        scene.rect(covered, all, foreground, [0.0; 4]);
         scene.restore(&capture, 0);
         let mut encoder = device.create_command_encoder(&Default::default());
         assert!(canvas.encode_with_queue(&scene, &device, &queue, &mut encoder));
         let bytes = canvas.pixels().size();
-        encoder.copy_buffer_to_buffer(canvas.pixels(), 0, &readback, index as u64 * bytes, bytes);
+        encoder.copy_buffer_to_buffer(
+            canvas.pixels(),
+            0,
+            &readback,
+            u64::from(index) * bytes,
+            bytes,
+        );
         submitted = Some(queue.submit([encoder.finish()]));
+        let includes =
+            |[x0, y0, x1, y1]: [i32; 4], x, y| (x0..x1).contains(&x) && (y0..y1).contains(&y);
+        for y in 0..HEIGHT as i32 {
+            for x in 0..WIDTH as i32 {
+                expected.push(if includes(covered, x, y) && !includes(restored, x, y) {
+                    foreground
+                } else {
+                    base
+                });
+            }
+        }
     }
     let slice = readback.slice(..);
     let (signal, ready) = std::sync::mpsc::sync_channel(1);

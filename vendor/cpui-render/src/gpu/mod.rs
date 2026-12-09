@@ -27,6 +27,7 @@ struct Params {
     tiles_x: u32,
     base: u32,
     options: [u32; 4],
+    region: [u32; 4],
 }
 
 /// Texture-independent target for an ordered scene. The output is packed ARGB8 in row order.
@@ -147,7 +148,6 @@ impl Canvas {
         queue: Option<&wgpu::Queue>,
         encoder: &mut wgpu::CommandEncoder,
     ) -> bool {
-        let tiles_x = self.width.div_ceil(TILE);
         let max = device.limits().max_storage_buffer_binding_size as usize;
         let size = u64::from(scene.capture_words()) * u64::from(PIXEL_BYTES);
         if size > max as u64 || scene.input_words() > max / PIXEL_BYTES as usize {
@@ -164,9 +164,13 @@ impl Canvas {
         let ends = scene.cuts().iter().map(|cut| cut.before);
         for end in ends.chain(std::iter::once(scene.draws().len())) {
             let draws = &scene.draws()[start..end];
-            let needs_pass = start < end || spans.is_empty();
-            let bins = if needs_pass {
-                let Some(bins) = Scene::bins(draws, self.width, self.height, tiles_x) else {
+            let bounds = if spans.is_empty() {
+                Some([0, 0, self.width, self.height])
+            } else {
+                Scene::visible_bounds(draws, self.width, self.height)
+            };
+            let pass = if let Some([left, top, right, bottom]) = bounds {
+                let Some((tiles_x, bins)) = Scene::bins(draws, [left, top, right, bottom]) else {
                     return false;
                 };
                 if std::mem::size_of_val(draws) > max
@@ -174,11 +178,11 @@ impl Canvas {
                 {
                     return false;
                 }
-                Some(bins)
+                Some((bins, tiles_x, [left, top, right - left, bottom - top]))
             } else {
                 None
             };
-            spans.push((start..end, bins));
+            spans.push((start..end, pass));
             start = end;
         }
 
@@ -201,13 +205,14 @@ impl Canvas {
         let mut load = false;
         let spans: Vec<_> = spans
             .into_iter()
-            .map(|(range, bins)| {
-                bins.map(|bins| {
+            .map(|(range, pass)| {
+                pass.map(|(bins, tiles_x, region)| {
                     let params = Params {
                         width: self.width,
                         height: self.height,
                         tiles_x,
                         base: scene.base(),
+                        region,
                         options: [
                             u32::from(scene.alpha()),
                             u32::from(load),
@@ -222,7 +227,7 @@ impl Canvas {
                         size_of::<scene::Draw>(),
                     );
                     let bins = uploads.push(bytemuck::cast_slice(&bins), 4);
-                    (range, uniform, draws, bins)
+                    (range, uniform, draws, bins, region)
                 })
             })
             .collect();
@@ -243,7 +248,7 @@ impl Canvas {
         };
         let mut uploaded = vec![false; scene.captures().len()];
         for (span, inputs) in spans.into_iter().enumerate() {
-            if let Some((range, uniform, draws, bins)) = inputs {
+            if let Some((range, uniform, draws, bins, region)) = inputs {
                 for offset in all_draws[range]
                     .iter()
                     .filter_map(scene::Draw::capture_offset)
@@ -309,7 +314,7 @@ impl Canvas {
                         encoder.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
                     pass.set_pipeline(&self.compute);
                     pass.set_bind_group(0, &bindings, &[]);
-                    pass.dispatch_workgroups(self.width.div_ceil(8), self.height.div_ceil(8), 1);
+                    pass.dispatch_workgroups(region[2].div_ceil(8), region[3].div_ceil(8), 1);
                 }
             }
             if let Some(cut) = scene.cuts().get(span) {
@@ -318,14 +323,24 @@ impl Canvas {
                 let columns = right - left;
                 let stride = u64::from(self.width);
                 let bytes = u64::from(PIXEL_BYTES);
-                for y in top..bottom {
+                if columns == stride {
                     encoder.copy_buffer_to_buffer(
                         &self.pixels,
-                        (y * stride + left) * bytes,
+                        top * stride * bytes,
                         buffer,
-                        (y - top) * columns * bytes,
-                        columns * bytes,
+                        0,
+                        (bottom - top) * stride * bytes,
                     );
+                } else {
+                    for y in top..bottom {
+                        encoder.copy_buffer_to_buffer(
+                            &self.pixels,
+                            (y * stride + left) * bytes,
+                            buffer,
+                            (y - top) * columns * bytes,
+                            columns * bytes,
+                        );
+                    }
                 }
             }
         }
