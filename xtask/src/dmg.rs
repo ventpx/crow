@@ -496,7 +496,7 @@ fn dmg_background(work: &Path, output: &Path) -> Result<(), String> {
         y0 = y - 12,
         y1 = y + 12,
     );
-    let picture = winc_preview::svg::load(&svg, None, None)?;
+    let picture = winc_preview::svg::Drawing::parse(&svg, None, None)?;
     let one = work.join("background.png");
     let two = work.join("background@2x.png");
     write_png(&one, &picture.render(w, h))?;
@@ -596,11 +596,11 @@ fn project_icon(work: &Path, output: &Path) -> Result<(), String> {
 }
 
 /// 读取并解析 workspace 根目录下的 SVG 文件 `path`。
-fn load_svg(path: &str) -> Result<winc_preview::image::Picture, String> {
+fn load_svg(path: &str) -> Result<winc_preview::svg::Drawing, String> {
     let source = root().join(path);
     let text = std::fs::read_to_string(&source)
         .map_err(|e| format!("读不到 {}：{e}", source.display()))?;
-    winc_preview::svg::load(&text, None, None)
+    winc_preview::svg::Drawing::parse(&text, None, None)
 }
 
 /// 用 `render` 按 [`ICON_SIZES`] 的各个像素尺寸画出图标，经 `iconutil` 合成 `.icns` 写到
@@ -635,7 +635,7 @@ fn write_icns(
 /// 整个图标按 [`MACOS_ICON_TILE`] 与 [`ICON_TILE`] 之比缩小后居中放在透明画布上，底板因此位于
 /// 模板规定的位置。
 pub(crate) fn macos_icon(
-    picture: &winc_preview::image::Picture,
+    picture: &winc_preview::svg::Drawing,
     size: u32,
 ) -> winc_preview::image::Pixels {
     let inner = ((size as f32) * MACOS_ICON_TILE / ICON_TILE).round() as u32;

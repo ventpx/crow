@@ -3,7 +3,7 @@
 use winc_i18n::t;
 
 use super::*;
-use crate::app::preview::images::{PictureCache, Raster};
+use crate::app::preview::images::Raster;
 use winc_preview::image::Pixels;
 use winc_preview::svg;
 

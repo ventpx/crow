@@ -48,6 +48,7 @@ impl Region {
         self.add(combined);
     }
 
+    #[cfg(test)]
     pub(crate) fn merge(&mut self, other: &Region) {
         for &r in other.iter() {
             self.add(r);
@@ -55,11 +56,13 @@ impl Region {
     }
 
     /// Disjoint rectangles.
+    #[cfg(test)]
     pub(crate) fn iter(&self) -> impl Iterator<Item = &IRect> {
         self.rects[..self.count].iter()
     }
 
     /// Total area in pixels.
+    #[cfg(test)]
     pub(crate) fn area(&self) -> i64 {
         self.iter().map(|&r| area(r)).sum()
     }
