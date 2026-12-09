@@ -51,6 +51,15 @@ impl std::error::Error for InitError {}
 pub enum AcquireError {
     /// The window is minimized or has not received a nonzero size.
     Suspended,
+    /// The physical window cannot be configured at this adapter's texture limit.
+    ExtentUnsupported {
+        /// Requested physical drawable width.
+        width: u32,
+        /// Requested physical drawable height.
+        height: u32,
+        /// Maximum texture edge supported by this device.
+        limit: u32,
+    },
     /// The swap chain did not yield a drawable.
     Surface(wgpu::SurfaceError),
 }
@@ -59,6 +68,14 @@ impl std::fmt::Display for AcquireError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Suspended => write!(f, "GPU surface is suspended"),
+            Self::ExtentUnsupported {
+                width,
+                height,
+                limit,
+            } => write!(
+                f,
+                "GPU surface size {width}x{height} exceeds the {limit}-pixel adapter limit"
+            ),
             Self::Surface(error) => error.fmt(f),
         }
     }
@@ -120,6 +137,7 @@ impl Presenter {
         };
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("Winc desktop GPU"),
+            required_limits: rendering_limits(adapter.limits()),
             ..Default::default()
         }))
         .map_err(InitError::Device)?;
@@ -184,7 +202,8 @@ impl Presenter {
             return;
         }
         self.size = (width, height);
-        if width > 0 && height > 0 {
+        let limit = self.device.limits().max_texture_dimension_2d;
+        if width > 0 && height > 0 && width <= limit && height <= limit {
             self.config.width = width;
             self.config.height = height;
             self.surface.configure(&self.device, &self.config);
@@ -197,8 +216,17 @@ impl Presenter {
     ///
     /// Returns an error if the window is suspended or a drawable remains unavailable.
     pub fn acquire(&mut self) -> Result<wgpu::SurfaceTexture, AcquireError> {
-        if self.size.0 == 0 || self.size.1 == 0 {
+        let (width, height) = self.size;
+        if width == 0 || height == 0 {
             return Err(AcquireError::Suspended);
+        }
+        let limit = self.device.limits().max_texture_dimension_2d;
+        if width > limit || height > limit {
+            return Err(AcquireError::ExtentUnsupported {
+                width,
+                height,
+                limit,
+            });
         }
         match self.surface.get_current_texture() {
             Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
@@ -261,7 +289,19 @@ fn create_offscreen_device() -> Result<(wgpu::Device, wgpu::Queue), InitError> {
     }
     pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         label: Some("Winc offscreen GPU"),
+        required_limits: rendering_limits(adapter.limits()),
         ..Default::default()
     }))
     .map_err(InitError::Device)
+}
+
+fn rendering_limits(supported: wgpu::Limits) -> wgpu::Limits {
+    // An 8192 × 8192 packed RGBA8 image alone needs a 256 MiB storage binding.
+    // The same device limits govern resident wallpaper, frame and staging allocation.
+    wgpu::Limits {
+        max_buffer_size: supported.max_buffer_size,
+        max_storage_buffer_binding_size: supported.max_storage_buffer_binding_size,
+        max_texture_dimension_2d: supported.max_texture_dimension_2d,
+        ..Default::default()
+    }
 }

@@ -96,7 +96,7 @@ impl App {
                 (None, None) => Err(String::new()),
             };
             let raster = picture.and_then(|picture| match &picture.source {
-                image::Source::Vector(drawing) => Ok(drawing.render(size.0, size.1)),
+                image::Source::Vector(drawing) => drawing.try_render(size.0, size.1),
                 image::Source::Raster(src) => {
                     use cpui_render::gpu::ImageFilter;
                     let filter = if size.0 < src.width || size.1 < src.height {

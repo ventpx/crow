@@ -4,7 +4,7 @@
 //! 因此恢复上次打开的多个图片标签时不会同时解码全部图片。
 
 use std::collections::HashSet;
-use std::sync::{Arc, OnceLock, mpsc};
+use std::sync::{Arc, OnceLock, Weak, mpsc};
 
 use cpui_render::{FontSpec, FontWeight, GenericFamily, OutlineFont};
 
@@ -13,7 +13,7 @@ use winc_editor::{PictureState, PreviewKind, PreviewMode};
 use winc_preview::image::{self, Picture, Pixels, Source};
 use winc_preview::svg;
 
-use crate::app::{App, UserEvent};
+use crate::app::{App, NoticeKind, UserEvent};
 
 mod copy;
 mod viewport;
@@ -24,7 +24,7 @@ pub(crate) use viewport::PictureView;
 type Done = (DocumentId, u64, Result<Picture, String>);
 /// 后台绘制完成的图片：文档、源图片、光栅化的结果，以及结果是否为整张图的低分辨率位图
 /// （[`PictureCache::base`]）。
-type Rendered = (DocumentId, Arc<Picture>, Raster, bool);
+type Rendered = (Drawing, Arc<Picture>, Result<Pixels, String>);
 
 /// 一次图片后台绘制：（文档，图片的 `Arc` 指针地址，整张图的大小，绘制的部分，是否为低分辨率
 /// 位图），大小和位置的单位为物理像素。
@@ -40,6 +40,8 @@ pub(crate) struct ImageJobs {
     rendered: mpsc::Receiver<Rendered>,
     /// 正在后台绘制的图片；完成前不提交新的绘制（见 [`App::render_picture`]）。
     drawing: Option<Drawing>,
+    /// 最近失败的绘制请求，分别记录缩放底图和清晰区域，避免界面重画时重复提交。
+    failed_drawing: [Option<(Drawing, Weak<Picture>)>; 2],
     split_sender: mpsc::Sender<Done>,
     split_done: mpsc::Receiver<Done>,
     copied_sender: mpsc::Sender<copy::Copied>,
@@ -83,6 +85,7 @@ impl Default for ImageJobs {
             rendered_sender,
             rendered,
             drawing: None,
+            failed_drawing: [None, None],
             split_sender,
             split_done,
             copied_sender,
@@ -304,23 +307,26 @@ impl App {
         let Source::Vector(vector) = &picture.source else {
             return;
         };
-        let vector = Arc::clone(vector);
-        if self.preview.images.drawing.is_some() {
+        let key = (id, Arc::as_ptr(picture) as usize, size, region, base);
+        if self.preview.images.drawing.is_some()
+            || self.preview.images.failed_drawing[usize::from(base)]
+                .as_ref()
+                .is_some_and(|(failed, source)| {
+                    *failed == key && source.upgrade().is_some_and(|p| Arc::ptr_eq(&p, picture))
+                })
+        {
             return;
         }
-        self.preview.images.drawing = Some((id, Arc::as_ptr(picture) as usize, size, region, base));
+        let vector = Arc::clone(vector);
+        self.preview.images.drawing = Some(key);
         let (sender, proxy, picture) = (
             self.preview.images.rendered_sender.clone(),
             self.link.proxy.clone(),
             Arc::clone(picture),
         );
         winc_editor::background::spawn(move || {
-            let raster = Raster {
-                pixels: vector.render_region(size, region),
-                size,
-                origin: (region[0], region[1]),
-            };
-            if sender.send((id, picture, raster, base)).is_ok()
+            let result = vector.try_render_region(size, region);
+            if sender.send((key, picture, result)).is_ok()
                 && let Some(proxy) = proxy
             {
                 let _ = proxy.send_event(UserEvent::ImageReady);
@@ -366,16 +372,8 @@ impl App {
     }
 
     /// 收下后台绘制好的图片区域；不是前台窗格正在显示的图时原样交回。
-    fn accept_rendered(&mut self, (id, picture, raster, base): Rendered) -> Option<Rendered> {
-        let px = &raster.pixels;
-        let region = [raster.origin.0, raster.origin.1, px.width, px.height];
-        let key = (
-            id,
-            Arc::as_ptr(&picture) as usize,
-            raster.size,
-            region,
-            base,
-        );
+    fn accept_rendered(&mut self, (key, picture, result): Rendered) -> Option<Rendered> {
+        let (id, _, size, region, base) = key;
         if self.preview.images.drawing == Some(key) {
             self.preview.images.drawing = None;
         }
@@ -393,8 +391,22 @@ impl App {
             .filter(|d| d.id == id)
             .and_then(|d| d.picture().or(split));
         if !current.is_some_and(|p| Arc::ptr_eq(p, &picture)) {
-            return Some((id, picture, raster, base));
+            return Some((key, picture, result));
         }
+        let pixels = match result {
+            Ok(pixels) => pixels,
+            Err(error) => {
+                self.preview.images.failed_drawing[usize::from(base)] =
+                    Some((key, Arc::downgrade(&picture)));
+                self.notify(NoticeKind::Error, error);
+                return None;
+            }
+        };
+        let raster = Raster {
+            pixels,
+            size,
+            origin: (region[0], region[1]),
+        };
         let cache = self
             .preview
             .picture_cache

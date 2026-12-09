@@ -14,7 +14,92 @@ use super::{
 use crate::svg::filter::Blend;
 use crate::svg::gpu::{GpuLayer, GpuSvg};
 
-pub(super) fn render(drawing: &Drawing, whole: (f32, f32), region: [u32; 4]) -> Pixels {
+pub(super) fn render(
+    drawing: &Drawing,
+    whole: (f32, f32),
+    region: [u32; 4],
+) -> Result<Pixels, String> {
+    let (device, _) = winc_gpu_platform::offscreen_device().map_err(|error| error.to_string())?;
+    let limits = device.limits();
+    let max_pixels =
+        (u64::from(limits.max_storage_buffer_binding_size).min(limits.max_buffer_size) / 4) as u32;
+    render_bounded(
+        drawing,
+        whole,
+        region,
+        max_pixels,
+        limits.max_texture_dimension_2d,
+    )
+}
+
+fn render_bounded(
+    drawing: &Drawing,
+    whole: (f32, f32),
+    [x, y, width, height]: [u32; 4],
+    max_pixels: u32,
+    max_edge: u32,
+) -> Result<Pixels, String> {
+    if u64::from(width) * u64::from(height) <= u64::from(max_pixels)
+        && width <= max_edge
+        && height <= max_edge
+    {
+        return Ok(render_tile(drawing, whole, [x, y, width, height]));
+    }
+    if has_canvas_filter(&drawing.items) {
+        return Err(format!(
+            "SVG with filters at {width}x{height} exceeds the GPU layer limit"
+        ));
+    }
+    if x.checked_add(width - 1).is_none() || y.checked_add(height - 1).is_none() {
+        return Err("SVG region is outside the supported coordinate range".to_owned());
+    }
+    let stride = width as usize * 4;
+    let bytes = stride
+        .checked_mul(height as usize)
+        .ok_or_else(|| "SVG image is too large".to_owned())?;
+    let mut rgba = Vec::new();
+    rgba.try_reserve_exact(bytes)
+        .map_err(|error| error.to_string())?;
+    rgba.resize(bytes, 0);
+
+    // A filter can read across tile boundaries. The remaining operations only
+    // blend pixels at the same location, so each region can be read back intact.
+    let tile_width = width.min(max_edge).min(max_pixels);
+    let tile_height = height.min(max_edge).min(max_pixels / tile_width);
+    for top in (0..height).step_by(tile_height as usize) {
+        for left in (0..width).step_by(tile_width as usize) {
+            let w = tile_width.min(width - left);
+            let h = tile_height.min(height - top);
+            let tile = render_tile(drawing, whole, [x + left, y + top, w, h]);
+            for (row, line) in tile.rgba.chunks_exact(w as usize * 4).enumerate() {
+                let start = (top as usize + row) * stride + left as usize * 4;
+                rgba[start..start + line.len()].copy_from_slice(line);
+            }
+        }
+    }
+    Ok(Pixels {
+        width,
+        height,
+        rgba,
+    })
+}
+
+fn has_canvas_filter(items: &[Item]) -> bool {
+    fn masked(mask: &MaskRef) -> bool {
+        has_canvas_filter(&mask.items) || mask.mask.as_deref().is_some_and(masked)
+    }
+    items.iter().any(|item| match item {
+        Item::Group(group) => {
+            group.filter.is_some()
+                || group.mask.as_deref().is_some_and(masked)
+                || has_canvas_filter(&group.items)
+        }
+        // Patterns have their own coordinate space and bounded render target.
+        Item::Shape(_) | Item::Image(_) => false,
+    })
+}
+
+fn render_tile(drawing: &Drawing, whole: (f32, f32), region: [u32; 4]) -> Pixels {
     let [x, y, width, height] = region;
     let viewport = fit(drawing.view_box, drawing.aspect, whole.0, whole.1)
         .then(Affine::translate(-(x as f32), -(y as f32)));
@@ -29,6 +114,67 @@ pub(super) fn render(drawing: &Drawing, whole: (f32, f32), region: [u32; 4]) -> 
         width,
         height,
         rgba: scene.gpu.rgba(layer),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bounded_gpu_tiles_match_a_single_layer() {
+        let drawing = Drawing::parse(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 30">
+              <defs>
+                <linearGradient id="g"><stop stop-color="#f00"/><stop offset="1" stop-color="#00f"/></linearGradient>
+                <pattern id="p" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="2" height="2" fill="#0a0"/></pattern>
+                <clipPath id="c"><circle cx="20" cy="15" r="12"/></clipPath>
+              </defs>
+              <rect width="40" height="30" fill="url(#g)"/>
+              <g opacity="0.7" clip-path="url(#c)"><rect width="40" height="30" fill="url(#p)"/></g>
+              <path d="M2 28L38 2" stroke="#fc0" stroke-width="1.5"/>
+            </svg>"##,
+            None,
+            None,
+        )
+        .unwrap();
+        let whole = (160.0, 120.0);
+        let region = [23, 19, 77, 53];
+        let full = render_tile(&drawing, whole, region);
+        let tiled = render_bounded(&drawing, whole, region, 35 * 13, 35).unwrap();
+        assert_eq!(tiled, full);
+    }
+
+    #[test]
+    fn a_filter_exceeding_the_gpu_limit_returns_an_error() {
+        let drawing = Drawing::parse(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 30">
+              <rect width="20" height="12" filter="blur(2px)"/>
+            </svg>"#,
+            None,
+            None,
+        )
+        .unwrap();
+        let result = render_bounded(&drawing, (40.0, 30.0), [0, 0, 40, 30], 400, 40);
+        assert!(result.unwrap_err().contains("SVG with filters at 40x30"));
+    }
+
+    #[test]
+    #[ignore = "allocates a 256 MiB output and GPU staging resources"]
+    fn renders_the_full_8192_edge_for_clipboard_export() {
+        let drawing = Drawing::parse(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="8192" height="8192">
+              <rect x="8190" y="8190" width="2" height="2" fill="red"/>
+            </svg>"#,
+            None,
+            None,
+        )
+        .unwrap();
+        let pixels = drawing.try_render(8192, 8192).unwrap();
+        assert_eq!((pixels.width, pixels.height), (8192, 8192));
+        assert_eq!(pixels.rgba.len(), 256 << 20);
+        assert_eq!(&pixels.rgba[..4], &[0; 4]);
+        assert_eq!(&pixels.rgba[pixels.rgba.len() - 4..], &[255, 0, 0, 255]);
     }
 }
 

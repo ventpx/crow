@@ -113,9 +113,21 @@ impl Drawing {
     /// 把图形绘制为 `width` × `height` 像素的位图（非预乘的 RGBA）。
     ///
     /// `width` 或 `height` 为 0 时按 1 处理。
+    ///
+    /// # Panics
+    ///
+    /// 硬件 GPU 不可用或滤镜图层超出设备限制时会终止本次绘制；需要接收错误时使用 [`Self::try_render`]。
     pub fn render(&self, width: u32, height: u32) -> Pixels {
-        let (width, height) = (width.max(1), height.max(1));
-        self.render_region((width, height), [0, 0, width, height])
+        self.try_render(width, height).expect("render SVG on GPU")
+    }
+
+    /// 在 GPU 上绘制与 [`Self::render`] 相同的位图。
+    ///
+    /// # Errors
+    ///
+    /// 无法取得硬件 GPU、滤镜图层超出设备限制或无法分配输出时返回原因。
+    pub fn try_render(&self, width: u32, height: u32) -> Result<Pixels, String> {
+        self.try_render_region((width, height), [0, 0, width, height])
     }
 
     /// 绘制整张图为 `size`（宽、高，像素）时其中 `region` 部分的位图（非预乘的 RGBA）。
@@ -125,7 +137,25 @@ impl Drawing {
     /// `region` 的大小，与 `size` 无关。
     ///
     /// 滤镜只处理 `region` 内的像素：边缘处的模糊等滤镜结果与绘制整张图后裁剪略有差别。
+    ///
+    /// # Panics
+    ///
+    /// 硬件 GPU 不可用或滤镜图层超出设备限制时会终止本次绘制；需要接收错误时使用 [`Self::try_render_region`]。
     pub fn render_region(&self, size: (u32, u32), [x, y, width, height]: [u32; 4]) -> Pixels {
+        self.try_render_region(size, [x, y, width, height])
+            .expect("render SVG region on GPU")
+    }
+
+    /// 在 GPU 上绘制与 [`Self::render_region`] 相同的区域。
+    ///
+    /// # Errors
+    ///
+    /// 无法取得硬件 GPU、滤镜图层超出设备限制或无法分配输出时返回原因。
+    pub fn try_render_region(
+        &self,
+        size: (u32, u32),
+        [x, y, width, height]: [u32; 4],
+    ) -> Result<Pixels, String> {
         let whole = (size.0.max(1) as f32, size.1.max(1) as f32);
         gpu_scene::render(self, whole, [x, y, width.max(1), height.max(1)])
     }
