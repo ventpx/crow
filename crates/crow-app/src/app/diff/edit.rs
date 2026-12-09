@@ -4,6 +4,23 @@ use super::*;
 
 use crate::app::input::keyboard::EditorKey;
 
+enum DiffInput {
+    Key {
+        key: Key,
+        text: Option<String>,
+        repeat: bool,
+        command: bool,
+    },
+    Text(String),
+    Action(Action),
+}
+
+pub(super) struct DeferredEdits {
+    tab: DocumentId,
+    path: PathBuf,
+    edits: Vec<DiffInput>,
+}
+
 impl App {
     /// 文档 `index` 在后台读好：右侧跟随它的差异标签重新比较，等它读好的替换随之执行。
     pub(in crate::app) fn diff_source_loaded(&mut self, index: usize) {
@@ -32,13 +49,38 @@ impl App {
             }
             other => self.diff.revert_after_load = other,
         }
-        match self.diff.type_after_load.take() {
-            Some((tab, waiting, text)) if waiting == path => {
-                if self.editor.active().map(|d| d.id) == Some(tab) {
-                    self.diff_edit_text(&text);
+        match self.diff.edit_after_load.take() {
+            Some(pending) if pending.path == path => {
+                for edit in pending.edits {
+                    if self.editor.active().map(|doc| doc.id) != Some(pending.tab) {
+                        break;
+                    }
+                    match edit {
+                        DiffInput::Key {
+                            key,
+                            text,
+                            repeat,
+                            command,
+                        } => {
+                            self.diff_edit_key(
+                                &EditorKey {
+                                    key: &key,
+                                    text: text.as_deref(),
+                                    repeat,
+                                },
+                                command,
+                            );
+                        }
+                        DiffInput::Text(text) => {
+                            self.diff_edit_text(&text);
+                        }
+                        DiffInput::Action(action) => {
+                            self.diff_edit_action(action);
+                        }
+                    }
                 }
             }
-            other => self.diff.type_after_load = other,
+            other => self.diff.edit_after_load = other,
         }
         self.finish_file_transfer(index);
         self.request_redraw();
@@ -64,8 +106,13 @@ impl App {
         let control = cmd || (cfg!(target_os = "macos") && self.pointer.modifiers.control_key());
         if edits_text(event, control) {
             self.edit_at_read_caret();
-            if let Some(text) = event.text.filter(|t| !t.contains(char::is_control)) {
-                self.keep_typed_until_loaded(text);
+            if self.keep_input_until_loaded(|| DiffInput::Key {
+                key: event.key.clone(),
+                text: event.text.map(str::to_owned),
+                repeat: event.repeat,
+                command: cmd,
+            }) {
+                return true;
             }
         } else if self.move_read_caret(event.key, cmd) {
             return true;
@@ -82,7 +129,9 @@ impl App {
             return true;
         }
         self.edit_at_read_caret();
-        self.keep_typed_until_loaded(text);
+        if self.keep_input_until_loaded(|| DiffInput::Text(text.to_owned())) {
+            return true;
+        }
         let text = text.to_owned();
         self.in_diff_source(|app| app.run(crow_editor::Command::Insert(text)))
             .is_some()
@@ -133,31 +182,48 @@ impl App {
         }
         if opens_file(action) {
             self.edit_at_read_caret();
+            if self.keep_input_until_loaded(|| DiffInput::Action(action)) {
+                return Some(true);
+            }
         }
         self.in_diff_source(|app| app.run_action(action))
     }
 
-    /// 右侧的文件尚在读取时记下输入的文字 `text`，读好后写入（见 [`Self::diff_source_loaded`]）。
-    fn keep_typed_until_loaded(&mut self, text: &str) {
+    /// 右侧文件仍在读取时维护输入次序，读取完成后重新交给差异编辑区。
+    fn keep_input_until_loaded(&mut self, input: impl FnOnce() -> DiffInput) -> bool {
         let Some(tab) = self.editor.active() else {
-            return;
+            return false;
         };
         let Some(view) = tab.diff.as_deref().filter(|view| {
             !view.editing && matches!(view.read_selection, Some(s) if s.side == RIGHT)
         }) else {
-            return;
+            return false;
         };
-        let (id, Some(path)) = (tab.id, view.new.path.clone()) else {
-            return;
+        let (tab, Some(path)) = (tab.id, view.new.path.clone()) else {
+            return false;
         };
-        let mut documents = self.editor.documents.iter();
-        if !documents.any(|d| d.path.as_ref() == Some(&path) && d.is_pending()) {
-            return;
+        if !self
+            .editor
+            .documents
+            .iter()
+            .any(|doc| doc.path.as_ref() == Some(&path) && doc.is_pending())
+        {
+            return false;
         }
-        match &mut self.diff.type_after_load {
-            Some((tab, waiting, typed)) if *tab == id && *waiting == path => typed.push_str(text),
-            slot => *slot = Some((id, path, text.to_owned())),
+        let slot = &mut self.diff.edit_after_load;
+        if let Some(pending) = slot
+            .as_mut()
+            .filter(|edit| edit.tab == tab && edit.path == path)
+        {
+            pending.edits.push(input());
+        } else {
+            *slot = Some(DeferredEdits {
+                tab,
+                path,
+                edits: vec![input()],
+            });
         }
+        true
     }
 
     /// 差异 `index` 右侧的文件是否已在编辑器中打开并读好。

@@ -607,6 +607,7 @@ impl App {
             | UserEvent::TabsPrepared
             | UserEvent::Saved
             | UserEvent::Loaded
+            | UserEvent::Rediffed
             | UserEvent::HexCopied
             | UserEvent::Counted
             | UserEvent::BackedUp
@@ -614,7 +615,6 @@ impl App {
             | UserEvent::Wrapped
             | UserEvent::Compared
             | UserEvent::FilesCompared) => self.finished(done),
-            UserEvent::Rediffed => self.poll_rediffs(),
             UserEvent::HexFetched => self.request_redraw(),
             UserEvent::Outline => self.poll_outline(),
             UserEvent::GitRollback(paths, to) => self.git_rollback(paths, to),

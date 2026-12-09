@@ -22,7 +22,7 @@ mod transfer;
 pub(super) use transfer::Transfers;
 
 use crate::app::scroll::set_scroll_line;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crow_core::diff::{Pick, StageLine};
 use crow_core::{Lines, Selection, movement};
@@ -144,12 +144,24 @@ pub(crate) struct Rediffed {
     compared: Compared,
 }
 
+/// 没有源文件标签时在后台完成的磁盘改动。
+struct DiskReverted {
+    path: PathBuf,
+    shown: ropey::Rope,
+    fade: DiffFade,
+    offset: f64,
+    result: Result<ropey::Rope, String>,
+}
+
 /// 后台重新比较的状态。
 pub(crate) struct RediffState {
     /// 正在后台比较的差异标签。
     running: std::collections::HashSet<DocumentId>,
     /// 后台比较结果的通道：发送端交给工作线程，接收端由界面线程轮询。
     results: (Sender<Rediffed>, Receiver<Rediffed>),
+    /// 没有源文件标签时准备、核对和写回磁盘改动。
+    reverting: std::collections::HashSet<PathBuf>,
+    reverted: (Sender<DiskReverted>, Receiver<DiskReverted>),
     /// 两个文件的比较在后台重新比较的结果，见 [`App::sync_file_pair`]。
     pairs: (
         Sender<transfer::PairRediffed>,
@@ -163,6 +175,8 @@ impl Default for RediffState {
             running: Default::default(),
             results: channel(),
             pairs: channel(),
+            reverting: Default::default(),
+            reverted: channel(),
         }
     }
 }
@@ -567,8 +581,8 @@ impl App {
 
     /// 返回右侧对应的、已读好的文档下标；未打开且 `open` 为 `true` 时建一个不切换过去的标签。
     ///
-    /// 本机文件就地读取；远端文件在后台读取，读好之前返回 `None`（见
-    /// [`App::diff_source_loaded`]）。读取失败的文档不作为右侧。
+    /// 文件由后台读取，读好之前返回 `None`（见 [`App::diff_source_loaded`]）。
+    /// 读取失败的文档不作为右侧。
     fn diff_source(&mut self, path: &Path, open: bool) -> Option<usize> {
         let found = self
             .editor
@@ -588,13 +602,9 @@ impl App {
             }
             None => return None,
         };
-        if crow_backend::is_remote(path) {
-            self.load_in_background(index);
-        } else {
-            self.editor.load(index);
-        }
+        self.load_in_background(index);
         let doc = &self.editor.documents[index];
-        if doc.is_pending() || doc.unsupported.is_some() {
+        if doc.is_pending() || doc.is_large() || doc.unsupported.is_some() {
             return None;
         }
         (found.is_some() || doc.text_editable()).then_some(index)
@@ -673,6 +683,27 @@ impl App {
     ///
     /// 文档在比较期间再次变化时，下一帧重新比较。
     pub(super) fn poll_rediffs(&mut self) {
+        while let Ok(done) = self.diff.rediff.reverted.1.try_recv() {
+            self.diff.rediff.reverting.remove(&done.path);
+            let index = self.editor.index_of(done.fade.doc);
+            match done.result {
+                Ok(rope) => {
+                    self.sync_documents(|path| path == done.path);
+                    if let Some(index) = index
+                        && let Some(view) = self.editor.documents[index].diff.as_deref_mut()
+                        && view.new.path.as_ref() == Some(&done.path)
+                        && view.new.text == done.shown
+                    {
+                        view.set_new_text(rope);
+                        self.show_diff_revert(index, done.fade, done.offset);
+                    }
+                }
+                Err(error) => self.notify(
+                    NoticeKind::Error,
+                    t!("git-diff-revert-failed", error = error),
+                ),
+            }
+        }
         self.poll_pair_rediffs();
         while let Ok(done) = self.diff.rediff.results.1.try_recv() {
             self.diff.rediff.running.remove(&done.id);
@@ -746,40 +777,53 @@ impl App {
                 }
                 self.sync_diff(index, true);
             }
-            // 远端文件在后台读入文档，读好后经文档替换（见 `diff_source_loaded`）。
-            None if crow_backend::is_remote(&path) => {
+            // 已有尚未读好的源标签时等待。远端文件始终经文档替换，可撤销。
+            None if crow_backend::is_remote(&path)
+                || self
+                    .editor
+                    .documents
+                    .iter()
+                    .any(|doc| doc.path.as_ref() == Some(&path) && doc.is_pending()) =>
+            {
                 self.diff.revert_after_load = Some((doc_id, path.clone(), hunk));
                 self.diff_source(&path, true);
                 return;
             }
             None => {
-                // 磁盘上的文件在差异算出之后又变了时不写：否则替换的是别的行，而且没有打开的
-                // 文档可以撤销。
-                let written = Document::open(DocumentId(u64::MAX), path.clone())
-                    .map_err(|e| e.to_string())
-                    .and_then(|mut doc| {
-                        if doc.text().rope() != Some(&shown) {
-                            return Err(t!("editor-original-changed").to_owned());
-                        }
-                        replace_lines(&mut doc, h.new, inserted).map_err(str::to_owned)?;
-                        doc.save().map_err(|e| e.to_string())?;
-                        Ok(doc.text().rope().cloned())
-                    });
-                match written {
-                    Ok(rope) => {
-                        if let Some((view, rope)) =
-                            self.editor.documents[index].diff.as_deref_mut().zip(rope)
-                        {
-                            view.set_new_text(rope);
-                        }
-                    }
-                    Err(e) => {
-                        self.notify(NoticeKind::Error, t!("git-diff-revert-failed", error = e));
-                        return;
-                    }
+                if !self.diff.rediff.reverting.insert(path.clone()) {
+                    return;
                 }
+                let sender = self.diff.rediff.reverted.0.clone();
+                self.spawn_then(UserEvent::Rediffed, move || {
+                    // 文件变过时不写：行号只对这个差异的右侧有效。
+                    let result = Document::open(DocumentId(u64::MAX), path.clone())
+                        .map_err(|error| error.to_string())
+                        .and_then(|mut doc| {
+                            if doc.text().rope() != Some(&shown) {
+                                return Err(t!("editor-original-changed").to_owned());
+                            }
+                            replace_lines(&mut doc, h.new, inserted).map_err(str::to_owned)?;
+                            doc.save().map_err(|error| error.to_string())?;
+                            doc.text()
+                                .rope()
+                                .cloned()
+                                .ok_or_else(|| t!("editor-original-changed").to_owned())
+                        });
+                    let _ = sender.send(DiskReverted {
+                        path,
+                        shown,
+                        fade,
+                        offset,
+                        result,
+                    });
+                });
+                return;
             }
         }
+        self.show_diff_revert(index, fade, offset);
+    }
+
+    fn show_diff_revert(&mut self, index: usize, fade: DiffFade, offset: f64) {
         // 替换后这些行不再有改动，会被折入「n 行未改动」：只保持这些行及其上下相邻的行展开，
         // 其余仍然折叠；视图位置不变，替换后的行仍在原处。
         if let Some(doc) = self.editor.documents.get_mut(index)
@@ -790,12 +834,14 @@ impl App {
             let row = view.pos_of(RIGHT, row.max(0.0));
             set_scroll_line(doc, row);
         }
-        self.clamp_scroll();
-        // 被替换的改动不立即失去颜色，而是在原处淡出；动态效果关闭时不显示淡出。
-        self.diff.fade = self
-            .clock(REPLACE_FADE)
-            .map(|clock| DiffFade { clock, ..fade });
-        self.flash(t!("git-change-reverted"));
+        if self.editor.active == Some(index) {
+            self.clamp_scroll();
+            // 被替换的改动不立即失去颜色，而是在原处淡出；动态效果关闭时不显示淡出。
+            self.diff.fade = self
+                .clock(REPLACE_FADE)
+                .map(|clock| DiffFade { clock, ..fade });
+            self.flash(t!("git-change-reverted"));
+        }
         self.request_redraw();
     }
 
@@ -1448,8 +1494,8 @@ pub struct DiffState {
     pub(crate) rediff: RediffState,
     /// 等右侧的远端文档读好后再替换的改动：差异标签、文件路径和改动的序号。
     pub(crate) revert_after_load: Option<(DocumentId, std::path::PathBuf, usize)>,
-    /// 右侧的远端文档读好前输入的文字：差异标签、文件路径和文字。
-    pub(crate) type_after_load: Option<(DocumentId, std::path::PathBuf, String)>,
+    /// 右侧文档读好之前的编辑输入。
+    edit_after_load: Option<edit::DeferredEdits>,
 }
 
 /// 返回差异 `view` 中各处改动的键和在左侧的行区间，按块勾选时据此识别各处改动。

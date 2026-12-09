@@ -1087,6 +1087,7 @@ impl App {
             UserEvent::TabsPrepared => self.poll_prepared_tabs(),
             UserEvent::Saved => self.poll_saves(),
             UserEvent::Loaded => self.poll_loads(),
+            UserEvent::Rediffed => self.poll_rediffs(),
             UserEvent::HexCopied => self.poll_hex_copy(),
             UserEvent::Counted => self.poll_words(),
             UserEvent::BackedUp => self.collect_backups(false),
