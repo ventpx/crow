@@ -61,6 +61,11 @@ def main():
         default="CROW",
         help="Environment variable prefix used by the reference binary (default: CROW)",
     )
+    parser.add_argument(
+        "--reference-gpu",
+        action="store_true",
+        help="Require hardware GPU rendering in the reference binary too",
+    )
     parser.add_argument("--test-filter", default="app::snapshot::shots")
     parser.add_argument("--output", type=Path, help="New directory for snapshots and logs")
     args = parser.parse_args()
@@ -77,16 +82,21 @@ def main():
         )
         if not args.test_binary:
             command.append("--")
-        cpu, cpu_log = capture(
+        reference = output / ("reference" if args.reference_gpu else "cpu")
+        expected, reference_log = capture(
             [str(args.reference_binary.resolve(strict=True))],
-            output / "cpu",
+            reference,
             args.test_filter,
             args.reference_env_prefix,
         )
         gpu, gpu_log = capture(command, output / "gpu", args.test_filter)
-        if GPU_MARKER in cpu_log or f"crow{GPU_MARKER}" not in gpu_log:
-            raise RuntimeError(f"GPU marker must appear only in {output / 'gpu' / 'run.log'}")
-        compare(cpu, gpu, "CPU reference vs native GPU")
+        if args.reference_gpu != (GPU_MARKER in reference_log):
+            requirement = "present" if args.reference_gpu else "absent"
+            raise RuntimeError(f"GPU marker must be {requirement} in {reference / 'run.log'}")
+        if f"crow{GPU_MARKER}" not in gpu_log:
+            raise RuntimeError(f"GPU marker must appear in {output / 'gpu' / 'run.log'}")
+        label = "GPU reference vs native GPU" if args.reference_gpu else "CPU reference vs native GPU"
+        compare(expected, gpu, label)
     except (OSError, RuntimeError) as error:
         print(error, file=sys.stderr)
         return 1
