@@ -211,16 +211,15 @@ impl std::fmt::Debug for Covered {
     }
 }
 
-/// The background image premultiplied by its opacity, with the image column and row of each
-/// canvas column and row.
+/// The straight RGBA wallpaper and the image column and row of each canvas column and row.
 #[derive(Clone, Copy)]
 pub(crate) struct Wall<'a> {
-    pub(crate) px: &'a [u32],
+    pub(crate) rgba: &'a std::sync::Arc<[u32]>,
     pub(crate) width: usize,
     pub(crate) xmap: &'a [u32],
     pub(crate) ymap: &'a [u32],
     /// Canvas area the image covers; only the surface color shows outside it.
     pub(crate) span: IRect,
-    /// One minus the image's opacity: how much of a surface's color shows.
-    pub(crate) keep: f32,
+    /// Wallpaper opacity before taking the image pixel's alpha into account.
+    pub(crate) opacity: f32,
 }

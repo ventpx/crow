@@ -1132,12 +1132,12 @@ impl Renderer {
                     );
                 }
                 Wall {
-                    px: &wallpaper.px,
+                    rgba: &wallpaper.rgba,
                     width: wallpaper.width,
                     xmap: &self.wall_map.0,
                     ymap: &self.wall_map.1,
                     span: self.wall_span.0,
-                    keep: wallpaper.keep(),
+                    opacity: wallpaper.opacity,
                 }
             });
 

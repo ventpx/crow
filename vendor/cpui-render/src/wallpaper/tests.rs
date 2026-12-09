@@ -89,7 +89,11 @@ fn the_wallpaper_is_placed_by_its_fit() {
         renderer.draw(|frame| paint(frame));
         let image = renderer.snapshot().unwrap();
         assert_eq!((image.width, image.height), (8, 8));
-        image.pixels.iter().map(|p| p & 0xff_ffff).collect::<Vec<_>>()
+        image
+            .pixels
+            .iter()
+            .map(|p| p & 0xff_ffff)
+            .collect::<Vec<_>>()
     };
     let (red, blue) = (0xff0000, 0x0000ff);
 
@@ -128,6 +132,70 @@ fn the_wallpaper_is_placed_by_its_fit() {
         frame.rect(Rect::new(2.0, 0.0, 2.0, 2.0), bg);
     });
     assert_eq!((image[0], image[2], image[4]), (red, 0x202020, blue));
+}
+
+#[test]
+fn the_gpu_preserves_the_original_opacity_rounding_in_every_fit_mode() {
+    let background = Color::hex(0x202020);
+    let surface = Color {
+        r: 0.219_813,
+        g: 0.820_371,
+        b: 0.569_026,
+        a: 1.0,
+    };
+    let rgba = [
+        [11, 117, 239, 0],
+        [207, 14, 111, 63],
+        [54, 210, 11, 127],
+        [239, 103, 15, 129],
+        [255, 247, 250, 237],
+        [144, 42, 7, 255],
+    ];
+    let scale = 1.25;
+    let mut renderer = renderer(8.0, scale, background);
+    for fit in [
+        WallpaperFit::Fill,
+        WallpaperFit::Fit,
+        WallpaperFit::Stretch,
+        WallpaperFit::Tile,
+    ] {
+        for opacity in [0.0, 1.0 / 512.0, 0.203_171, 0.5, 0.998, 1.0] {
+            let wallpaper =
+                Arc::new(Wallpaper::new(3, 2, rgba.as_flattened(), opacity, fit).unwrap());
+            renderer.set_wallpaper(Some(wallpaper.clone()));
+            renderer.draw(|frame| frame.surface(frame.bounds(), surface));
+            let snapshot = renderer.snapshot().unwrap();
+            let (width, height) = (snapshot.width as usize, snapshot.height as usize);
+            let mut map = (Vec::new(), Vec::new());
+            let covered = wallpaper.map((width, height), scale, &mut map);
+            for y in 0..height {
+                for x in 0..width {
+                    let (xx, yy) = (x as i32, y as i32);
+                    let expected = if (covered.x0..covered.x1).contains(&xx)
+                        && (covered.y0..covered.y1).contains(&yy)
+                    {
+                        let pixel = rgba[(map.1[y] * 3 + map.0[x]) as usize];
+                        let weight = (opacity * 256.0) as u32 * u32::from(pixel[3]) / 255;
+                        let channel = |s: f32, p: u8| {
+                            ((u32::from(p) * weight) >> 8)
+                                + (s * (1.0 - opacity) * 255.0).round() as u32
+                        };
+                        0xff00_0000
+                            | (channel(surface.r, pixel[0]) << 16)
+                            | (channel(surface.g, pixel[1]) << 8)
+                            | channel(surface.b, pixel[2])
+                    } else {
+                        surface.argb()
+                    };
+                    assert_eq!(
+                        snapshot.pixels[y * width + x],
+                        expected,
+                        "{fit:?}, {opacity}, ({x}, {y})"
+                    );
+                }
+            }
+        }
+    }
 }
 
 #[test]

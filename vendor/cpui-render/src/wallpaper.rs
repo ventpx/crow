@@ -1,5 +1,7 @@
 //! Window background images, shown through chosen surface colors.
 
+use std::sync::Arc;
+
 use crate::draw::canvas::IRect;
 
 /// How a [`Wallpaper`] fits the window.
@@ -25,11 +27,11 @@ pub enum WallpaperFit {
     Tile,
 }
 
-/// A window background image, premultiplied by its opacity.
+/// A window background image stored as straight RGBA.
 ///
-/// Surfaces show `image × opacity + surface × (1 − opacity)`; the first term is computed here, so
-/// drawing adds once per pixel. Mapping to the window uses the nearest pixel and is redone only
-/// when the size changes. It can be created on a background thread.
+/// The GPU samples the image and weights it against each surface. Mapping to the window uses
+/// the nearest pixel and is redone only when the size changes. The image can be created on a
+/// background thread.
 ///
 /// # Examples
 ///
@@ -43,10 +45,10 @@ pub enum WallpaperFit {
 /// assert!(Wallpaper::new(0, 0, &[], 0.3, WallpaperFit::Fill).is_none());
 /// ```
 pub struct Wallpaper {
-    pub(crate) px: Vec<u32>,
+    pub(crate) rgba: Arc<[u32]>,
     pub(crate) width: usize,
     height: usize,
-    opacity: f32,
+    pub(crate) opacity: f32,
     fit: WallpaperFit,
 }
 
@@ -76,25 +78,23 @@ impl Wallpaper {
         fit: WallpaperFit,
     ) -> Option<Wallpaper> {
         let (w, h) = (width as usize, height as usize);
-        if w == 0 || h == 0 || rgba.len() < w * h * 4 {
+        if w == 0 || h == 0 {
             return None;
         }
-        let opacity = opacity.clamp(0.0, 1.0);
-        // Rounded down: added to the rounded surface term (`tint`), no channel passes 255.
-        let weight = (opacity * 256.0) as u32;
-        let pixels = rgba.as_chunks::<4>().0.iter().take(w * h);
-        let px = pixels
-            .map(|&[r, g, b, a]| {
-                let weight = weight * u32::from(a) / 255;
-                let part = |c: u8| (u32::from(c) * weight) >> 8;
-                (part(r) << 16) | (part(g) << 8) | part(b)
-            })
+        let len = w.checked_mul(h)?.checked_mul(4)?;
+        let rgba = rgba
+            .get(..len)?
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .copied()
+            .map(u32::from_le_bytes)
             .collect();
         Some(Wallpaper {
-            px,
+            rgba,
             width: w,
             height: h,
-            opacity,
+            opacity: opacity.clamp(0.0, 1.0),
             fit,
         })
     }
@@ -151,11 +151,6 @@ impl Wallpaper {
         let (x0, x1) = axis(columns, w, sx, &mut map.0);
         let (y0, y1) = axis(rows, h, sy, &mut map.1);
         IRect { x0, y0, x1, y1 }
-    }
-
-    /// Returns one minus the opacity: how much of a surface's color shows.
-    pub(crate) fn keep(&self) -> f32 {
-        1.0 - self.opacity
     }
 }
 

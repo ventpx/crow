@@ -27,6 +27,7 @@ struct Frame {
 @group(0) @binding(4) var<uniform> frame: Frame;
 @group(0) @binding(5) var<storage, read> captures: array<u32>;
 @group(0) @binding(6) var<storage, read_write> atlas: array<u32>;
+@group(0) @binding(7) var<storage, read> wallpaper_pixels: array<u32>;
 @group(0) @binding(7) var<storage, read> glyph_jobs: array<GlyphJob>;
 
 fn contains(rect: vec4<i32>, p: vec2<i32>) -> bool {
@@ -130,8 +131,20 @@ fn wallpaper_color(draw: Draw, p: vec2<i32>) -> u32 {
     }
     let x = data[data[base + 1u] + u32(p.x)];
     let y = data[data[base + 2u] + u32(p.y)];
-    let pixel = data[data[base + 3u] + y * data[base] + x];
-    return draw.operation.w + pixel;
+    let pixel = wallpaper_pixels[y * data[base] + x];
+    let opacity = bitcast<f32>(data[base + 3u]);
+    // Match the old fixed-point image preparation and preserve full source alpha.
+    let weight = u32(opacity * 256.0) * (pixel >> 24u) / 255u;
+    let channels = (vec3<u32>(pixel) >> vec3<u32>(0u, 8u, 16u)) & vec3<u32>(255u);
+    let image = channels * weight / 256u;
+    let color = draw.operation.w;
+    let surface = clamp(bitcast<vec3<f32>>(vec3<u32>(data[color], data[color + 1u], data[color + 2u])),
+        vec3<f32>(0.0), vec3<f32>(1.0)) * (1.0 - opacity) * 255.0;
+    // Fraction comparison implements positive round-half-up without losing a bit to +0.5.
+    let tint = vec3<u32>(floor(surface))
+        + select(vec3<u32>(0u), vec3<u32>(1u), fract(surface) >= vec3<f32>(0.5));
+    let out_color = image + tint;
+    return 0xff000000u | (out_color.x << 16u) | (out_color.y << 8u) | out_color.z;
 }
 
 // Integral of clamp(x(y), 0, 1) across the part of each directed edge

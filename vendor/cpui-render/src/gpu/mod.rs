@@ -1,5 +1,8 @@
 //! Ordered 2D primitives rasterized into a GPU-resident frame.
 
+use std::cell::RefCell;
+use std::sync::Arc;
+
 use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
@@ -30,6 +33,8 @@ pub struct Canvas {
     pixels: wgpu::Buffer,
     compute: wgpu::ComputePipeline,
     atlas: atlas::Atlas,
+    wallpaper: RefCell<Option<(Arc<[u32]>, wgpu::Buffer)>>,
+    empty_wallpaper: wgpu::Buffer,
     width: u32,
     height: u32,
 }
@@ -58,10 +63,18 @@ impl Canvas {
             cache: None,
         });
         let atlas = atlas::Atlas::new(device, &module);
+        let empty_wallpaper = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("CPUI empty wallpaper"),
+            size: u64::from(PIXEL_BYTES),
+            usage: wgpu::BufferUsages::STORAGE,
+            mapped_at_creation: false,
+        });
         Some(Self {
             pixels,
             compute,
             atlas,
+            wallpaper: RefCell::new(None),
+            empty_wallpaper,
             width,
             height,
         })
@@ -99,6 +112,9 @@ impl Canvas {
         if size > max as u64 || data.len() > max {
             return false;
         }
+        let Some(wallpaper) = self.wallpaper_buffer(scene, device, max) else {
+            return false;
+        };
 
         // A capture divides drawing into consecutive passes. The first pass initializes every
         // pixel. Later passes load the existing destination to preserve the blend order.
@@ -241,6 +257,10 @@ impl Canvas {
                             binding: 6,
                             resource: self.atlas.pixels.as_entire_binding(),
                         },
+                        wgpu::BindGroupEntry {
+                            binding: 7,
+                            resource: wallpaper.as_entire_binding(),
+                        },
                     ],
                 });
                 {
@@ -270,6 +290,35 @@ impl Canvas {
             }
         }
         true
+    }
+
+    fn wallpaper_buffer(
+        &self,
+        scene: &Scene,
+        device: &wgpu::Device,
+        max: usize,
+    ) -> Option<wgpu::Buffer> {
+        let mut cached = self.wallpaper.borrow_mut();
+        let Some(pixels) = scene.wallpaper_pixels() else {
+            *cached = None;
+            return Some(self.empty_wallpaper.clone());
+        };
+        if let Some((previous, buffer)) = cached.as_ref()
+            && Arc::ptr_eq(previous, pixels)
+        {
+            return Some(buffer.clone());
+        }
+        let bytes: &[u8] = bytemuck::cast_slice(pixels);
+        if bytes.len() > max {
+            return None;
+        }
+        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("CPUI resident wallpaper RGBA"),
+            contents: bytes,
+            usage: wgpu::BufferUsages::STORAGE,
+        });
+        *cached = Some((Arc::clone(pixels), buffer.clone()));
+        Some(buffer)
     }
 }
 
