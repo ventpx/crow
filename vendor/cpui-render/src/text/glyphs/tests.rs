@@ -5,7 +5,7 @@ use crate::FontSet;
 
 impl GlyphCache {
     pub(crate) fn cached(&self) -> usize {
-        self.glyphs.len()
+        self.geometry.len()
     }
 }
 
@@ -18,7 +18,9 @@ fn emoji_sequences_are_composed_by_the_emoji_font() {
         return;
     }
     let size = 20.0;
-    let single = cache.lookup_styled(FontKind::Ui, FontStyle::default(), size, '😀').advance;
+    let single = cache
+        .lookup_styled(FontKind::Ui, FontStyle::default(), size, '😀')
+        .advance;
     assert!(single > 0.0);
     for unit in [
         "❤\u{fe0f}",
@@ -105,7 +107,10 @@ fn advances_of_shaped_text_follow_the_line() {
         pen += advance;
     }
     // System interface fonts kern these pairs, which per-character advances would miss.
-    let plain: f32 = chars.iter().map(|&c| cache.lookup_styled(kind, style, size, c).advance).sum();
+    let plain: f32 = chars
+        .iter()
+        .map(|&c| cache.lookup_styled(kind, style, size, c).advance)
+        .sum();
     if cfg!(target_vendor = "apple") {
         assert!(sum < plain - 1.0, "{sum} {plain}");
     }
@@ -193,7 +198,10 @@ fn check_run(text: &str, expected: &[f32]) {
             );
             assert_eq!(advances.len(), expected.len(), "{text:?} at {scale}");
             assert!(
-                advances.iter().zip(expected).all(|(actual, want)| (actual - want).abs() < 0.01),
+                advances
+                    .iter()
+                    .zip(expected)
+                    .all(|(actual, want)| (actual - want).abs() < 0.01),
                 "{text:?} at {scale}: {advances:?}, expected {expected:?}"
             );
             assert!((frame.advance(font, '—') - 10.0).abs() < 0.01);
@@ -206,8 +214,10 @@ fn check_contextual_marks(text: &str, expected: &[f32]) {
     use crate::{Color, Font, Renderer};
 
     let font = Font::ui(20.0);
-    let digits: String =
-        text.chars().map(|c| if c.is_ascii_alphabetic() { '1' } else { c }).collect();
+    let digits: String = text
+        .chars()
+        .map(|c| if c.is_ascii_alphabetic() { '1' } else { c })
+        .collect();
     let shaped = format!("a\n{text}");
     assert!(!is_complex(&digits), "{digits:?}");
     assert!(is_complex(&shaped), "{shaped:?}");
@@ -234,7 +244,10 @@ fn check_contextual_marks(text: &str, expected: &[f32]) {
                     .collect();
                 assert_eq!(marks.len(), expected.len(), "{run:?} at {scale}");
                 assert!(
-                    marks.iter().zip(expected).all(|(actual, want)| (actual - want).abs() < 0.01),
+                    marks
+                        .iter()
+                        .zip(expected)
+                        .all(|(actual, want)| (actual - want).abs() < 0.01),
                     "{run:?} at {scale}: {marks:?}, expected {expected:?}"
                 );
             });
@@ -573,12 +586,17 @@ fn contextual_quotes_require_both_glyphs_in_the_chosen_font() {
     });
     static PRECEDING: OnceLock<Vec<u8>> = OnceLock::new();
     let preceding = PRECEDING.get_or_init(|| {
-        let glyphs: Vec<_> = "汉“".chars().map(|c| (c, 1000, [0, 0, 1000, 700])).collect();
+        let glyphs: Vec<_> = "汉“"
+            .chars()
+            .map(|c| (c, 1000, [0, 0, 1000, 700]))
+            .collect();
         font_with_glyphs("TestContextPreceding", &glyphs)
     });
     let mut fonts = contextual_fonts();
     fonts.ui.truncate(1);
-    fonts.ui.extend([FontSpec::Bytes(preceding), FontSpec::Bytes(following)]);
+    fonts
+        .ui
+        .extend([FontSpec::Bytes(preceding), FontSpec::Bytes(following)]);
     let mut renderer = Renderer::offscreen_with(250.0, 40.0, 1.0, Color::hex(0), &fonts).unwrap();
     renderer.draw(|frame| {
         for text in ["汉“a”文", "汉“1”文", "文“a”汉", "文“1”汉"] {
@@ -656,7 +674,7 @@ fn optical_size_changes_advances_and_cached_word_shapes() {
 }
 
 #[test]
-fn glyph_masks_at_the_same_pixel_size_keep_their_optical_sizes() {
+fn glyph_outlines_at_the_same_pixel_size_keep_their_optical_sizes() {
     let mut cache = optical_cache();
     let slot = cache.fonts.primary(FontKind::Ui);
     let glyph = cache.fonts.face(slot).unwrap().glyph('A');
@@ -673,10 +691,9 @@ fn glyph_masks_at_the_same_pixel_size_keep_their_optical_sizes() {
     };
 
     // The same 40 physical pixels at 2x, 1x, and 2x again.
-    let gamma = std::array::from_fn(|i| i as u8);
     for (size, width) in [(20.0, 18), (40.0, 26), (20.0, 18)] {
-        let mask = cache.get(key, 40.0, size, &gamma).unwrap();
-        assert_eq!(mask.width, width, "logical size {size}");
+        let bounds = cache.gpu_glyph(key, 40.0, size).unwrap().bounds;
+        assert_eq!(bounds[2] - bounds[0], width, "logical size {size}");
     }
 }
 
@@ -727,7 +744,10 @@ fn ranges_cut_anywhere_add_up_to_the_whole_text() {
     // Kerned across a cut.
     assert_cuts_add_up(&font(kerned), "AVA");
     // Inter draws `->` as one arrow, which belongs to the range holding `-`.
-    let inter = include_bytes!("../../../../../assets/fonts/Inter-Regular.ttf");
+    let inter = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fonts/Inter-Regular.ttf"
+    ));
     assert_eq!(assert_cuts_add_up(&font(inter), "a->b")[2], 0.0);
     // Both opening quotes are blank on the left: the second loses its blank, which comes off the
     // first, as per-character layout of the same marks gives.
@@ -767,7 +787,9 @@ fn changing_fonts_lays_out_the_same_text_again() {
 fn the_gasp_table_tells_where_to_grid_fit() {
     let gasp = |version: u16, ranges: &[(u16, u16)]| -> Vec<u8> {
         let head = [version, ranges.len() as u16];
-        let words = head.into_iter().chain(ranges.iter().flat_map(|&(max, flags)| [max, flags]));
+        let words = head
+            .into_iter()
+            .chain(ranges.iter().flat_map(|&(max, flags)| [max, flags]));
         words.flat_map(u16::to_be_bytes).collect()
     };
     // As Microsoft YaHei: antialiased text grid-fitted up to 21 pixels per em, not above.

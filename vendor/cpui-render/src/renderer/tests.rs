@@ -322,14 +322,18 @@ fn system_outline_glyphs_sit_on_the_baseline() {
     let Some(system) = &face.system else {
         return; // Older macOS PingFang is read here.
     };
-    let zhong = system.fill(face.glyph('中'), 100.0, 0.0, 0.0, 0.0).unwrap();
-    assert!((80..=84).contains(&zhong.top), "{}", zhong.top);
-    assert!((92..=96).contains(&zhong.height), "{}", zhong.height);
-    let yi = system.fill(face.glyph('一'), 100.0, 0.0, 0.0, 0.0).unwrap();
-    assert!((40..=41).contains(&yi.top), "{}", yi.top);
-    assert!(system.fill(face.glyph(' '), 100.0, 0.0, 0.0, 0.0).is_none());
-    // Stroke interiors are solid.
-    assert!(zhong.data.iter().any(|&a| a > 250));
+    let ink = |c| {
+        let mut path = text::system_outline::GlyphPath::default();
+        system.outline(face.glyph(c), 100.0, &mut path);
+        zeno::bounds(path.data(), zeno::Fill::NonZero, None)
+    };
+    let zhong = ink('中');
+    assert!((80.0..=84.0).contains(&zhong.max.y));
+    assert!((92.0..=96.0).contains(&(zhong.max.y.ceil() - zhong.min.y.floor())));
+    let yi = ink('一');
+    assert!((39.0..=41.0).contains(&yi.max.y));
+    let space = ink(' ');
+    assert!(space.max.x <= space.min.x);
 }
 
 #[cfg(target_os = "macos")]
@@ -698,8 +702,14 @@ fn ink_grows_with_each_weight() {
 /// Fonts given as bytes take another weight from the others given so, and widen for the rest.
 #[test]
 fn built_in_fonts_reach_other_weights() {
-    const INTER: &[u8] = include_bytes!("../../../../assets/fonts/Inter-Regular.ttf");
-    const SEMIBOLD: &[u8] = include_bytes!("../../../../assets/fonts/Inter-SemiBold.ttf");
+    const INTER: &[u8] = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fonts/Inter-Regular.ttf"
+    ));
+    const SEMIBOLD: &[u8] = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fonts/Inter-SemiBold.ttf"
+    ));
     let set = fonts(&[FontSpec::Bytes(INTER), FontSpec::Bytes(SEMIBOLD)], &[]);
     let renderer = Renderer::offscreen_with(40.0, 40.0, 1.0, Color::hex(0), &set).unwrap();
     let width = |weight: FontWeight| {

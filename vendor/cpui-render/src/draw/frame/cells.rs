@@ -77,14 +77,8 @@ impl Frame<'_> {
 
     /// Left bearing, width, and vertical ink center in device pixels.
     fn cell_ink(&mut self, key: GlyphKey, pixels: f32, optical: f32) -> Option<(i32, i32, f32)> {
-        #[cfg(all(feature = "gpu", any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-        if self.gpu.is_some() {
-            let [x, y, right, bottom] = self.glyphs.gpu_glyph(key, pixels, optical)?.bounds;
-            return Some((x, right - x, -(y as f32 + bottom as f32) / 2.0));
-        }
-        let glyph = self.glyphs.get(key, pixels, optical, self.gamma)?;
-        Some((i32::from(glyph.left), i32::from(glyph.width),
-              f32::from(glyph.top) - f32::from(glyph.height) / 2.0))
+        let [left, top, right, bottom] = self.glyphs.gpu_glyph(key, pixels, optical)?.bounds;
+        Some((left, right - left, -(top as f32 + bottom as f32) / 2.0))
     }
 
     /// Fits a glyph whose advance exceeds its cells inside `x..x + width`, centering its ink when

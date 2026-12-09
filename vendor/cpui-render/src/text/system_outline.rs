@@ -48,24 +48,6 @@ impl skrifa::PathSink for GlyphPath {
     }
 }
 
-/// A filled glyph: 8-bit coverage, rows top to bottom. Never built off Apple platforms.
-#[derive(Debug)]
-#[cfg_attr(not(target_vendor = "apple"), allow(dead_code))]
-pub(crate) struct Coverage {
-    /// The horizontal offset of the bitmap's left edge from the pen position, in physical pixels
-    /// (positive to the right).
-    pub left: i32,
-    /// The height of the bitmap's top edge above the baseline, in physical pixels (positive
-    /// upwards).
-    pub top: i32,
-    /// The bitmap width in physical pixels.
-    pub width: usize,
-    /// The bitmap height in physical pixels.
-    pub height: usize,
-    /// Coverage, `width × height` bytes.
-    pub data: Vec<u8>,
-}
-
 /// Uninhabited: `hvgl`-only fonts are unusable on this platform.
 #[cfg(not(target_vendor = "apple"))]
 pub(crate) enum SystemOutlines {}
@@ -87,17 +69,6 @@ impl SystemOutlines {
     pub(crate) fn outline(&self, _glyph: u16, _em: f32, _path: &mut GlyphPath) {
         match *self {}
     }
-
-    pub(crate) fn fill(
-        &self,
-        _glyph: u16,
-        _size: f32,
-        _dx: f32,
-        _slant: f32,
-        _bold: f32,
-    ) -> Option<Coverage> {
-        match *self {}
-    }
 }
 
 /// CoreText wrappers. Fonts are immutable and only queried; `// SAFETY:` comments give premises.
@@ -112,15 +83,12 @@ mod apple {
     use objc2_core_foundation::{
         CFDictionary, CFRetained, CFString, CFType, CFURL, CGAffineTransform,
     };
-    use objc2_core_graphics::{
-        CGBitmapContextCreate, CGContext, CGImageAlphaInfo, CGLineJoin, CGPath, CGPathDrawingMode,
-        CGPathElement, CGPathElementType,
-    };
+    use objc2_core_graphics::{CGPath, CGPathElement, CGPathElementType};
     use objc2_core_text::{CTFont, CTFontDescriptor, kCTFontNameAttribute, kCTFontURLAttribute};
     use skrifa::Font;
     use zeno::{Point, Verb};
 
-    use super::{Coverage, GlyphPath};
+    use super::GlyphPath;
 
     /// Font size at which CoreText outlines are taken as 1 em; near common units per em, to keep
     /// precision.
@@ -210,83 +178,6 @@ mod apple {
             let left = bounds.origin.x / SIZE;
             let right = (bounds.origin.x + bounds.size.width) / SIZE;
             Some((left as f32, right as f32))
-        }
-
-        /// Fills `glyph` into a coverage bitmap; `None` without an outline.
-        ///
-        /// `size` is in physical pixels, `dx` the subpixel shift, `slant` the tangent of the shear
-        /// angle and `bold` the stroke width in pixels.
-        pub(crate) fn fill(
-            &self,
-            glyph: u16,
-            size: f32,
-            dx: f32,
-            slant: f32,
-            bold: f32,
-        ) -> Option<Coverage> {
-            let scale = f64::from(size) / SIZE;
-            // CoreGraphics y points up, so positive slant leans right.
-            let transform = CGAffineTransform {
-                a: scale,
-                b: 0.0,
-                c: scale * f64::from(slant),
-                d: scale,
-                tx: f64::from(dx),
-                ty: 0.0,
-            };
-            // SAFETY: `self.font` lives as long as `self` and `transform` outlives the call.
-            let outline = unsafe { self.font.path_for_glyph(glyph, &transform) }?;
-            if CGPath::is_empty(Some(&outline)) {
-                return None;
-            }
-            let bounds = CGPath::path_bounding_box(Some(&outline));
-            // A stroke extends half its width on each side.
-            let grow = f64::from(bold) / 2.0;
-            let (left, bottom) = (
-                (bounds.origin.x - grow).floor(),
-                (bounds.origin.y - grow).floor(),
-            );
-            let right = (bounds.origin.x + bounds.size.width + grow).ceil();
-            let top = (bounds.origin.y + bounds.size.height + grow).ceil();
-            let (width, height) = ((right - left) as usize, (top - bottom) as usize);
-            if width == 0 || height == 0 {
-                return None;
-            }
-
-            let mut data = vec![0u8; width * height];
-            // SAFETY: `data` holds `width × height` bytes, `width` per row, matching the sizes;
-            // alpha-only bitmaps take no color space. `data` outlives `context` and does not move.
-            let context = unsafe {
-                CGBitmapContextCreate(
-                    data.as_mut_ptr().cast(),
-                    width,
-                    height,
-                    8,
-                    width,
-                    None,
-                    CGImageAlphaInfo::Only.0,
-                )
-            }?;
-            // The origin is bottom left but memory starts at the top row, as in `Coverage`.
-            CGContext::translate_ctm(Some(&context), -left, -bottom);
-            CGContext::add_path(Some(&context), Some(&outline));
-            if bold > 0.0 {
-                CGContext::set_line_width(Some(&context), f64::from(bold));
-                CGContext::set_line_join(Some(&context), CGLineJoin::Round);
-                CGContext::draw_path(Some(&context), CGPathDrawingMode::FillStroke);
-            } else {
-                CGContext::fill_path(Some(&context));
-            }
-            CGContext::flush(Some(&context));
-            drop(context);
-
-            Some(Coverage {
-                left: left as i32,
-                top: top as i32,
-                width,
-                height,
-                data,
-            })
         }
     }
 

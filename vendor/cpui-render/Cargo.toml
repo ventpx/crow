@@ -149,21 +149,15 @@ unsafe_code = "deny"
 broken_intra_doc_links = "warn"
 private_intra_doc_links = "warn"
 
-[features]
-gpu = ["dep:wgpu", "dep:bytemuck", "dep:winc-gpu-platform"]
-
 [target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies.wgpu]
 version = "~27.0.1"
 default-features = false
 features = ["std", "wgsl"]
-optional = true
 
 [target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies.bytemuck]
 version = "1"
 features = ["derive"]
-optional = true
 
 [target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies.winc-gpu-platform]
 version = "0.1.0"
 path = "../winc-gpu-platform"
-optional = true

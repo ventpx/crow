@@ -11,15 +11,12 @@ pub mod doctest;
 mod draw;
 mod error;
 mod geometry;
-#[cfg(all(feature = "gpu", any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 #[doc(hidden)]
 pub mod gpu;
-mod parallel;
 #[doc(hidden)]
 pub mod png;
 mod region;
 mod renderer;
-mod scale;
 mod text;
 mod vector;
 mod wallpaper;
@@ -36,8 +33,6 @@ pub use draw::frame::{Capture, Frame};
 pub use error::Error;
 pub use geometry::Rect;
 pub use renderer::{FontSystem, Renderer, Snapshot};
-#[doc(hidden)]
-pub use scale::scale_rgba;
 pub use text::antialias::{DesktopAntialias, DesktopTextSettings, SubpixelOrder, TextAntialias};
 pub use text::font::{FontKind, FontSet, FontStack, FontWeights};
 pub use text::font_list::{FontFamily, installed_fonts};

@@ -6,11 +6,8 @@ use std::sync::Arc;
 
 use winit::window::Window;
 
-use crate::cache::StrokeCache;
-use crate::draw::canvas::{Canvas, IRect, Scratch, Wall};
-use crate::draw::frame::Pending;
+use crate::draw::canvas::{IRect, Wall};
 use crate::geometry::{pixel, pixel_round};
-use crate::parallel;
 mod gpu_image;
 mod gpu_wall;
 use crate::region::Region;
@@ -19,9 +16,7 @@ use crate::text::font::Fonts;
 use crate::text::glyphs::GlyphCache;
 use crate::text::line::{Direction, TextCluster};
 use crate::wallpaper::{Map, Wallpaper};
-use crate::{
-    Color, Covered, DesktopTextSettings, Error, Font, FontSet, Frame, Rect, TextAntialias,
-};
+use crate::{Color, DesktopTextSettings, Error, Font, FontSet, Frame, Rect, TextAntialias};
 
 /// Holds the fonts, glyph cache and presentation target, and draws whole frames.
 pub struct Renderer {
@@ -29,8 +24,6 @@ pub struct Renderer {
     /// May be shared by the windows of one thread.
     /// The fonts and glyph cache, which other renderers may share.
     pub(crate) fonts: FontSystem,
-    pub(crate) strokes: StrokeCache,
-    scratch: Scratch,
     /// See [`Self::set_transparent`].
     transparent: bool,
     /// See [`gamma_for`].
@@ -47,16 +40,10 @@ pub struct Renderer {
     pub(crate) cover: Option<Rect>,
     /// Physical pixels; see [`Self::base_next_frame`].
     pub(crate) base: Vec<(IRect, u32)>,
-    pending: Pending,
-    /// 0 chooses automatically.
-    threads: usize,
     /// Declared damage in physical pixels; `None` means the whole frame.
     damage: Option<Region>,
     /// Pixels declared to move next frame; see [`Self::scroll_next_frame`].
     moved: Option<Move>,
-    /// Changes of recent frames, `[0]` the last; `None` means everything. Buffers rotate, so a
-    /// redraw must catch up on them.
-    history: [Option<Change>; HISTORY],
     /// The next frame must be redrawn whole.
     stale: bool,
     /// See [`Self::set_wallpaper`]; windows may share one.
@@ -64,11 +51,6 @@ pub struct Renderer {
     /// Image columns and rows of the canvas, and the image area and scale they were made for.
     wall_map: Map,
     wall_span: (IRect, f32),
-    /// Buffers reused every frame: base rectangles as image tints, one row, and rows saved while
-    /// moving pixels in parallel, released when idle.
-    wall_rects: Vec<(IRect, u32)>,
-    row: Vec<u32>,
-    seam: Vec<u32>,
 }
 
 /// The loaded fonts and their glyph cache, which measure text and which renderers draw with.
@@ -322,6 +304,7 @@ impl FontSystem {
 }
 
 /// At least the number of presentation buffers.
+#[cfg(test)]
 const HISTORY: usize = 4;
 
 /// The pixels of a rectangle moved by `(dx, dy)`, in physical pixels.
@@ -329,6 +312,7 @@ type Move = (IRect, (i32, i32));
 
 /// What a drawn frame changed: the pixels it moved, then the areas it redrew.
 #[derive(Clone, Copy)]
+#[cfg(test)]
 struct Change {
     damage: Region,
     moved: Option<Move>,
@@ -340,6 +324,7 @@ struct Change {
 /// When every frame that moves pixels moves the same rectangle, their moves add up to one, and
 /// what an earlier frame redrew inside it moves along with the later frames. Otherwise, and with
 /// a wallpaper, which stays in place behind the content, the moved rectangles are redrawn.
+#[cfg(test)]
 fn plan(
     damage: Region,
     moved: Option<Move>,
@@ -394,6 +379,7 @@ fn plan(
     Some((region, (by != (0, 0)).then_some((rect, by))))
 }
 
+#[cfg(test)]
 fn offset(rect: IRect, (dx, dy): (i32, i32)) -> IRect {
     IRect {
         x0: rect.x0 + dx,
@@ -430,26 +416,7 @@ fn left_behind(rect: IRect, (dx, dy): (i32, i32)) -> [IRect; 2] {
     [rows, columns]
 }
 
-/// Damage reaching this many tenths of the window redraws it whole.
-const PARTIAL_LIMIT: i64 = 6;
-
-/// Smallest redrawn area, in physical pixels, that uses helper threads.
-const PARALLEL_PIXELS: usize = 1 << 21;
-
-/// Threads to draw `pixels` with: `threads` if set, else helpers for a large enough area.
-fn thread_count(threads: usize, pixels: usize) -> usize {
-    match threads {
-        0 if pixels >= PARALLEL_PIXELS => parallel::threads(),
-        0 => 1,
-        n => n,
-    }
-}
-
 pub(crate) enum Target {
-    #[cfg(all(
-        feature = "gpu",
-        any(target_os = "macos", target_os = "windows", target_os = "linux")
-    ))]
     Gpu(Box<crate::gpu::window::Target>),
     Image(Images),
 }
@@ -580,10 +547,6 @@ impl Renderer {
     }
 
     /// Creates a renderer for a hardware GPU presenter already bound to `window`.
-    #[cfg(all(
-        feature = "gpu",
-        any(target_os = "macos", target_os = "windows", target_os = "linux")
-    ))]
     pub fn with_gpu_font_system(
         window: Arc<Window>,
         background: Color,
@@ -670,18 +633,12 @@ impl Renderer {
 
     fn with_target(target: Target, fonts: FontSystem, scale: f32, background: Color) -> Renderer {
         let text_antialias = match target {
-            #[cfg(all(
-                feature = "gpu",
-                any(target_os = "macos", target_os = "windows", target_os = "linux")
-            ))]
             Target::Gpu(_) => TextAntialias::System,
             Target::Image(_) => TextAntialias::Grayscale,
         };
         Renderer {
             target,
             fonts,
-            strokes: StrokeCache::new(),
-            scratch: Scratch::default(),
             transparent: false,
             gamma: gamma_for(background),
             dark: is_dark(background),
@@ -691,18 +648,12 @@ impl Renderer {
             background: background.argb(),
             cover: None,
             base: Vec::new(),
-            pending: Pending::default(),
-            threads: 0,
             damage: None,
             moved: None,
-            history: [None; HISTORY],
             stale: true,
             wallpaper: None,
             wall_map: (Vec::new(), Vec::new()),
             wall_span: (IRect::new(0, 0, 0, 0), 0.0),
-            wall_rects: Vec::new(),
-            row: Vec::new(),
-            seam: Vec::new(),
         }
     }
 
@@ -729,10 +680,6 @@ impl Renderer {
     /// Returns the last completed offscreen frame, or `None` for a window.
     pub fn snapshot(&self) -> Option<&Snapshot> {
         match &self.target {
-            #[cfg(all(
-                feature = "gpu",
-                any(target_os = "macos", target_os = "windows", target_os = "linux")
-            ))]
             Target::Gpu(_) => None,
             Target::Image(images) => Some(&images.images[images.last]),
         }
@@ -767,10 +714,6 @@ impl Renderer {
     /// ```
     pub fn set_transparent(&mut self, transparent: bool) {
         let transparent = match &mut self.target {
-            #[cfg(all(
-                feature = "gpu",
-                any(target_os = "macos", target_os = "windows", target_os = "linux")
-            ))]
             Target::Gpu(_) => false,
             Target::Image(_) => transparent,
         };
@@ -909,11 +852,10 @@ impl Renderer {
         self.wallpaper.as_ref()
     }
 
-    /// Draws with `threads` threads: 1 disables parallelism, 0 (default) decides by area.
+    /// Compatibility with callers that previously configured software worker threads.
     #[doc(hidden)]
     #[must_use]
-    pub fn with_threads(mut self, threads: usize) -> Renderer {
-        self.threads = threads;
+    pub fn with_threads(self, _threads: usize) -> Renderer {
         self
     }
 
@@ -952,9 +894,7 @@ impl Renderer {
     /// window buffers (except Wayland) until the next frame.
     ///
     /// Does nothing until enough time has passed since the last frame.
-    pub fn make_idle_purgeable(&mut self) {
-        self.seam.clear();
-    }
+    pub fn make_idle_purgeable(&mut self) {}
 
     /// Returns and resets the count of presentation buffers whose content the system reclaimed
     /// while purgeable; always 0 except on Apple platforms.
@@ -984,10 +924,6 @@ impl Renderer {
     /// Returns the size of the window or offscreen image in logical pixels.
     pub fn logical_size(&self) -> (f32, f32) {
         let (w, h) = match &self.target {
-            #[cfg(all(
-                feature = "gpu",
-                any(target_os = "macos", target_os = "windows", target_os = "linux")
-            ))]
             Target::Gpu(target) => target.platform.size(),
             Target::Image(images) => (images.images[0].width, images.images[0].height),
         };
@@ -1173,7 +1109,6 @@ impl Renderer {
 
         let mut glyphs = self.fonts.0.borrow_mut();
         glyphs.new_frame();
-        self.scratch.corners.clear();
 
         let wall = self
             .wallpaper
@@ -1211,12 +1146,8 @@ impl Renderer {
             gpu_wall::record_wallpaper(scene, wall, self.background, based, all);
         }
         let mut frame = Frame {
-            gpu: Some(scene),
-            pending: None,
-            canvas: Canvas::new(&mut [], width as usize, height as usize, width as usize),
+            gpu: scene,
             glyphs: &mut glyphs,
-            strokes: &mut self.strokes,
-            scratch: &mut self.scratch,
             gamma: &self.gamma,
             dark: self.dark,
             antialias: self.text_antialias,

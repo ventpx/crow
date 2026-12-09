@@ -30,7 +30,7 @@ winc-vim = { path = "crates/winc-vim" }
 winc-watch = { path = "crates/winc-watch" }
 
 # Winc 使用同一个 GPU 后端绘制窗口与离屏内容。
-cpui-render = { version = "0.1.4", features = ["gpu"] }
+cpui-render = "0.1.4"
 # CPUI 的图标集：零依赖的线性图标几何数据。
 cpui-icons = "0.1.4"
 

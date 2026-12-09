@@ -1,30 +1,13 @@
-use super::glyph;
+use super::color_layers;
 
-/// Layers are filled in order with their palette colors, onto a clear image as large as all of
-/// them.
+/// The GPU receives the layers in paint order with straight palette colors.
 #[test]
-fn layered_glyphs_paint_each_layer_in_its_color() {
+fn layered_glyphs_keep_their_outlines_and_colors() {
     let font = skrifa::Font::new(crate::text::test_font::color_font(), 0).unwrap();
-    // 1000 units per em at 10 pixels: B covers 0–6, C 3–9 pixels.
-    let image = glyph(&font, 1, 10.0, 0.0, 0.0).expect("A is a color glyph");
-    assert_eq!(
-        (image.left, image.top, image.width, image.height),
-        (0, 9, 9, 9)
-    );
-    let at = |x: usize, y: usize| {
-        let i = (y * usize::from(image.width) + x) * 4;
-        [
-            image.data[i],
-            image.data[i + 1],
-            image.data[i + 2],
-            image.data[i + 3],
-        ]
-    };
-    // Rows count down from the top, 9 pixels above the baseline.
-    assert_eq!(at(1, 7), [255, 0, 0, 255], "red alone");
-    assert_eq!(at(7, 1), [0, 0, 255, 128], "blue alone");
-    assert_eq!(at(4, 4), [127, 0, 128, 255], "blue over red");
-    assert_eq!(at(1, 1), [0; 4], "clear outside the layers");
-    // Glyphs without layers have no color form.
-    assert!(glyph(&font, 2, 10.0, 0.0, 0.0).is_none());
+    let layers = color_layers(&font, 1, 10.0, 0.0).expect("A is a color glyph");
+    assert_eq!(layers.len(), 2);
+    assert!(layers.iter().all(|(path, _)| !path.verbs.is_empty()));
+    assert_eq!(layers[0].1, [1.0, 0.0, 0.0, 1.0]);
+    assert_eq!(layers[1].1, [0.0, 0.0, 1.0, 128.0 / 255.0]);
+    assert!(color_layers(&font, 2, 10.0, 0.0).is_none());
 }

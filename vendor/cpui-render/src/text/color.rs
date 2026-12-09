@@ -4,10 +4,8 @@ use skrifa::font::glyph::bitmap::{BitmapSource, Pixels};
 use skrifa::font::glyph::color::{Brush, ColorVersion, CompositeMode, PaintSink};
 use skrifa::raw::types::{BoundingBox, GlyphId, Matrix};
 use skrifa::{DrawMemory, Font, PathSink, ScalerFont};
-use zeno::{Fill, Style, Vector};
 
 use crate::text::font::postscript_name;
-use crate::text::glyphs::{Glyph, GlyphFormat, mask};
 use crate::text::system_outline::GlyphPath;
 
 /// Largest emoji image accepted, in pixels: far above any strike.
@@ -15,12 +13,6 @@ const STRIKE_PIXELS: usize = 1024 * 1024;
 
 /// The color of layers painted in the text's own color. The image is shared by every text color.
 const FOREGROUND: [f32; 4] = [128.0 / 255.0, 128.0 / 255.0, 128.0 / 255.0, 1.0];
-
-/// Draws `glyph` of `font` in color at `size` pixels per em, moved right by `dx` pixels and
-/// slanted by `slant` (horizontal shift per unit of height); `None` if it has no color form.
-pub(crate) fn glyph(font: &Font, glyph: u16, size: f32, dx: f32, slant: f32) -> Option<Glyph> {
-    layered(font, glyph, size, dx, slant).or_else(|| bitmap(font, glyph, size))
-}
 
 /// Paints a `COLR` glyph whose layers are filled with solid colors.
 ///
@@ -61,59 +53,6 @@ pub(super) fn color_layers(
         return None;
     }
     Some(painter.layers)
-}
-
-fn layered(font: &Font, glyph: u16, size: f32, dx: f32, slant: f32) -> Option<Glyph> {
-    let layers = color_layers(font, glyph, size, slant)?;
-    let offset = Vector::new(dx, 0.0);
-    let masks: Vec<_> = layers
-        .iter()
-        .map(|(path, color)| {
-            let (coverage, at) = mask(path, Style::Fill(Fill::NonZero), None, offset);
-            (coverage, at, color)
-        })
-        .collect();
-    let left = masks.iter().map(|(_, at, _)| at.left).min()?;
-    let top = masks.iter().map(|(_, at, _)| at.top).max()?;
-    let right = masks
-        .iter()
-        .map(|(_, at, _)| at.left + at.width as i32)
-        .max()?;
-    let bottom = masks
-        .iter()
-        .map(|(_, at, _)| at.top - at.height as i32)
-        .min()?;
-    let (width, height) = ((right - left) as usize, (top - bottom) as usize);
-    // Premultiplied while compositing.
-    let mut pixels = vec![[0.0_f32; 4]; width * height];
-    for (coverage, at, color) in &masks {
-        let (x0, y0) = ((at.left - left) as usize, (top - at.top) as usize);
-        for (row, line) in coverage
-            .chunks_exact((at.width as usize).max(1))
-            .enumerate()
-        {
-            let target = &mut pixels[(y0 + row) * width + x0..][..line.len()];
-            for (pixel, &cover) in target.iter_mut().zip(line) {
-                let alpha = color[3] * f32::from(cover) / 255.0;
-                for channel in 0..3 {
-                    pixel[channel] = color[channel] * alpha + pixel[channel] * (1.0 - alpha);
-                }
-                pixel[3] = alpha + pixel[3] * (1.0 - alpha);
-            }
-        }
-    }
-    let data: Vec<u8> = pixels
-        .iter()
-        .flat_map(|&[r, g, b, a]| straight([r, g, b], a))
-        .collect();
-    Some(Glyph {
-        width: width as u16,
-        height: height as u16,
-        left: left as i16,
-        top: top as i16,
-        format: GlyphFormat::Color,
-        data: data.into(),
-    })
 }
 
 /// Straight 8-bit RGBA of a premultiplied color with alpha `a`, both from 0 to 1.
@@ -349,25 +288,6 @@ pub(super) fn bitmap_strike(font: &Font, glyph: u16, size: f32) -> Option<Bitmap
             -top as i32 + h as i32,
         ],
         rgba,
-    })
-}
-
-fn bitmap(font: &Font, glyph: u16, size: f32) -> Option<Glyph> {
-    let BitmapStrike {
-        size: (width, height),
-        bounds: [left, y, right, bottom],
-        rgba,
-    } = bitmap_strike(font, glyph, size)?;
-    let (w, h) = ((right - left) as u32, (bottom - y) as u32);
-    let top = -y;
-    let data = crate::scale_rgba(&rgba, width, (0, 0, width, height), (w, h));
-    Some(Glyph {
-        width: w as u16,
-        height: h as u16,
-        left: left as i16,
-        top: top as i16,
-        format: GlyphFormat::Color,
-        data: data.into(),
     })
 }
 
