@@ -26,14 +26,24 @@ pub(crate) fn glyph(font: &Font, glyph: u16, size: f32, dx: f32, slant: f32) -> 
 ///
 /// Version 0 has only those. Others, with gradients, clips or blend modes, are drawn from their
 /// outline instead.
-fn layered(font: &Font, glyph: u16, size: f32, dx: f32, slant: f32) -> Option<Glyph> {
+pub(super) fn color_layers(
+    font: &Font,
+    glyph: u16,
+    size: f32,
+    slant: f32,
+) -> Option<Vec<(GlyphPath, [f32; 4])>> {
     let glyphs = font.color_glyphs();
     let id = GlyphId::new(u32::from(glyph));
-    let color = glyphs.get_with_version(id, ColorVersion::V0).or_else(|| glyphs.get(id))?;
+    let color = glyphs
+        .get_with_version(id, ColorVersion::V0)
+        .or_else(|| glyphs.get(id))?;
     let scale = size / f32::from(font.units_per_em());
     let mut painter = Painter {
         scaler: ScalerFont::force_unhinted(font.clone(), None),
-        palette: font.palettes().get(0).map_or(&[], |palette| palette.colors()),
+        palette: font
+            .palettes()
+            .get(0)
+            .map_or(&[], |palette| palette.colors()),
         transforms: vec![Matrix {
             xx: scale,
             yx: 0.0,
@@ -50,9 +60,13 @@ fn layered(font: &Font, glyph: u16, size: f32, dx: f32, slant: f32) -> Option<Gl
     if !painter.supported || painter.layers.is_empty() {
         return None;
     }
+    Some(painter.layers)
+}
+
+fn layered(font: &Font, glyph: u16, size: f32, dx: f32, slant: f32) -> Option<Glyph> {
+    let layers = color_layers(font, glyph, size, slant)?;
     let offset = Vector::new(dx, 0.0);
-    let masks: Vec<_> = painter
-        .layers
+    let masks: Vec<_> = layers
         .iter()
         .map(|(path, color)| {
             let (coverage, at) = mask(path, Style::Fill(Fill::NonZero), None, offset);
@@ -61,14 +75,23 @@ fn layered(font: &Font, glyph: u16, size: f32, dx: f32, slant: f32) -> Option<Gl
         .collect();
     let left = masks.iter().map(|(_, at, _)| at.left).min()?;
     let top = masks.iter().map(|(_, at, _)| at.top).max()?;
-    let right = masks.iter().map(|(_, at, _)| at.left + at.width as i32).max()?;
-    let bottom = masks.iter().map(|(_, at, _)| at.top - at.height as i32).min()?;
+    let right = masks
+        .iter()
+        .map(|(_, at, _)| at.left + at.width as i32)
+        .max()?;
+    let bottom = masks
+        .iter()
+        .map(|(_, at, _)| at.top - at.height as i32)
+        .min()?;
     let (width, height) = ((right - left) as usize, (top - bottom) as usize);
     // Premultiplied while compositing.
     let mut pixels = vec![[0.0_f32; 4]; width * height];
     for (coverage, at, color) in &masks {
         let (x0, y0) = ((at.left - left) as usize, (top - at.top) as usize);
-        for (row, line) in coverage.chunks_exact((at.width as usize).max(1)).enumerate() {
+        for (row, line) in coverage
+            .chunks_exact((at.width as usize).max(1))
+            .enumerate()
+        {
             let target = &mut pixels[(y0 + row) * width + x0..][..line.len()];
             for (pixel, &cover) in target.iter_mut().zip(line) {
                 let alpha = color[3] * f32::from(cover) / 255.0;
@@ -79,7 +102,10 @@ fn layered(font: &Font, glyph: u16, size: f32, dx: f32, slant: f32) -> Option<Gl
             }
         }
     }
-    let data: Vec<u8> = pixels.iter().flat_map(|&[r, g, b, a]| straight([r, g, b], a)).collect();
+    let data: Vec<u8> = pixels
+        .iter()
+        .flat_map(|&[r, g, b, a]| straight([r, g, b], a))
+        .collect();
     Some(Glyph {
         width: width as u16,
         height: height as u16,
@@ -128,7 +154,10 @@ impl Painter<'_> {
             path: &mut path,
             transform,
         };
-        self.scaler.outline(glyph)?.draw(DrawMemory::Scratch, &mut sink).ok()?;
+        self.scaler
+            .outline(glyph)?
+            .draw(DrawMemory::Scratch, &mut sink)
+            .ok()?;
         Some(path)
     }
 
@@ -263,7 +292,13 @@ impl PathSink for Transformed<'_> {
 
 /// Draws the embedded color image of `glyph`, from the smallest strike at least `size` pixels
 /// per em, scaled to that size.
-fn bitmap(font: &Font, glyph: u16, size: f32) -> Option<Glyph> {
+pub(super) struct BitmapStrike {
+    pub size: (u32, u32),
+    pub bounds: [i32; 4],
+    pub rgba: Vec<u8>,
+}
+
+pub(super) fn bitmap_strike(font: &Font, glyph: u16, size: f32) -> Option<BitmapStrike> {
     let strikes = font.bitmap_strikes();
     if !matches!(
         strikes.source(),
@@ -275,10 +310,15 @@ fn bitmap(font: &Font, glyph: u16, size: f32) -> Option<Glyph> {
     let (width, height, rgba) = match bitmap.pixels() {
         Pixels::Png(png) => crate::png::decode(png, STRIKE_PIXELS).ok()?,
         Pixels::Bgra(bgra) => {
-            let pixels = bgra.data().as_chunks::<4>().0.iter().flat_map(|&[b, g, r, a]| {
-                let a = f32::from(a) / 255.0;
-                straight([r, g, b].map(|c| f32::from(c) / 255.0), a)
-            });
+            let pixels = bgra
+                .data()
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .flat_map(|&[b, g, r, a]| {
+                    let a = f32::from(a) / 255.0;
+                    straight([r, g, b].map(|c| f32::from(c) / 255.0), a)
+                });
             (bgra.width(), bgra.height(), pixels.collect())
         }
         Pixels::Mask(_) => return None,
@@ -300,6 +340,26 @@ fn bitmap(font: &Font, glyph: u16, size: f32) -> Option<Glyph> {
     let scale = size / f32::from(bitmap.ppem().max(1));
     let target = |pixels: u32| ((pixels as f32 * scale).round() as u32).max(1);
     let (w, h) = (target(width), target(height));
+    Some(BitmapStrike {
+        size: (width, height),
+        bounds: [
+            left as i32,
+            -top as i32,
+            left as i32 + w as i32,
+            -top as i32 + h as i32,
+        ],
+        rgba,
+    })
+}
+
+fn bitmap(font: &Font, glyph: u16, size: f32) -> Option<Glyph> {
+    let BitmapStrike {
+        size: (width, height),
+        bounds: [left, y, right, bottom],
+        rgba,
+    } = bitmap_strike(font, glyph, size)?;
+    let (w, h) = ((right - left) as u32, (bottom - y) as u32);
+    let top = -y;
     let data = crate::scale_rgba(&rgba, width, (0, 0, width, height), (w, h));
     Some(Glyph {
         width: w as u16,

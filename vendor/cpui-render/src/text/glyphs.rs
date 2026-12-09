@@ -94,6 +94,11 @@ pub(crate) struct GlyphCache {
     scalers: Scalers,
     /// Each generation is limited to [`GLYPH_CACHE_BYTES`].
     glyphs: Generations<(GlyphKey, i16), Glyph>,
+    #[cfg(all(
+        feature = "gpu",
+        any(target_os = "macos", target_os = "windows", target_os = "linux")
+    ))]
+    geometry: Generations<(GlyphKey, i16), Option<crate::gpu::paths::GlyphGeometry>>,
     /// (slot, glyph, size × 4) to advance in logical pixels.
     pub(crate) advances: FastMap<(u8, u16, u32), f32>,
     pub(crate) shaper: Shaper,
@@ -207,6 +212,11 @@ impl GlyphCache {
             hinting: HINTING,
             scalers: Scalers::default(),
             glyphs: Generations::per_frame(GLYPH_CACHE_BYTES),
+            #[cfg(all(
+                feature = "gpu",
+                any(target_os = "macos", target_os = "windows", target_os = "linux")
+            ))]
+            geometry: Generations::per_frame(GLYPH_CACHE_BYTES),
             advances: FastMap::default(),
             shaper: Shaper::default(),
             lines: Default::default(),
@@ -231,6 +241,11 @@ impl GlyphCache {
         self.scalers = Scalers::default();
         self.shaper = Shaper::default();
         self.glyphs.clear();
+        #[cfg(all(
+            feature = "gpu",
+            any(target_os = "macos", target_os = "windows", target_os = "linux")
+        ))]
+        self.geometry.clear();
         self.advances = FastMap::default();
         self.lines = LineCache::default();
         self.sequences = Default::default();
@@ -479,7 +494,10 @@ impl GlyphCache {
                 let mut index = 0;
                 for i in cut.clusters {
                     let cluster = &line.clusters[i];
-                    while starts.next_if(|&at| at < cluster.range.start as usize).is_some() {
+                    while starts
+                        .next_if(|&at| at < cluster.range.start as usize)
+                        .is_some()
+                    {
                         index += 1;
                     }
                     let next = line.clusters.get(i + 1).map_or(line.width, |next| next.pen);
@@ -554,6 +572,11 @@ impl GlyphCache {
     /// [`Generations::per_frame`]).
     pub(crate) fn new_frame(&mut self) {
         self.glyphs.new_frame();
+        #[cfg(all(
+            feature = "gpu",
+            any(target_os = "macos", target_os = "windows", target_os = "linux")
+        ))]
+        self.geometry.new_frame();
         self.lines.new_frame();
     }
 
@@ -575,11 +598,17 @@ impl GlyphCache {
     }
 
     fn compute_metrics(&self, kind: FontKind, size: f32) -> Metrics {
-        let face = self.fonts.primary_face(kind).expect("the primary font is always loaded");
+        let face = self
+            .fonts
+            .primary_face(kind)
+            .expect("the primary font is always loaded");
         let font = face.at(face.optical_size(size));
         let scale = size / face.units_per_em();
         let line = font.metrics().h_line().unwrap_or_default();
-        let cell = font.glyph_metrics().h_advance(GlyphId::new(face.glyph('0').into())) * scale;
+        let cell = font
+            .glyph_metrics()
+            .h_advance(GlyphId::new(face.glyph('0').into()))
+            * scale;
         let (x_height, cap_height) = heights(&font, size);
         Metrics {
             ascent: line.ascender.to_f32() * scale,
@@ -621,7 +650,8 @@ impl GlyphCache {
         c: char,
     ) -> Resolved {
         let found = if style.step != 0 {
-            self.fonts.resolve_weighted(kind, style.step, style.italic, c)
+            self.fonts
+                .resolve_weighted(kind, style.step, style.italic, c)
         } else {
             let (slot, glyph) = self.fonts.resolve(kind, style.italic, c);
             (slot, glyph, 0)
@@ -752,7 +782,102 @@ impl GlyphCache {
         if self.opticals.len() >= OPTICAL_ENTRIES && !self.opticals.contains_key(&key) {
             self.opticals.clear();
         }
-        *self.opticals.entry(key).or_insert_with(|| face.optical_size(size))
+        *self
+            .opticals
+            .entry(key)
+            .or_insert_with(|| face.optical_size(size))
+    }
+
+    /// Prepares the selected font's outlines or embedded strike in baseline-relative device pixels.
+    #[cfg(all(
+        feature = "gpu",
+        any(target_os = "macos", target_os = "windows", target_os = "linux")
+    ))]
+    pub(crate) fn gpu_glyph(
+        &mut self,
+        key: GlyphKey,
+        size_px: f32,
+        optical_size: f32,
+    ) -> Option<&crate::gpu::paths::GlyphGeometry> {
+        use crate::gpu::paths::{GlyphGeometry, GlyphLayer, edges, outline_geometry};
+        use zeno::PathData;
+        let optical = self.optical(key.slot, optical_size);
+        let face = self.fonts.face(key.slot)?;
+        let make = || {
+            let slant = if key.oblique {
+                OBLIQUE_DEGREES.to_radians().tan()
+            } else {
+                0.0
+            };
+            let dx = f32::from(key.subpixel) / 4.0;
+            let place = |path: &mut GlyphPath, shear: f32| {
+                for p in &mut path.points {
+                    p.x += dx + shear * p.y;
+                    p.y = -p.y;
+                }
+            };
+            let mut path = if let Some(system) = &face.system {
+                let mut path = GlyphPath::default();
+                system.outline(key.glyph, size_px, &mut path);
+                path
+            } else {
+                let font = face.at(optical);
+                if let Some(layers) =
+                    crate::text::color::color_layers(&font, key.glyph, size_px, slant)
+                {
+                    let layers = layers
+                        .into_iter()
+                        .map(|(mut path, color)| {
+                            place(&mut path, 0.0);
+                            let [r, g, b, a] =
+                                color.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+                            GlyphLayer::Outline {
+                                edges: edges(path.data().commands()),
+                                color: Some(u32::from_be_bytes([a, r, g, b])),
+                            }
+                        })
+                        .collect();
+                    return outline_geometry(layers);
+                }
+                if let Some(strike) = crate::text::color::bitmap_strike(&font, key.glyph, size_px) {
+                    return Some(GlyphGeometry {
+                        bounds: strike.bounds,
+                        layers: vec![GlyphLayer::Bitmap {
+                            size: strike.size,
+                            rgba: strike.rgba,
+                        }],
+                    });
+                }
+                let scaler = self
+                    .scalers
+                    .get(&font, (key.slot, optical), size_px, key.hinted);
+                outline(scaler, key.glyph)?
+            };
+            place(&mut path, slant);
+            let mut layers = vec![GlyphLayer::Outline {
+                edges: edges(path.data().commands()),
+                color: None,
+            }];
+            let widen = size_px * (face.embolden + widening(key.widen));
+            if widen > 0.0 {
+                let mut stroke = Stroke::new(widen);
+                stroke.join(Join::Miter);
+                let mut widened = Vec::new();
+                zeno::apply(path.data(), stroke, None, &mut widened);
+                layers.push(GlyphLayer::Outline {
+                    edges: edges(widened),
+                    color: None,
+                });
+            }
+            outline_geometry(layers)
+        };
+        self.geometry
+            .get_or_insert_with(
+                (key, optical),
+                |item| std::mem::size_of_val(item) + item.as_ref().map_or(0, GlyphGeometry::cost),
+                make,
+            )
+            .as_ref()
     }
 
     /// Returns the cached glyph, rasterizing if needed; `None` if it has no visible pixels.
@@ -838,7 +963,9 @@ pub(crate) fn heights(font: &Font, size: f32) -> (f32, f32) {
             return stated * scale;
         }
         let glyph = GlyphId::new(crate::text::font::glyph(font, c).into());
-        font.glyph_metrics().extents(glyph).map_or(0.0, |ink| ink.y_bearing * scale)
+        font.glyph_metrics()
+            .extents(glyph)
+            .map_or(0.0, |ink| ink.y_bearing * scale)
     };
     (top(metrics.x_height, 'x'), top(metrics.cap_height, 'H'))
 }

@@ -728,6 +728,26 @@ pub(crate) fn round_stroke(width: f32, scale: f32) -> zeno::Stroke<'static> {
     stroke
 }
 
+/// Expands the physical stroke and flattens curves for the GPU winding test.
+#[cfg(all(feature = "gpu", any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+pub(crate) fn gpu_edges(
+    path: (&[Point], &[Verb]),
+    style: zeno::Style<'_>,
+    transform: Transform,
+    shift: (i32, i32),
+) -> (Vec<[f32; 4]>, bool) {
+    let mut commands = Vec::new();
+    let fill = zeno::apply(path, style, Some(transform), &mut commands);
+    let mut edges = crate::gpu::paths::edges(commands);
+    for [x, y, xx, yy] in &mut edges {
+        *x += shift.0 as f32;
+        *xx += shift.0 as f32;
+        *y += shift.1 as f32;
+        *yy += shift.1 as f32;
+    }
+    (edges, matches!(fill, zeno::Fill::EvenOdd))
+}
+
 /// Computes the exact clipped physical bounds of `path` under `style` and `transform`.
 pub(crate) fn raster_bounds(
     path: (&[Point], &[Verb]),

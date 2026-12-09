@@ -75,6 +75,18 @@ impl Frame<'_> {
         }
     }
 
+    /// Left bearing, width, and vertical ink center in device pixels.
+    fn cell_ink(&mut self, key: GlyphKey, pixels: f32, optical: f32) -> Option<(i32, i32, f32)> {
+        #[cfg(all(feature = "gpu", any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+        if self.gpu.is_some() {
+            let [x, y, right, bottom] = self.glyphs.gpu_glyph(key, pixels, optical)?.bounds;
+            return Some((x, right - x, -(y as f32 + bottom as f32) / 2.0));
+        }
+        let glyph = self.glyphs.get(key, pixels, optical, self.gamma)?;
+        Some((i32::from(glyph.left), i32::from(glyph.width),
+              f32::from(glyph.top) - f32::from(glyph.height) / 2.0))
+    }
+
     /// Fits a glyph whose advance exceeds its cells inside `x..x + width`, centering its ink when
     /// it fits and scaling down otherwise. Scaled letters and digits keep the baseline, while
     /// scaled symbols keep the vertical center of their ink.
@@ -115,12 +127,10 @@ impl Frame<'_> {
             raster: Raster::Grayscale,
             hinted: self.hinted(slot, quarters),
         };
-        let Some(measured) = self.glyphs.get(key, size_px, size, self.gamma) else {
+        let Some((mut left, mut width_px, orig_center)) = self.cell_ink(key, size_px, size) else {
             return;
         };
-        let (mut left, mut width_px, mut draw_size) =
-            (i32::from(measured.left), i32::from(measured.width), size);
-        let orig_center = f32::from(measured.top) - f32::from(measured.height) / 2.0;
+        let mut draw_size = size;
         let ink_x0 = pixel((x * s).floor()) + left;
         let ink_x1 = pixel((x * s).ceil()) + left + width_px;
         let at = if ink_x0 >= cell_x0 && ink_x1 <= cell_x0 + room {
@@ -135,11 +145,10 @@ impl Frame<'_> {
                     draw_size = q as f32 / 4.0;
                     let (quarters, size_px) = crate::text::quantize(draw_size * s);
                     (key.size, key.hinted) = (quarters, self.hinted(slot, quarters));
-                    let Some(scaled) = self.glyphs.get(key, size_px, size, self.gamma) else {
+                    let Some(measured) = self.cell_ink(key, size_px, size) else {
                         return;
                     };
-                    (left, width_px) = (i32::from(scaled.left), i32::from(scaled.width));
-                    scaled_center = f32::from(scaled.top) - f32::from(scaled.height) / 2.0;
+                    (left, width_px, scaled_center) = measured;
                     if width_px <= room || q == 1 || step == 2 {
                         break;
                     }
