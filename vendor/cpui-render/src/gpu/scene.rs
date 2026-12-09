@@ -4,6 +4,7 @@ use bytemuck::{Pod, Zeroable};
 use std::collections::HashMap;
 
 use super::atlas::Identity;
+use super::paths::GlyphOutline;
 
 use super::TILE;
 
@@ -53,6 +54,10 @@ impl Draw {
         self.operation[2] = offset;
     }
 
+    pub(super) fn set_outline_offset(&mut self, offset: u32) {
+        self.operation[2] = offset;
+    }
+
     pub(super) fn capture_offset(&self) -> Option<u32> {
         matches!(self.operation[1], 9 | 10 | 12).then_some(self.operation[2])
     }
@@ -61,6 +66,7 @@ impl Draw {
 pub(super) struct GlyphId {
     pub id: Identity,
     pub draw: Draw,
+    pub outline: GlyphOutline,
 }
 
 /// A display list in physical pixels. Insertion order controls visible stacking.
@@ -165,6 +171,15 @@ impl Scene {
 
     pub(super) fn data(&self) -> &[u32] {
         &self.data
+    }
+
+    pub(super) fn input_words(&self) -> usize {
+        self.data.len()
+            + self
+                .glyphs
+                .iter()
+                .map(|glyph| glyph.outline.words().len())
+                .sum::<usize>()
     }
 
     /// Records a solid or rounded rectangle. Radii run clockwise starting at top left.

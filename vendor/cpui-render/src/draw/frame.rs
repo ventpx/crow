@@ -1384,11 +1384,7 @@ impl Frame<'_> {
         let area = [x0 + pen.0, y0 + pen.1, x1 + pen.0, y1 + pen.1];
         for (layer, geometry) in glyph.layers.iter().enumerate() {
             match geometry {
-                GlyphLayer::Outline {
-                    edges,
-                    widened,
-                    color: ink,
-                } => {
+                GlyphLayer::Outline { outline, color: ink } => {
                     let argb = ink.map_or(color.argb(), |ink| {
                         let alpha = ((ink >> 24) as f32 * color.a).round() as u32;
                         (ink & 0x00ff_ffff) | (alpha << 24)
@@ -1403,7 +1399,7 @@ impl Frame<'_> {
                         area,
                         gpu_rect(clip),
                         argb,
-                        (edges, widened),
+                        outline,
                         pen,
                         key.raster,
                         glyph.system_outline,

@@ -1,5 +1,31 @@
 //! Physical-space geometry for GPU winding and image sampling.
 pub(crate) use crow_gpu_platform::path_edges as edges;
+use std::sync::Arc;
+
+/// Device-ready edge coordinates shared between the font cache and recorded frames.
+#[derive(Clone)]
+pub(crate) struct GlyphOutline(Arc<[u32]>);
+
+impl GlyphOutline {
+    pub fn new(edges: &[[f32; 4]], widened: &[[f32; 4]]) -> Self {
+        let edges_len = edges.len() as u32;
+        let fill: &[u32] = bytemuck::cast_slice(edges);
+        let stroke: &[u32] = bytemuck::cast_slice(widened);
+        Self(
+            std::iter::once(edges_len)
+                .chain(fill.iter().chain(stroke).copied())
+                .collect(),
+        )
+    }
+
+    pub(super) fn words(&self) -> &[u32] {
+        &self.0
+    }
+
+    pub(super) fn edges(&self) -> &[[f32; 4]] {
+        bytemuck::cast_slice(&self.0[1..])
+    }
+}
 
 pub(crate) struct GlyphGeometry {
     /// Bounds relative to the integer pen and baseline, in device coordinates.
@@ -10,9 +36,7 @@ pub(crate) struct GlyphGeometry {
 
 pub(crate) enum GlyphLayer {
     Outline {
-        edges: Vec<[f32; 4]>,
-        /// Synthesized weight, merged with the fill coverage before blending.
-        widened: Vec<[f32; 4]>,
+        outline: GlyphOutline,
         /// Straight ARGB, or the run's foreground color.
         color: Option<u32>,
     },
@@ -27,10 +51,7 @@ impl GlyphGeometry {
         self.layers
             .iter()
             .map(|layer| match layer {
-                GlyphLayer::Outline { edges, widened, .. } => {
-                    std::mem::size_of_val(edges.as_slice())
-                        + std::mem::size_of_val(widened.as_slice())
-                }
+                GlyphLayer::Outline { outline, .. } => std::mem::size_of_val(outline.words()),
                 GlyphLayer::Bitmap { rgba, .. } => rgba.len(),
             })
             .sum::<usize>()
@@ -45,8 +66,8 @@ pub(crate) fn outline_geometry(
     let mut low = [f32::INFINITY; 2];
     let mut high = [f32::NEG_INFINITY; 2];
     for layer in &layers {
-        if let GlyphLayer::Outline { edges, widened, .. } = layer {
-            for &[x, y, xx, yy] in edges.iter().chain(widened) {
+        if let GlyphLayer::Outline { outline, .. } = layer {
+            for &[x, y, xx, yy] in outline.edges() {
                 low[0] = low[0].min(x).min(xx);
                 low[1] = low[1].min(y).min(yy);
                 high[0] = high[0].max(x).max(xx);

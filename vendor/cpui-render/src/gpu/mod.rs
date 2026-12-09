@@ -150,8 +150,7 @@ impl Canvas {
         let tiles_x = self.width.div_ceil(TILE);
         let max = device.limits().max_storage_buffer_binding_size as usize;
         let size = u64::from(scene.capture_words()) * u64::from(PIXEL_BYTES);
-        let data = bytemuck::cast_slice(scene.data());
-        if size > max as u64 || data.len() > max {
+        if size > max as u64 || scene.input_words() > max / PIXEL_BYTES as usize {
             return false;
         }
         let Some(wallpaper) = self.wallpaper_buffer(scene, device, max) else {
@@ -195,9 +194,8 @@ impl Canvas {
         }
         let mut uploads = self.uploads.borrow_mut();
         uploads.begin(&device.limits());
-        let data = uploads.push(data, 4);
         let mut all_draws = scene.draws().to_vec();
-        let atlas = self
+        let (data, atlas) = self
             .atlas
             .prepare(scene, &mut all_draws, device, &mut uploads);
         let mut load = false;

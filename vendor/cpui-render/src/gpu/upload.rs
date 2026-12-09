@@ -53,7 +53,16 @@ impl Uploads {
 
     /// Appends one binding, or its zero-initialized minimum when there are no elements.
     pub fn push(&mut self, bytes: &[u8], minimum: usize) -> Region {
-        let size = bytes.len().max(minimum);
+        self.push_parts(&[bytes], minimum)
+    }
+
+    /// Appends disjoint pieces as one contiguous shader binding.
+    pub fn push_parts(&mut self, parts: &[&[u8]], minimum: usize) -> Region {
+        let size = parts
+            .iter()
+            .map(|part| part.len())
+            .sum::<usize>()
+            .max(minimum);
         let mut offset = self.bytes[self.used - 1]
             .len()
             .next_multiple_of(self.alignment);
@@ -67,7 +76,9 @@ impl Uploads {
         let buffer = self.used - 1;
         let chunk = &mut self.bytes[buffer];
         chunk.resize(offset, 0);
-        chunk.extend_from_slice(bytes);
+        for part in parts {
+            chunk.extend_from_slice(part);
+        }
         chunk.resize(offset + size, 0);
         Region {
             buffer,

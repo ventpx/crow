@@ -34,6 +34,12 @@ struct Cache {
     used: u32,
 }
 
+#[derive(Clone, Copy)]
+enum OutlineLocation {
+    Atlas(u32),
+    DrawData(u32),
+}
+
 pub(super) struct Batch {
     jobs: Region,
     groups: [u32; 3],
@@ -77,7 +83,7 @@ impl Atlas {
         draws: &mut [Draw],
         device: &wgpu::Device,
         uploads: &mut Uploads,
-    ) -> Option<Batch> {
+    ) -> (Region, Option<Batch>) {
         let mut cache = self.cache.borrow_mut();
         let glyphs = scene.glyphs();
         let (needed, working_set) = glyphs.iter().fold((0u64, 0u64), |(needed, total), glyph| {
@@ -98,46 +104,59 @@ impl Atlas {
             cache.used = 0;
         }
 
+        let mut words = scene.data().len() as u32;
+        let mut parts = vec![bytemuck::cast_slice(scene.data())];
         let mut locations = Vec::with_capacity(glyphs.len());
         let mut jobs = Vec::new();
         let (mut max_width, mut max_height) = (0, 0);
         let max_jobs = device.limits().max_compute_workgroups_per_dimension as usize;
         for glyph in glyphs {
-            let offset = if let Some(offset) = cache.entries.get(&glyph.id) {
-                Some(*offset)
-            } else if let Some((width, height)) = glyph_size(glyph)
-                && jobs.len() < max_jobs
-                && cache.used + width * height <= self.capacity
-            {
-                let offset = cache.used;
-                cache.used += width * height;
-                cache.entries.insert(glyph.id, offset);
-                jobs.push(Job {
-                    draw: glyph.draw,
-                    target: [offset, width, height, 0],
-                });
-                max_width = max_width.max(width);
-                max_height = max_height.max(height);
-                Some(offset)
+            let location = if let Some(&offset) = cache.entries.get(&glyph.id) {
+                OutlineLocation::Atlas(offset)
             } else {
-                None
+                let outline_offset = words;
+                let outline = glyph.outline.words();
+                words += outline.len() as u32;
+                parts.push(bytemuck::cast_slice(outline));
+                if let Some((width, height)) = glyph_size(glyph)
+                    && jobs.len() < max_jobs
+                    && cache.used + width * height <= self.capacity
+                {
+                    let offset = cache.used;
+                    cache.used += width * height;
+                    cache.entries.insert(glyph.id, offset);
+                    let mut draw = glyph.draw;
+                    draw.set_outline_offset(outline_offset);
+                    jobs.push(Job {
+                        draw,
+                        target: [offset, width, height, 0],
+                    });
+                    max_width = max_width.max(width);
+                    max_height = max_height.max(height);
+                    OutlineLocation::Atlas(offset)
+                } else {
+                    OutlineLocation::DrawData(outline_offset)
+                }
             };
-            locations.push(offset);
+            locations.push(location);
         }
 
         for &(draw, glyph) in scene.glyph_draws() {
-            if let Some(offset) = locations[glyph] {
-                draws[draw].cached_glyph(offset);
+            match locations[glyph] {
+                OutlineLocation::Atlas(offset) => draws[draw].cached_glyph(offset),
+                OutlineLocation::DrawData(offset) => draws[draw].set_outline_offset(offset),
             }
         }
-        (!jobs.is_empty()).then(|| Batch {
+        let data = uploads.push_parts(&parts, 4);
+        let batch = (!jobs.is_empty()).then(|| Batch {
             jobs: uploads.push(bytemuck::cast_slice(&jobs), size_of::<Job>()),
             groups: [
                 max_width.div_ceil(8),
                 max_height.div_ceil(8),
                 jobs.len() as u32,
             ],
-        })
+        });
+        (data, batch)
     }
 
     pub fn encode(

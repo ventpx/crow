@@ -749,7 +749,7 @@ impl GlyphCache {
         size_px: f32,
         optical_size: f32,
     ) -> Option<&crate::gpu::paths::GlyphGeometry> {
-        use crate::gpu::paths::{GlyphGeometry, GlyphLayer, edges, outline_geometry};
+        use crate::gpu::paths::{GlyphGeometry, GlyphLayer, GlyphOutline, edges, outline_geometry};
         use zeno::PathData;
         let optical = self.optical(key.slot, optical_size);
         let face = self.fonts.face(key.slot)?;
@@ -782,8 +782,7 @@ impl GlyphCache {
                             let [r, g, b, a] =
                                 color.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
                             GlyphLayer::Outline {
-                                edges: edges(path.data().commands()),
-                                widened: Vec::new(),
+                                outline: GlyphOutline::new(&edges(path.data().commands()), &[]),
                                 color: Some(u32::from_be_bytes([a, r, g, b])),
                             }
                         })
@@ -818,8 +817,7 @@ impl GlyphCache {
             };
             outline_geometry(
                 vec![GlyphLayer::Outline {
-                    edges: edges(path.data().commands()),
-                    widened,
+                    outline: GlyphOutline::new(&edges(path.data().commands()), &widened),
                     color: None,
                 }],
                 face.system.is_some(),

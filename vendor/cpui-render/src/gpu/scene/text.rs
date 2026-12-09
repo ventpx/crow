@@ -1,6 +1,7 @@
 //! Records selected font outline geometry and desktop text-antialias settings.
 
 use super::{Draw, GlyphId, Identity, PixelRect, Scene};
+use crate::gpu::paths::GlyphOutline;
 use crate::text::antialias::{LcdFilter, Raster, SubpixelOrder};
 
 impl Scene {
@@ -11,13 +12,13 @@ impl Scene {
         mut area: PixelRect,
         clip: PixelRect,
         argb: u32,
-        (edges, widened): (&[[f32; 4]], &[[f32; 4]]),
+        outline: &GlyphOutline,
         origin: (i32, i32),
         raster: Raster,
         system_outline: bool,
         gamma: &[u8; 256],
     ) {
-        if edges.is_empty() && widened.is_empty() {
+        if outline.edges().is_empty() {
             return;
         }
         let gamma = *self.gamma_offset.get_or_insert_with(|| {
@@ -50,15 +51,6 @@ impl Scene {
         let glyph = if let Some(&glyph) = self.glyph_lookup.get(&id) {
             glyph
         } else {
-            let offset = self.data.len() as u32;
-            self.data.push(edges.len() as u32);
-            self.data.extend(
-                edges
-                    .iter()
-                    .chain(widened)
-                    .flatten()
-                    .map(|coordinate| coordinate.to_bits()),
-            );
             let bounds = [
                 area[0] - origin.0,
                 area[1] - origin.1,
@@ -68,10 +60,11 @@ impl Scene {
             let glyph = self.glyphs.len();
             self.glyphs.push(GlyphId {
                 id,
+                outline: outline.clone(),
                 draw: Draw {
                     area: bounds,
                     clip: bounds,
-                    operation: [argb, 5, offset, (edges.len() + widened.len()) as u32],
+                    operation: [argb, 5, 0, outline.edges().len() as u32],
                     settings: [gamma as f32, mode as f32, 0.0, 0.0],
                 },
             });
