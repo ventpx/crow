@@ -60,6 +60,8 @@ struct MinimapRows {
     revision: u64,
     line_count: usize,
     rows: HashMap<usize, CachedRow>,
+    cached_parts: usize,
+    cached_bytes: usize,
     #[cfg(test)]
     prepared: usize,
 }
@@ -77,6 +79,27 @@ struct RowsKey {
 }
 
 impl MinimapRows {
+    fn retain(&mut self, keep: impl Fn(usize) -> bool) {
+        self.rows.retain(|&line, row| {
+            if keep(line) {
+                true
+            } else {
+                self.cached_bytes -= row.bytes();
+                self.cached_parts -= row.parts.len();
+                false
+            }
+        });
+    }
+
+    fn insert(&mut self, line: usize, row: CachedRow) {
+        self.cached_bytes += row.bytes();
+        self.cached_parts += row.parts.len();
+        if let Some(old) = self.rows.insert(line, row) {
+            self.cached_bytes -= old.bytes();
+            self.cached_parts -= old.parts.len();
+        }
+    }
+
     /// 与文档 `doc` 同步：条件 `key` 改变时清空；文档改动后只丢弃从第一处改动到改动末尾的行，
     /// 行数改变时丢弃其后的全部行。
     fn sync_document(&mut self, doc: &crow_editor::Document, key: RowsKey) {
@@ -84,6 +107,8 @@ impl MinimapRows {
         if self.key.as_ref() != Some(&key) {
             self.key = Some(key);
             self.rows.clear();
+            self.cached_parts = 0;
+            self.cached_bytes = 0;
         } else if self.revision != doc.revision {
             let start = doc.unchanged_lines_since(self.revision);
             let end = doc
@@ -95,7 +120,7 @@ impl MinimapRows {
                     rope.byte_to_line(edit.new.end.min(rope.len_bytes()))
                 });
             // 行号未改变的行可以复用。后续的词法状态在逐行绘制时另行核对。
-            self.rows.retain(|&line, _| line < start || line > end);
+            self.retain(|line| line < start || line > end);
         }
         self.revision = doc.revision;
         self.line_count = line_count;
@@ -108,6 +133,18 @@ struct CachedRow {
     context: Option<TokenContext>,
     tokens: Box<[Token]>,
     parts: Vec<Box<[MinimapGlyph]>>,
+}
+
+impl CachedRow {
+    fn bytes(&self) -> usize {
+        std::mem::size_of_val(self.tokens.as_ref())
+            + std::mem::size_of_val(self.parts.as_slice())
+            + self
+                .parts
+                .iter()
+                .map(|p| std::mem::size_of_val(p.as_ref()))
+                .sum::<usize>()
+    }
 }
 
 /// 缩略图中一个字符的内容、显示列、占用列数及语法类别。
@@ -217,21 +254,8 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
     );
     // 后台断行完成前各行的分段还会改变：这期间的行只绘制，不缓存。
     let keep = !doc.wrap_pending();
-    let mut bytes = 0;
-    let mut parts = 0;
-    for row in rows.rows.values() {
-        parts += row.parts.len();
-        bytes += std::mem::size_of_val(row.tokens.as_ref())
-            + std::mem::size_of_val(row.parts.as_slice());
-        bytes += row
-            .parts
-            .iter()
-            .map(|glyphs| std::mem::size_of_val(glyphs.as_ref()))
-            .sum::<usize>();
-    }
-    if parts > ROWS_MAX.max(shown) || bytes > CACHE_BYTES {
-        rows.rows
-            .retain(|line, _| segments.iter().any(|range| range.contains(line)));
+    if rows.cached_parts > ROWS_MAX.max(shown) || rows.cached_bytes > CACHE_BYTES {
+        rows.retain(|line| segments.iter().any(|range| range.contains(&line)));
     }
     let paint = |frame: &mut Frame<'_>, parts: &[Box<[MinimapGlyph]>], top: usize| {
         for (part, ink) in parts.iter().enumerate() {
@@ -359,7 +383,7 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
             }
             paint(frame, &parts, top + first_part);
             if cached {
-                rows.rows.insert(
+                rows.insert(
                     line,
                     CachedRow {
                         revision: doc.revision,
