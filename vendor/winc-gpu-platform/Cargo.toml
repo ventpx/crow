@@ -13,6 +13,8 @@ winit.workspace = true
 wgpu = { version = "~27.0.1", default-features = false, features = ["std", "wgsl"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGColorSpace", "objc2"] }
 wgpu = { version = "~27.0.1", default-features = false, features = ["metal"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]

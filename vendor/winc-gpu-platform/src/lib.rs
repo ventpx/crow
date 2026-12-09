@@ -4,6 +4,9 @@ use std::sync::Arc;
 
 use winit::window::Window;
 
+#[cfg(target_os = "macos")]
+mod macos;
+
 pub use wgpu;
 
 /// Errors establishing a device and a swap chain suitable for Winc.
@@ -17,6 +20,9 @@ pub enum InitError {
     SoftwareAdapter(wgpu::AdapterInfo),
     /// The surface has no compatible eight-bit RGBA or BGRA format.
     SurfaceFormat,
+    /// The Metal presentation layer could not be tagged with the display source color space.
+    #[cfg(target_os = "macos")]
+    ColorSpace,
     /// The adapter could not create a logical device.
     Device(wgpu::RequestDeviceError),
 }
@@ -28,6 +34,8 @@ impl std::fmt::Display for InitError {
             Self::Adapter(error) => write!(f, "cannot find a GPU adapter: {error}"),
             Self::SoftwareAdapter(info) => write!(f, "GPU adapter is software-only: {}", info.name),
             Self::SurfaceFormat => write!(f, "GPU surface has no compatible color format"),
+            #[cfg(target_os = "macos")]
+            Self::ColorSpace => write!(f, "cannot tag the Metal layer with its sRGB color space"),
             Self::Device(error) => write!(f, "cannot create GPU device: {error}"),
         }
     }
@@ -81,6 +89,8 @@ impl Presenter {
         let surface = instance
             .create_surface(window.clone())
             .map_err(InitError::Surface)?;
+        #[cfg(target_os = "macos")]
+        macos::tag_srgb(&window).ok_or(InitError::ColorSpace)?;
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             compatible_surface: Some(&surface),
             ..Default::default()
