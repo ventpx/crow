@@ -17,6 +17,18 @@ pub(super) use effects::{CaptureCut, CaptureSource};
 /// Half-open physical coordinates: left, top, right, bottom.
 pub type PixelRect = [i32; 4];
 
+/// The filter applied to displayed RGBA pixels by the GPU.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum ImageFilter {
+    /// Point sampling preserves square pixels at high magnification.
+    Nearest = 0,
+    /// Interpolates adjacent texels with transparency-weighted color.
+    Bilinear = 1,
+    /// Averages the source pixels covered by a shrinking destination pixel.
+    Area = 2,
+}
+
 const MAX_REFERENCES: usize = 4 << 20;
 
 #[repr(C)]
@@ -62,6 +74,7 @@ pub struct Scene {
     glyphs: Vec<GlyphId>,
     glyph_draws: Vec<(usize, usize)>,
     alpha: bool,
+    export_bitmap: bool,
     target: (u32, u32),
     cuts: Vec<CaptureCut>,
     captures: Vec<CaptureSource>,
@@ -93,6 +106,7 @@ impl Scene {
         self.wallpaper = None;
         self.base = base;
         self.alpha = alpha;
+        self.export_bitmap = false;
     }
 
     /// Sets the physical target dimensions used to clip captured regions.
@@ -118,6 +132,23 @@ impl Scene {
 
     pub(super) fn alpha(&self) -> bool {
         self.alpha
+    }
+
+    pub(super) fn export_bitmap(&self) -> bool {
+        self.export_bitmap
+    }
+
+    pub(crate) fn resample_image(
+        &mut self,
+        source: (u32, u32),
+        destination: (u32, u32),
+        rgba: &[u8],
+        filter: ImageFilter,
+    ) {
+        self.clear_transparent();
+        self.export_bitmap = true;
+        let area = [0, 0, destination.0 as i32, destination.1 as i32];
+        self.filtered_image(area, area, source, rgba, 255, filter);
     }
 
     pub(super) fn draws(&self) -> &[Draw] {
@@ -185,6 +216,19 @@ impl Scene {
         rgba: &[u8],
         opacity: u8,
     ) {
+        self.filtered_image(area, clip, size, rgba, opacity, ImageFilter::Nearest);
+    }
+
+    /// Records a straight RGBA bitmap for GPU sampling with `filter`.
+    pub(crate) fn filtered_image(
+        &mut self,
+        area: PixelRect,
+        clip: PixelRect,
+        size: (u32, u32),
+        rgba: &[u8],
+        opacity: u8,
+        filter: ImageFilter,
+    ) {
         let (width, height) = size;
         if (rgba.len() as u64) < u64::from(width) * u64::from(height) * 4
             || width == 0
@@ -194,16 +238,27 @@ impl Scene {
             return;
         }
         let offset = self.data.len() as u32;
-        self.data.extend(
-            rgba[..width as usize * height as usize * 4]
-                .chunks_exact(4)
-                .map(|texel| u32::from_be_bytes([texel[3], texel[0], texel[1], texel[2]])),
-        );
+        let rgba = &rgba[..width as usize * height as usize * 4];
+        // Keep the decoded RGBA channel order in the uploaded frame data. The GPU swizzles it
+        // at sampling time; aligned decoded images can then be copied without a CPU pixel loop.
+        if cfg!(target_endian = "little")
+            && let Ok(words) = bytemuck::try_cast_slice(rgba)
+        {
+            self.data.extend_from_slice(words);
+        } else {
+            self.data.extend(
+                rgba.as_chunks::<4>()
+                    .0
+                    .iter()
+                    .copied()
+                    .map(u32::from_le_bytes),
+            );
+        }
         self.draws.push(Draw {
             area,
             clip,
             operation: [u32::from(opacity), 2, offset, width],
-            settings: [height as f32, 0.0, 0.0, 0.0],
+            settings: [height as f32, filter as u32 as f32, 0.0, 0.0],
         });
     }
 

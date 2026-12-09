@@ -104,6 +104,25 @@ fn a_png_edge_blends_at_display_scale() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+#[test]
+fn bitmap_filters_sample_transparent_edges_on_the_gpu() {
+    use cpui_render::{Renderer, gpu::ImageFilter};
+
+    let source = [255, 0, 0, 255, 0, 255, 255, 0];
+    let sample = |size, filter| Renderer::resample_rgba((2, 1), size, &source, filter).unwrap();
+    assert_eq!(
+        sample((4, 1), ImageFilter::Nearest),
+        [
+            255, 0, 0, 255, 255, 0, 0, 255, 0, 255, 255, 0, 0, 255, 255, 0
+        ]
+    );
+    assert_eq!(
+        sample((3, 1), ImageFilter::Bilinear),
+        [255, 0, 0, 255, 255, 0, 0, 128, 0, 0, 0, 0]
+    );
+    assert_eq!(sample((1, 1), ImageFilter::Area), [255, 0, 0, 127]);
+}
+
 /// 以一次新的触控板手势滚动 (`dx`, `dy`) 逻辑像素并重绘。
 fn scroll(app: &mut App, dx: f32, dy: f32) {
     let delta = PhysicalPosition::new(f64::from(dx * SCALE), f64::from(dy * SCALE));

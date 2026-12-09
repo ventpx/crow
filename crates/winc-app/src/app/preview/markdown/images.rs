@@ -95,8 +95,31 @@ impl App {
                 (None, Some((_, read))) => read().map(Arc::new),
                 (None, None) => Err(String::new()),
             };
-            let done = match picture {
-                Ok(picture) => Done::Drawn(path, Arc::new(picture.render(size.0, size.1))),
+            let raster = picture.and_then(|picture| match &picture.source {
+                image::Source::Vector(drawing) => Ok(drawing.render(size.0, size.1)),
+                image::Source::Raster(src) => {
+                    use cpui_render::gpu::ImageFilter;
+                    let filter = if size.0 < src.width || size.1 < src.height {
+                        ImageFilter::Area
+                    } else {
+                        ImageFilter::Nearest
+                    };
+                    cpui_render::Renderer::resample_rgba(
+                        (src.width, src.height),
+                        size,
+                        &src.rgba,
+                        filter,
+                    )
+                    .map(|rgba| image::Pixels {
+                        width: size.0,
+                        height: size.1,
+                        rgba,
+                    })
+                    .map_err(|error| error.to_string())
+                }
+            });
+            let done = match raster {
+                Ok(pixels) => Done::Drawn(path, Arc::new(pixels)),
                 Err(_) => Done::Undrawn(path, size),
             };
             if sender.send(done).is_ok()

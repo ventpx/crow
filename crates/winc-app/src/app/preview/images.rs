@@ -301,6 +301,10 @@ impl App {
         region: [u32; 4],
         base: bool,
     ) {
+        let Source::Vector(vector) = &picture.source else {
+            return;
+        };
+        let vector = Arc::clone(vector);
         if self.preview.images.drawing.is_some() {
             return;
         }
@@ -312,10 +316,7 @@ impl App {
         );
         winc_editor::background::spawn(move || {
             let raster = Raster {
-                pixels: match &picture.source {
-                    Source::Vector(drawing) => drawing.render_region(size, region),
-                    Source::Raster(pixels) => pixels.bilinear_region(size, region),
-                },
+                pixels: vector.render_region(size, region),
                 size,
                 origin: (region[0], region[1]),
             };

@@ -60,6 +60,7 @@ impl Pixels {
     /// 按双线性插值把位图缩放到 `size`（宽、高），只生成其中从 (x0, y0) 起、宽高为
     /// (width, height) 的部分，与整张缩放后对应位置的像素相同。颜色按不透明度加权，全透明的像素
     /// 中存储的颜色不渗入边缘。
+    #[cfg(test)]
     pub fn bilinear_region(&self, size: (u32, u32), [x0, y0, width, height]: [u32; 4]) -> Pixels {
         let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
         if width == 0 || height == 0 {

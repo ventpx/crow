@@ -316,6 +316,26 @@ impl Frame<'_> {
         );
     }
 
+    /// Scales straight RGBA pixels with an explicit filter before GPU composition.
+    pub fn pixels_filtered(
+        &mut self,
+        rect: Rect,
+        size: (u32, u32),
+        rgba: &[u8],
+        clip: Rect,
+        filter: crate::gpu::ImageFilter,
+    ) {
+        let (area, clip) = (self.area(rect), self.clip(clip));
+        self.gpu.filtered_image(
+            gpu_rect(area),
+            gpu_rect(clip),
+            size,
+            rgba,
+            self.pixel_opacity() as u8,
+            filter,
+        );
+    }
+
     /// Draws the base layer: the opaque rectangles `rects` that lie directly on the background,
     /// later ones on top, such as the panes of a window. Must be the frame's first drawing.
     ///
@@ -625,7 +645,10 @@ impl Frame<'_> {
         let (clip, shift) = (self.clip(clip), self.shift);
         let (mut points, mut verbs) = (Vec::new(), Vec::new());
         let origin = crate::vector::write_strokes(shapes, self.scale, &mut verbs, &mut points);
-        let shift = (shift.0.saturating_add(origin.0), shift.1.saturating_add(origin.1));
+        let shift = (
+            shift.0.saturating_add(origin.0),
+            shift.1.saturating_add(origin.1),
+        );
         let transform = zeno::Transform::scale(self.scale, self.scale);
         let style = zeno::Style::Stroke(crate::vector::round_stroke(width, self.scale));
         let (edges, even_odd) =
@@ -1367,7 +1390,12 @@ impl Frame<'_> {
                         (ink & 0x00ff_ffff) | (alpha << 24)
                     });
                     self.gpu.glyph(
-                        crate::gpu::atlas::Identity { revision, key, optical, layer },
+                        crate::gpu::atlas::Identity {
+                            revision,
+                            key,
+                            optical,
+                            layer,
+                        },
                         area,
                         gpu_rect(clip),
                         argb,

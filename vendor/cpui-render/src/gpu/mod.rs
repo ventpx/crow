@@ -4,7 +4,7 @@ use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
 pub(crate) use self::scene::CapturedPixels;
-pub use self::scene::{PixelRect, Scene};
+pub use self::scene::{ImageFilter, PixelRect, Scene};
 
 pub(crate) mod atlas;
 pub(crate) mod paths;
@@ -175,7 +175,12 @@ impl Canvas {
                     height: self.height,
                     tiles_x,
                     base: scene.base(),
-                    options: [u32::from(scene.alpha()), u32::from(load), 0, 0],
+                    options: [
+                        u32::from(scene.alpha()),
+                        u32::from(load),
+                        u32::from(scene.export_bitmap()),
+                        0,
+                    ],
                 };
                 let uniform = upload(
                     "CPUI dimensions and pass state",

@@ -211,6 +211,89 @@ fn glyph_coverage(draw: Draw, pixel: vec2<f32>) -> vec3<u32> {
     return result;
 }
 
+fn unpack_image(rgba8: u32) -> u32 {
+    return (rgba8 & 0xff00ff00u) | ((rgba8 & 0xffu) << 16u) | ((rgba8 >> 16u) & 0xffu);
+}
+
+fn image_texel(draw: Draw, size: vec2<u32>, p: vec2<i32>) -> u32 {
+    let at = vec2<u32>(clamp(p, vec2<i32>(0), vec2<i32>(size) - 1));
+    return unpack_image(data[draw.operation.z + at.y * size.x + at.x]);
+}
+
+fn pack_rgba(value: vec4<u32>) -> u32 {
+    return (value.w << 24u) | (value.x << 16u) | (value.y << 8u) | value.z;
+}
+
+fn premultiply(argb: u32) -> vec4<f32> {
+    let value = vec4<f32>(rgba(argb));
+    return vec4<f32>(value.xyz * (value.w / 255.0), value.w);
+}
+
+fn bilinear_image(draw: Draw, size: vec2<u32>, uv: vec2<u32>, dst: vec2<u32>) -> u32 {
+    let position = (vec2<f32>(uv) + 0.5) * (vec2<f32>(size) / vec2<f32>(dst)) - 0.5;
+    let at = vec2<i32>(floor(position));
+    let frac = fract(position);
+    let tl = premultiply(image_texel(draw, size, at));
+    let tr = premultiply(image_texel(draw, size, at + vec2<i32>(1, 0)));
+    let bl = premultiply(image_texel(draw, size, at + vec2<i32>(0, 1)));
+    let br = premultiply(image_texel(draw, size, at + vec2<i32>(1, 1)));
+    let top = tl + (tr - tl) * frac.x;
+    let bottom = bl + (br - bl) * frac.x;
+    let value = top + (bottom - top) * frac.y;
+    let color = select(vec3<f32>(0.0), value.xyz * (255.0 / value.w), value.w > 0.0);
+    return pack_rgba(vec4<u32>(clamp(floor(vec4<f32>(color, value.w) + 0.5), vec4<f32>(0.0), vec4<f32>(255.0))));
+}
+
+// The quotient is at most 255. The float estimate is corrected by comparing the exact
+// split-integer product so that very large image reductions retain integer rounding.
+fn product64(value: vec2<u32>, factor: u32) -> vec2<u32> {
+    let low = (value.x & 65535u) * factor;
+    let high = (value.x >> 16u) * factor + (low >> 16u);
+    return vec2<u32>((low & 65535u) | (high << 16u), value.y * factor + (high >> 16u));
+}
+
+fn less64(left: vec2<u32>, right: vec2<u32>) -> bool {
+    return left.y < right.y || (left.y == right.y && left.x < right.x);
+}
+
+fn divide64(numerator: vec2<u32>, denominator: vec2<u32>) -> u32 {
+    if all(denominator == vec2<u32>(0u)) {
+        return 0u;
+    }
+    let n = f32(numerator.x) + f32(numerator.y) * 4294967296.0;
+    let d = f32(denominator.x) + f32(denominator.y) * 4294967296.0;
+    var quotient = min(u32(n / d), 255u);
+    if quotient > 0u && less64(numerator, product64(denominator, quotient)) {
+        quotient -= 1u;
+    } else if quotient < 255u && !less64(numerator, product64(denominator, quotient + 1u)) {
+        quotient += 1u;
+    }
+    return quotient;
+}
+
+fn area_image(draw: Draw, size: vec2<u32>, uv: vec2<u32>, dst: vec2<u32>) -> u32 {
+    let start = uv * size / dst;
+    let limit = min(max((uv + 1u) * size / dst, start + 1u), size);
+    var lo = vec4<u32>(0u);
+    var hi = vec4<u32>(0u);
+    for (var y = start.y; y < limit.y; y++) {
+        for (var x = start.x; x < limit.x; x++) {
+            let sample_color = rgba(unpack_image(data[draw.operation.z + y * size.x + x]));
+            let next = lo + vec4<u32>(sample_color.xyz * sample_color.w, sample_color.w);
+            hi += select(vec4<u32>(0u), vec4<u32>(1u), next < lo);
+            lo = next;
+        }
+    }
+    let alpha = vec2<u32>(lo.w, hi.w);
+    let count = (limit.x - start.x) * (limit.y - start.y);
+    return pack_rgba(vec4<u32>(
+        divide64(vec2<u32>(lo.x, hi.x), alpha),
+        divide64(vec2<u32>(lo.y, hi.y), alpha),
+        divide64(vec2<u32>(lo.z, hi.z), alpha),
+        divide64(alpha, vec2<u32>(count, 0u)),
+    ));
+}
+
 @compute @workgroup_size(8, 8)
 fn cache_glyph(@builtin(global_invocation_id) gid: vec3<u32>) {
     let job = glyph_jobs[gid.z];
@@ -256,9 +339,19 @@ fn raster(@builtin(global_invocation_id) gid: vec3<u32>) {
                 let source_size = vec2<u32>(draw.operation.w, u32(draw.settings.x));
                 let uv = vec2<u32>(p - draw.area.xy);
                 let destination_size = vec2<u32>(draw.area.zw - draw.area.xy);
-                let source = uv * source_size / destination_size;
                 coverage = argb;
-                argb = data[draw.operation.z + source.y * source_size.x + source.x];
+                switch u32(draw.settings.y) {
+                    case 1u: { argb = bilinear_image(draw, source_size, uv, destination_size); }
+                    case 2u: { argb = area_image(draw, source_size, uv, destination_size); }
+                    default: {
+                        let source = uv * source_size / destination_size;
+                        argb = unpack_image(data[draw.operation.z + source.y * source_size.x + source.x]);
+                    }
+                }
+                if frame.options.z != 0u {
+                    pixels[index] = argb;
+                    return;
+                }
             }
             case 3u: {
                 let d = rounded_distance(draw.area, draw.settings.x, vec2<f32>(p) + 0.5);

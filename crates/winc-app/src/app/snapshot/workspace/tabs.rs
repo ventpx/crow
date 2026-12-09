@@ -260,14 +260,23 @@ fn images_open_as_previews_decoded_in_the_background() {
     assert!(doc.readonly);
     app.run_action(crate::keymap::Action::Find);
     assert!(!app.bars.find.open);
-    // 小图按原大小显示，占 8 个逻辑像素；屏幕按 2 倍缩放，放大后按双线性插值缓存。
+    // 小图按原大小显示，占 8 个逻辑像素；GPU 在 Retina 上按双线性绘制到屏幕。
     let (picture, area) = app.shown_picture().unwrap();
     let rect = app.preview.picture_view.rect(picture, area).unwrap();
     assert_eq!((rect.w, rect.h), (8.0, 8.0));
-    assert_eq!(
-        app.preview.picture_cache.as_ref().unwrap().width(),
-        (8.0 * SCALE) as u32
-    );
+    let center = (rect.x + rect.w * 0.5, rect.y + rect.h * 0.5);
+    let image = app.frame.renderer.as_ref().unwrap().snapshot().unwrap();
+    let (x, y) = ((center.0 * SCALE) as usize, (center.1 * SCALE) as usize);
+    let winc_preview::image::Source::Raster(decoded) = &picture.source else {
+        panic!("expected decoded JPEG");
+    };
+    let [red, green, blue, _] = decoded.rgba[..4] else {
+        unreachable!();
+    };
+    assert!(near(
+        image.pixels[y * image.width as usize + x],
+        Color::hex(u32::from_be_bytes([0, red, green, blue])),
+    ));
 
     // 其他程序替换了图片文件：重新解码。
     std::fs::write(&path, image_bytes_16()).unwrap();
