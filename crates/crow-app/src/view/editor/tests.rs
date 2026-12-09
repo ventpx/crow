@@ -52,3 +52,11 @@ fn visible_selections_match_a_linear_filter() {
         );
     }
 }
+
+#[test]
+fn folding_a_million_rows_reads_only_the_moving_tail_in_the_viewport() {
+    let end = 10_000_010;
+    assert_eq!(area::motion_tail(0, 60, end, 10_000_000.0), end..end + 50);
+    assert!(area::motion_tail(0, 60, end, 5_000_000.0).is_empty());
+    assert_eq!(area::motion_tail(0, 60, 50, 2.25), 60..63);
+}

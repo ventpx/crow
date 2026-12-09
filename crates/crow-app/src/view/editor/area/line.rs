@@ -1177,11 +1177,11 @@ impl Screen<'_> {
 pub(in crate::view::editor) fn active_guide(
     text: &impl Lines,
     caret_line: usize,
-    visible: &Range<usize>,
+    segments: &[Range<usize>],
     tab_width: usize,
     unit: usize,
 ) -> Option<(usize, Range<usize>)> {
-    if !visible.contains(&caret_line) || unit == 0 {
+    if !segments.iter().any(|s| s.contains(&caret_line)) || unit == 0 {
         return None;
     }
     let indent = |line: usize| {
@@ -1190,8 +1190,9 @@ pub(in crate::view::editor) fn active_guide(
         (!text::is_blank(slice)).then(|| text::indent_cells(slice, tab_width))
     };
     // 空行按其下方第一个非空行计算缩进，与参考线在空行上连续绘制的规则一致。
-    let own = (caret_line..visible.end).find_map(indent)?;
-    let next = (caret_line + 1..visible.end).find_map(indent);
+    let rows = || segments.iter().cloned().flatten();
+    let own = rows().skip_while(|&l| l < caret_line).find_map(indent)?;
+    let next = rows().skip_while(|&l| l <= caret_line).find_map(indent);
     let (level, first) = match next {
         Some(next) if next > own && indent(caret_line).is_some() => {
             (own / unit * unit, caret_line + 1)
@@ -1200,14 +1201,24 @@ pub(in crate::view::editor) fn active_guide(
         _ => ((own - 1) / unit * unit, caret_line),
     };
     let inside = |line: usize| indent(line).is_none_or(|i| i > level);
-    let start = (visible.start..first)
+    let start = rows()
         .rev()
+        .skip_while(|&l| l >= first)
         .take_while(|&l| inside(l))
         .last()
         .unwrap_or(first);
-    let end = (first..visible.end).take_while(|&l| inside(l)).last()? + 1;
+    let end = rows()
+        .skip_while(|&l| l < first)
+        .take_while(|&l| inside(l))
+        .last()?
+        + 1;
     // 块尾的空行不属于该块：参考线只绘制到最后一个非空行。
-    let end = (start..end).rev().find(|&l| indent(l).is_some())? + 1;
+    let end = rows()
+        .rev()
+        .skip_while(|&l| l >= end)
+        .take_while(|&l| l >= start)
+        .find(|&l| indent(l).is_some())?
+        + 1;
     Some((level, start..end))
 }
 

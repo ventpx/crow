@@ -54,13 +54,29 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
     let doc = &mut app.editor.documents[index];
     let scroll = drawn_scroll_line(doc.scroll_line, lh);
     let first_row = scroll.floor().max(0.0) as usize;
-    // 动画中变化的行仅收起了一部分，因此下方额外绘制与这些行数量相同的行。
-    let rows = (layout.text.h / app.fonts.line_height).ceil() as usize
-        + 1
-        + motion_ref.map_or(0, |m| m.rows.len());
-    let mut segments = doc
-        .folds()
-        .segments(first_row, rows, doc.text().line_count());
+    let rows = (layout.text.h / lh).ceil() as usize + 1;
+    let line_count = doc.text().line_count();
+    let mut segments = doc.folds().segments(first_row, rows, line_count);
+    if let Some(m) = motion_ref {
+        // 幕布以后的行向上平移，补上因此进入视口的段。中间不可见的行无需排版。
+        let extra = motion_tail(
+            first_row,
+            rows,
+            m.rows.end,
+            f64::from(hidden) / f64::from(lh),
+        );
+        if !extra.is_empty() {
+            for range in doc.folds().segments(extra.start, extra.len(), line_count) {
+                if let Some(last) = segments.last_mut()
+                    && range.start <= last.end
+                {
+                    last.end = last.end.max(range.end);
+                } else {
+                    segments.push(range);
+                }
+            }
+        }
+    }
     // 颜色色块改变所在行的宽度：有变化时按新的断行重新确定可见的行，新进入视口的行再扫描一次。折叠
     // 动画中的折叠状态是临时换入的，不在其上重新断行，动画结束后再扫描。
     let swatches = app.config.color_decorators != Some(false);
@@ -85,14 +101,16 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
     } else {
         app.caches.highlight_pending |= doc.update_brackets(tab_width, BRACKET_BUDGET);
     }
-    let mut visible_tokens = Vec::new();
+    let mut visible_tokens = std::mem::take(&mut app.caches.visible_tokens);
+    visible_tokens.resize_with(segments.iter().map(Range::len).sum(), Vec::new);
+    let mut token_rows = visible_tokens.iter_mut();
     for range in &segments {
         let last = range.end.saturating_sub(1);
         app.caches.highlight_pending |= !doc.prepare_highlight(last);
-        for line in range.clone() {
-            let mut tokens = Vec::new();
-            doc.highlight_tokens(line, &mut tokens);
-            visible_tokens.push(tokens);
+        for (line, tokens) in range.clone().zip(&mut token_rows) {
+            if !doc.is_large() || !doc.known_highlight_tokens(line, tokens) {
+                doc.highlight_tokens(line, tokens);
+            }
         }
     }
     // 鼠标在行号栏上时，所有可折叠的行都绘制箭头（已折叠的行始终绘制）；隐藏行号时不画箭头。
@@ -157,23 +175,26 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
         let text_drop = app.text_drop().map(|pos| text.pos_to_line_col(pos));
         // 多光标：主选区以外、位于可见范围内的选区和光标（行，列）。光标可能有上万个，
         // 只取可见的部分。
-        let shown_range = {
-            let first = segments.first().map_or(0, |r| r.start);
-            let end = segments.last().map_or(0, |r| r.end);
-            let to = if end < text.line_count() {
-                text.line_start(end)
-            } else {
-                text.end_pos()
-            };
-            text.line_start(first.min(text.line_count() - 1))..=to
-        };
-        let extra: Vec<Selection> =
-            visible_selections(doc.extra_selections(), &shown_range).to_vec();
-        let extra_carets: Vec<(usize, usize)> = extra
-            .iter()
-            .filter(|s| shown_range.contains(&s.head))
-            .map(|s| text.pos_to_line_col(s.head))
-            .collect();
+        let mut extra = Vec::new();
+        let mut extra_carets = Vec::new();
+        if !doc.extra_selections().is_empty() {
+            for range in &segments {
+                let end = if range.end < text.line_count() {
+                    text.line_start(range.end)
+                } else {
+                    text.end_pos()
+                };
+                let shown = text.line_start(range.start)..=end;
+                for &selection in visible_selections(doc.extra_selections(), &shown) {
+                    if extra.last() != Some(&selection) {
+                        extra.push(selection);
+                    }
+                    if shown.contains(&selection.head) {
+                        extra_carets.push(text.pos_to_line_col(selection.head));
+                    }
+                }
+            }
+        }
 
         let indent_unit = match doc.indent() {
             Indent::Tabs => tab_width,
@@ -218,7 +239,7 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
             // 缩进参考线使用该文件自身的缩进宽度，与按 Tab 键插入的缩进一致。
             indent_unit,
             active_guide: (!block_marked)
-                .then(|| line::active_guide(text, caret_line, &visible, tab_width, indent_unit))
+                .then(|| line::active_guide(text, caret_line, &segments, tab_width, indent_unit))
                 .flatten(),
             columns: columns.as_deref(),
             focused: app.focus == Focus::Editor,
@@ -292,31 +313,49 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
                 }
             });
         let mut visible_tokens = visible_tokens.iter();
-        for range in &segments {
-            text.visit_lines(range.start, read_cap, |line, line_start, content| {
-                if line >= range.end {
-                    return ControlFlow::Break(());
+        let mut paint_line = |line: usize, line_start: usize, content: &str| {
+            let tokens = visible_tokens.next().map_or(&[][..], Vec::as_slice);
+            let mut draw = |frame: &mut Frame<'_>| {
+                screen.draw_line(frame, &mut scratch, line, line_start, content, tokens)
+            };
+            let opacity = match focus {
+                Some((first, last)) if line < first || line > last => FOCUS_DIM,
+                _ => 1.0,
+            };
+            frame.with_opacity(opacity, |frame| {
+                match curtain.filter(|_| screen.in_curtain(line)) {
+                    Some(curtain) => frame.within(curtain, draw),
+                    None => draw(frame),
                 }
-                let tokens = visible_tokens.next().map_or(&[][..], Vec::as_slice);
-                let mut draw = |frame: &mut Frame<'_>| {
-                    screen.draw_line(frame, &mut scratch, line, line_start, content, tokens)
-                };
-                let opacity = match focus {
-                    Some((first, last)) if line < first || line > last => FOCUS_DIM,
-                    _ => 1.0,
-                };
-                frame.with_opacity(opacity, |frame| {
-                    match curtain.filter(|_| screen.in_curtain(line)) {
-                        Some(curtain) => frame.within(curtain, draw),
-                        None => draw(frame),
+            });
+        };
+        let pane = app.editor.panes.focused;
+        let mut viewports = app.caches.text_viewports.borrow_mut();
+        if let [range] = segments.as_slice()
+            && doc.is_large()
+        {
+            viewports.entry(pane).or_default().visit(
+                text,
+                (doc.id, doc.revision, read_cap),
+                range.clone(),
+                paint_line,
+            );
+        } else {
+            viewports.remove(&pane);
+            for range in &segments {
+                text.visit_lines(range.start, read_cap, |line, start, content| {
+                    paint_line(line, start, content);
+                    if line + 1 >= range.end {
+                        ControlFlow::Break(())
+                    } else {
+                        ControlFlow::Continue(())
                     }
                 });
-                ControlFlow::Continue(())
-            });
+            }
         }
-
         screen.draw_conflict_markers(frame, &conflicts, &mut merge_hits);
     }
+    app.caches.visible_tokens = visible_tokens;
     app.hits.merge = merge_hits;
     app.hits.lsp_diagnostics.extend(scratch.lsp_hits);
     app.hits.inlays.extend(scratch.inlay_hits);
@@ -359,6 +398,18 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
     if scratch.ime_cursor.is_some() {
         app.ime.cursor = scratch.ime_cursor;
     }
+}
+
+/// 收起动画从幕布之后移入屏内、尚未被原视口覆盖的显示行。
+pub(super) fn motion_tail(
+    first: usize,
+    rows: usize,
+    fold_end: usize,
+    hidden_rows: f64,
+) -> Range<usize> {
+    let end = first.saturating_add(rows);
+    let shifted_end = end.saturating_add(hidden_rows.ceil() as usize);
+    fold_end.max(end)..shifted_end
 }
 
 /// 一帧里绘制文本区时各行共用的数据。
@@ -614,6 +665,12 @@ impl Screen<'_> {
         self.segments.iter().any(|r| r.contains(&line))
     }
 
+    fn visible_lines(&self, range: Range<usize>) -> impl Iterator<Item = usize> + '_ {
+        self.segments
+            .iter()
+            .flat_map(move |segment| segment.start.max(range.start)..segment.end.min(range.end))
+    }
+
     /// 显示行 `row` 的顶边，不计动画中收起的高度。
     ///
     /// 按 `f64` 计算：显示行号可超过 2²⁴，`f32` 无法逐一表示。
@@ -693,13 +750,10 @@ impl Screen<'_> {
                 }
                 continue;
             }
-            let start = segment.file.start.max(self.visible.start);
-            for line in start..segment.file.end.min(self.visible.end) {
-                if self.shown(line) {
-                    let h = self.doc.rows_of(line) as f32 * self.lh;
-                    let band = Rect::new(editor.x, self.row_y(line), editor.w, h);
-                    frame.rect_clipped(band, 0.0, color, clip);
-                }
+            for line in self.visible_lines(segment.file.clone()) {
+                let h = self.doc.rows_of(line) as f32 * self.lh;
+                let band = Rect::new(editor.x, self.row_y(line), editor.w, h);
+                frame.rect_clipped(band, 0.0, color, clip);
             }
         }
     }
@@ -710,10 +764,8 @@ impl Screen<'_> {
         let text_rect = self.text_rect;
         for conflict in conflicts {
             let lines = conflict.lines();
-            for line in lines.start.max(self.visible.start)..lines.end.min(self.visible.end) {
-                if let Some(color) =
-                    git::merge::tint(p, conflict, line).filter(|_| self.shown(line))
-                {
+            for line in self.visible_lines(lines) {
+                if let Some(color) = git::merge::tint(p, conflict, line) {
                     let h = self.doc.rows_of(line) as f32 * self.lh;
                     let band = Rect::new(text_rect.x, self.row_y(line), text_rect.w, h);
                     frame.rect_clipped(band, 0.0, color, text_rect);
@@ -742,12 +794,10 @@ impl Screen<'_> {
                 frame.rect_clipped(mark, 0.0, shade.edge, text_rect);
             }
         } else {
-            for line in h.new.start.max(self.visible.start)..h.new.end.min(self.visible.end) {
-                if self.shown(line) {
-                    let h = self.doc.rows_of(line) as f32 * self.lh;
-                    let band = Rect::new(text_rect.x, self.row_y(line), text_rect.w, h);
-                    frame.rect_clipped(band, 0.0, shade.line.alpha(0.6), text_rect);
-                }
+            for line in self.visible_lines(h.new.clone()) {
+                let h = self.doc.rows_of(line) as f32 * self.lh;
+                let band = Rect::new(text_rect.x, self.row_y(line), text_rect.w, h);
+                frame.rect_clipped(band, 0.0, shade.line.alpha(0.6), text_rect);
             }
         }
     }

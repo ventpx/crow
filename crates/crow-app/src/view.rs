@@ -45,7 +45,7 @@ mod terminal;
 mod tooltip;
 mod workspace;
 
-pub(crate) use editor::{MinimapCache, RulerCache};
+pub(crate) use editor::{MinimapCache, RulerCache, TextViewport};
 use fields::*;
 use find_bar::draw_search;
 use overlays::{draw_conflict, draw_goto, draw_notice_stack, draw_picker};

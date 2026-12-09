@@ -111,6 +111,8 @@ impl App {
                 wraps: Arc::default(),
                 compares: Default::default(),
                 minimap: Default::default(),
+                text_viewports: Default::default(),
+                visible_tokens: Vec::new(),
                 max_scroll_x: None,
                 line_widths: ((crow_editor::DocumentId(0), 0, 0, 0), Default::default()),
                 ruler_cache: None,

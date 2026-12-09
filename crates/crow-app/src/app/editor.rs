@@ -36,6 +36,12 @@ pub(crate) struct EditorCaches {
     pub(in crate::app) compares: editor::compare::Comparing,
     /// 缩略图的字形与各窗格的行位图，跨帧复用。
     pub(crate) minimap: std::cell::RefCell<crate::view::MinimapCache>,
+    /// 各窗格最近绘制的大文件行前缀及缓冲区。
+    pub(crate) text_viewports: std::cell::RefCell<
+        std::collections::HashMap<crow_editor::panes::PaneId, crate::view::TextViewport>,
+    >,
+    /// 可见行的词法结果缓冲，由同一窗口的窗格依次复用。
+    pub(crate) visible_tokens: Vec<Vec<crow_syntax::Token>>,
     /// 最近一次计算的最大横向滚动量及其依据的条件（见 [`App::text_max_scroll_x`]）。
     pub(in crate::app) max_scroll_x: Option<(editor::editing::MaxScrollKey, f32)>,
     /// 各行的显示宽度，供 [`App::text_max_scroll_x`] 复用。
