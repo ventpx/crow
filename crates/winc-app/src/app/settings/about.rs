@@ -61,8 +61,8 @@ impl App {
     pub(crate) fn product_logo(&mut self, size: u32) -> &[u8] {
         const LOGO: &str = crate::app::setup::ICON;
         if self.settings.logo.as_ref().is_none_or(|&(s, _)| s != size) {
-            let rgba = winc_preview::svg::load(LOGO, None, None)
-                .map(|picture| picture.render(size, size).rgba)
+            let rgba = winc_preview::svg::Drawing::parse(LOGO, None, None)
+                .map(|drawing| drawing.render(size, size).rgba)
                 .unwrap_or_default();
             self.settings.logo = Some((size, rgba));
         }

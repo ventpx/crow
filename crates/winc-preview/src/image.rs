@@ -73,14 +73,6 @@ pub struct Picture {
 }
 
 impl Picture {
-    /// 渲染为 `width` × `height` 像素的位图。
-    pub fn render(&self, width: u32, height: u32) -> Pixels {
-        match &self.source {
-            Source::Raster(pixels) => resize(pixels, width, height),
-            Source::Vector(drawing) => drawing.render(width, height),
-        }
-    }
-
     /// 返回 SVG 中未能绘制的内容的名称（如文字、滤镜，用于状态栏提示）；位图返回空切片。
     pub fn missing(&self) -> &[&'static str] {
         match &self.source {
@@ -977,7 +969,7 @@ fn kept_size(width: u32, height: u32, max: u32) -> (u32, u32) {
 /// 缩小时，每个新像素取它覆盖的原像素的平均，按不透明度加权，因此透明边缘不会出现黑边；
 /// 放大时取最近的原像素，小图标放大后仍是清晰的方块。像素数较多时（达到 `PARALLEL_MIN`）按行分段，
 /// 用多个线程并行处理（最多 8 个）。
-pub fn resize(src: &Pixels, width: u32, height: u32) -> Pixels {
+fn resize(src: &Pixels, width: u32, height: u32) -> Pixels {
     let (w, h) = (width.max(1) as usize, height.max(1) as usize);
     let mut rgba = vec![0u8; w * h * 4];
     let row_bytes = w * 4;

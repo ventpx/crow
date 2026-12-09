@@ -206,8 +206,8 @@ pub(crate) fn splash(t: f32) -> Option<Splash> {
 /// 为 1 时与应用图标相同。图标的源码中找不到三层的标记时始终返回完整的图标。
 pub(crate) fn logo_frame(size: u32, build: f32) -> Vec<u8> {
     let svg = posed(build).unwrap_or_else(|| ICON.to_owned());
-    winc_preview::svg::load(&svg, None, None)
-        .map(|picture| picture.render(size, size).rgba)
+    winc_preview::svg::Drawing::parse(&svg, None, None)
+        .map(|drawing| drawing.render(size, size).rgba)
         .unwrap_or_default()
 }
 

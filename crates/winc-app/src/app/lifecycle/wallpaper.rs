@@ -347,7 +347,8 @@ fn make(source: &Source, window: Window, cache: Option<&Path>) -> Made {
     let rgba = if size == full {
         image.rgba
     } else {
-        winc_preview::image::resize(&image, size.0, size.1).rgba
+        Renderer::resample_rgba(full, size, &image.rgba, cpui_render::gpu::ImageFilter::Area)
+            .map_err(|error| error.to_string())?
     };
     let wallpaper = Wallpaper::new(size.0, size.1, &rgba, opacity, fit).ok_or_else(empty)?;
     if let Some(file) = cache {
