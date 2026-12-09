@@ -205,8 +205,6 @@ impl ApplicationHandler<UserEvent> for App {
             }
         };
 
-        #[cfg(test)]
-        let renderer = FrameRenderer::unpooled(renderer);
         self.frame.renderer = Some(renderer);
         self.window.handle = Some(window.clone());
         self.start_setup_intro();

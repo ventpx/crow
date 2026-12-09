@@ -2,7 +2,6 @@
 //!
 //! 子模块按被测功能划分；本模块提供目录样本、离屏渲染、鼠标与键盘操作、截图等辅助函数。
 
-use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 
 use cpui_render::{Color, Rect, Renderer, Snapshot};
@@ -147,7 +146,7 @@ fn blank_app(dark: bool) -> App {
     app.palette = Arc::clone(&app.themes.list(dark)[0].palette);
     app.frame.renderer = Some(if let Some(mut renderer) = cold {
         renderer.set_background(app.palette.frame_bg);
-        OffscreenRenderer::unpooled(renderer)
+        renderer
     } else {
         offscreen(&app, SIZE, SCALE)
     });
@@ -158,41 +157,19 @@ fn blank_app(dark: bool) -> App {
     app
 }
 
-/// 测试用渲染器。GPU 资源随测试正常释放，避免在线程局部析构时访问 GPU 的线程局部状态。
-pub(in crate::app) struct OffscreenRenderer(Renderer);
-
-impl OffscreenRenderer {
-    pub(in crate::app) fn unpooled(renderer: Renderer) -> Self {
-        Self(renderer)
-    }
-}
-
-impl Deref for OffscreenRenderer {
-    type Target = Renderer;
-
-    fn deref(&self) -> &Renderer {
-        &self.0
-    }
-}
-
-impl DerefMut for OffscreenRenderer {
-    fn deref_mut(&mut self) -> &mut Renderer {
-        &mut self.0
-    }
-}
-
 /// 创建离屏渲染器，逻辑尺寸为 `size`，与应用共用字体。
+/// GPU 资源随测试正常释放，避免在线程局部析构时访问 GPU 的线程局部状态。
 ///
 /// # Panics
 ///
 /// 无法创建离屏渲染器时 panic。
-fn offscreen(app: &App, size: (f32, f32), scale: f32) -> OffscreenRenderer {
+fn offscreen(app: &App, size: (f32, f32), scale: f32) -> Renderer {
     let (w, h) = size;
     let mut renderer = Renderer::offscreen(w, h, scale, app.palette.frame_bg)
         .unwrap()
         .with_threads(1);
     renderer.set_font_system(app.frame.fonts.clone());
-    OffscreenRenderer::unpooled(renderer)
+    renderer
 }
 
 #[test]

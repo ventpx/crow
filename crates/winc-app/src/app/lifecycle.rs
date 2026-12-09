@@ -4,9 +4,6 @@
 
 use super::*;
 
-#[cfg(test)]
-pub(in crate::app) use super::snapshot::OffscreenRenderer as FrameRenderer;
-#[cfg(not(test))]
 pub(in crate::app) type FrameRenderer = Renderer;
 
 pub(super) mod alert;
