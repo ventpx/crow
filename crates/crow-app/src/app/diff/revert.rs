@@ -5,6 +5,7 @@ use super::*;
 /// 没有源文件标签时在后台完成的磁盘改动。
 pub(super) struct DiskReverted {
     path: PathBuf,
+    old: ropey::Rope,
     shown: ropey::Rope,
     fade: DiffFade,
     offset: f64,
@@ -15,17 +16,24 @@ impl App {
     pub(super) fn poll_disk_reverts(&mut self) {
         while let Ok(done) = self.diff.rediff.reverted.1.try_recv() {
             self.diff.rediff.reverting.remove(&done.path);
-            let index = self.editor.index_of(done.fade.doc);
             match done.result {
                 Ok(rope) => {
                     self.sync_documents(|path| path == done.path);
-                    if let Some(index) = index
+                    let id = done.fade.doc;
+                    if let Some(index) = self.editor.index_of(id)
                         && let Some(view) = self.editor.documents[index].diff.as_deref_mut()
                         && view.new.path.as_ref() == Some(&done.path)
+                        && view.old.text == done.old
                         && view.new.text == done.shown
                     {
                         view.set_new_text(rope);
                         self.show_diff_revert(index, done.fade, done.offset);
+                    } else if let Some(view) = self.combined_view_mut(id, &done.path, &done.old)
+                        && view.new.text == done.shown
+                    {
+                        view.set_new_text(rope);
+                        view.pin_new(done.fade.right.clone());
+                        self.request_redraw();
                     }
                 }
                 Err(error) => self.notify(
@@ -34,7 +42,6 @@ impl App {
                 ),
             }
         }
-        self.poll_pair_rediffs();
     }
 
     /// 用左侧内容替换右侧第 `hunk` 段改动。
@@ -64,6 +71,7 @@ impl App {
         let inserted = view.old_lines(hunk);
         // 差异右侧显示的那份内容：行号是按它算的。
         let shown = view.new.text.clone();
+        let old = view.old.text.clone();
         // 记录该段改动首行与视图顶部的距离，替换后使该行停留在原位置。
         let offset = view.hunk_rows[RIGHT][hunk].start as f64
             - view.row_at(RIGHT, self.editor.documents[index].scroll_line);
@@ -119,6 +127,7 @@ impl App {
                         });
                     let _ = sender.send(DiskReverted {
                         path,
+                        old,
                         shown,
                         fade,
                         offset,

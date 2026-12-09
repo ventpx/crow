@@ -43,47 +43,73 @@ impl App {
         }
         match self.diff.revert_after_load.take() {
             Some((tab, waiting, hunk)) if waiting == path => {
-                if self.editor.active().map(|d| d.id) == Some(tab) {
-                    self.revert_diff_hunk(hunk);
-                }
+                self.with_active_loaded_diff(tab, &path, |app| app.revert_diff_hunk(hunk));
             }
             other => self.diff.revert_after_load = other,
         }
         match self.diff.edit_after_load.take() {
             Some(pending) if pending.path == path => {
-                for edit in pending.edits {
-                    if self.editor.active().map(|doc| doc.id) != Some(pending.tab) {
-                        break;
-                    }
-                    match edit {
-                        DiffInput::Key {
-                            key,
-                            text,
-                            repeat,
-                            command,
-                        } => {
-                            self.diff_edit_key(
-                                &EditorKey {
-                                    key: &key,
-                                    text: text.as_deref(),
-                                    repeat,
-                                },
+                self.with_active_loaded_diff(pending.tab, &path, |app| {
+                    for edit in pending.edits {
+                        if app.editor.active().map(|doc| doc.id) != Some(pending.tab) {
+                            break;
+                        }
+                        match edit {
+                            DiffInput::Key {
+                                key,
+                                text,
+                                repeat,
                                 command,
-                            );
-                        }
-                        DiffInput::Text(text) => {
-                            self.diff_edit_text(&text);
-                        }
-                        DiffInput::Action(action) => {
-                            self.diff_edit_action(action);
+                            } => {
+                                app.diff_edit_key(
+                                    &EditorKey {
+                                        key: &key,
+                                        text: text.as_deref(),
+                                        repeat,
+                                    },
+                                    command,
+                                );
+                            }
+                            DiffInput::Text(text) => {
+                                app.diff_edit_text(&text);
+                            }
+                            DiffInput::Action(action) => {
+                                app.diff_edit_action(action);
+                            }
                         }
                     }
-                }
+                });
             }
             other => self.diff.edit_after_load = other,
         }
         self.finish_file_transfer(index);
         self.request_redraw();
+    }
+
+    fn with_active_loaded_diff(
+        &mut self,
+        tab: DocumentId,
+        path: &Path,
+        apply: impl FnOnce(&mut App),
+    ) {
+        if self.editor.active().map(|doc| doc.id) != Some(tab) {
+            return;
+        }
+        let apply_if_current = |app: &mut App| {
+            let active_file = app
+                .editor
+                .active()
+                .and_then(|doc| doc.diff.as_deref())
+                .and_then(|view| view.new.path.as_deref());
+            if active_file == Some(path) {
+                apply(app);
+            }
+        };
+        if self.combined_active() {
+            self.in_combined_current(apply_if_current);
+        } else {
+            apply_if_current(self);
+        }
     }
 
     /// 光标在差异右侧时把按键交给右侧的文档，返回是否已处理。
