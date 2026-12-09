@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-/// 安装程序登记的、Crow 能打开的文件类型（扩展名，写法同 `installer.nsi` 的
+/// 安装程序登记的、crow 能打开的文件类型（扩展名，写法同 `installer.nsi` 的
 /// `ForEachFileType`，测试核对两处一致）。
 pub(super) const FILE_TYPES: &[&str] = &[
     "ASD",
@@ -32,6 +32,7 @@ pub(super) const FILE_TYPES: &[&str] = &[
     "CONF",
     "CPP",
     "CPPM",
+    "CROW-PROJECT",
     "CS",
     "CSPROJ",
     "CSS",
@@ -237,7 +238,6 @@ pub(super) const FILE_TYPES: &[&str] = &[
     "VUE",
     "WEBMANIFEST",
     "WGSL",
-    "CROW-PROJECT",
     "WSDL",
     "WXML",
     "WXS",
@@ -261,14 +261,14 @@ pub(super) const FILE_TYPES: &[&str] = &[
 pub(super) const MENU_CLASSES: [&str; 3] = ["*", "Directory", r"Directory\Background"];
 
 /// 安装程序记下用户选择的注册表项，静默升级时沿用。
-pub(super) const CHOICES: &str = r"Software\DEEIX\crow";
+pub(super) const CHOICES: &str = r"Software\ventpx\crow";
 
 /// 返回类 `class` 下右键菜单的注册表项。
 pub(super) fn menu_key(class: &str) -> String {
     format!(r"Software\Classes\{class}\shell\crow")
 }
 
-/// 返回类型 `kind` 的候选程序列表所在的注册表项，以及 Crow 在其中的名字。
+/// 返回类型 `kind` 的候选程序列表所在的注册表项，以及 crow 在其中的名字。
 pub(super) fn listing(kind: &str) -> (String, String) {
     let key = format!(r"Software\Classes\.{kind}\OpenWithProgids");
     (key, format!("crow.{kind}"))
@@ -306,9 +306,9 @@ pub(super) struct Menu<'a> {
 /// `chinese` 为系统的语言是否是中文，安装程序也按系统的语言选。
 pub(super) fn menu_labels(chinese: bool) -> (&'static str, &'static str) {
     if chinese {
-        ("通过 Crow 打开", "在 Crow 中打开")
+        ("通过 crow 打开", "在 crow 中打开")
     } else {
-        ("Open with Crow", "Open in Crow")
+        ("Open with crow", "Open in crow")
     }
 }
 
@@ -350,7 +350,7 @@ pub(super) fn set_menu(registry: &mut impl Registry, menu: Option<&Menu<'_>>, re
     }
 }
 
-/// Crow 是否列在各文件类型的候选程序中。
+/// crow 是否列在各文件类型的候选程序中。
 pub(super) fn types_on(registry: &impl Registry) -> bool {
     FILE_TYPES.iter().any(|kind| {
         let (key, name) = listing(kind);
@@ -358,7 +358,7 @@ pub(super) fn types_on(registry: &impl Registry) -> bool {
     })
 }
 
-/// 把 Crow 列入各文件类型的候选程序，或从中去掉，并记下这一选择。
+/// 把 crow 列入各文件类型的候选程序，或从中去掉，并记下这一选择。
 pub(super) fn set_types(registry: &mut impl Registry, on: bool) {
     for kind in FILE_TYPES {
         let (key, name) = listing(kind);

@@ -1,4 +1,4 @@
-// The remote servers: Crow uploads one of them to an SSH host. They are not inside the packages;
+// The remote servers: crow uploads one of them to an SSH host. They are not inside the packages;
 // each build records them in CROW_REMOTE_SERVERS (system, size and SHA-256), and the app downloads
 // the one a host needs from the update channel, as `crow-server-<version>-<system>`.
 //

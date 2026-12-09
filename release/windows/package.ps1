@@ -17,7 +17,7 @@ if ($config.version -ne $version) { throw 'build configuration does not match th
 $release = "$root/target/$Target/release"
 $bundle = "$release/bundle"
 $stage = "$bundle/stage"
-$stem = "Crow-$version-$($targetInfo.Platform)"
+$stem = "crow-$version-$($targetInfo.Platform)"
 New-Item -ItemType Directory -Force $stage | Out-Null
 foreach ($name in @('crow.exe', 'crow-pty.exe', 'conpty.dll', 'OpenConsole.exe')) {
     if (-not (Test-Path "$release/$name")) { throw "missing $name" }

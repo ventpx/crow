@@ -19,15 +19,21 @@ export function msiVersion(version) {
   return `${core}.${revision}`;
 }
 
-// The update channel served by crow.si. Packages and appcasts are deployed under its URL; a
-// prerelease version (with "-", such as 1.2.0-beta.1) goes to the beta channel.
+// A prerelease version (such as 1.2.0-beta.1) uses the beta subdirectory.
 export const channelOf = (version) => version.includes("-") ? "beta" : "stable";
-export const channelBase = (version) => `https://crow.si/releases${channelOf(version) === "beta" ? "/beta" : ""}`;
+export function channelBase(version, base = process.env.CROW_UPDATE_BASE_URL) {
+  const invalid = () => new Error("CROW_UPDATE_BASE_URL must be an HTTPS URL without credentials, query, or fragment");
+  if (!base?.startsWith("https://") || /[\s?#\\]/.test(base)) throw invalid();
+  let url;
+  try { url = new URL(base); } catch { throw invalid(); }
+  if (url.username || url.password) throw invalid();
+  return `${url.href.replace(/\/+$/, "")}${channelOf(version) === "beta" ? "/beta" : ""}`;
+}
 
 function releaseConfig({ version, thumbprint, key }) {
   if (thumbprint && !/^[0-9A-Fa-f]{40}$/.test(thumbprint)) throw new Error("--thumbprint must be a 40-digit SHA-1 certificate thumbprint");
   return {
-    version, channel: channelOf(version), productName: "crow", identifier: "com.deeix.crow",
+    version, channel: channelOf(version), productName: "crow", identifier: "io.github.ventpx.crow",
     msiVersion: msiVersion(version), certificateThumbprint: thumbprint?.toUpperCase() ?? "",
     updateChannels: `${channelOf(version)}=${channelBase(version)}`, updatePublicKey: publicKey(key),
   };

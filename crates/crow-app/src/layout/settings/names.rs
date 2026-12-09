@@ -298,7 +298,7 @@ impl Setting {
             Setting::Version => t!("settings-version"),
             Setting::Website => t!("settings-website"),
             Setting::Repository => "GitHub",
-            Setting::Community => "Telegram",
+            Setting::Community => t!("settings-community"),
             Setting::Sponsor => t!("settings-sponsor"),
             Setting::License => t!("settings-license"),
             Setting::Updates => t!("settings-updates"),

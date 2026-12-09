@@ -17,8 +17,14 @@ done
 
 fingerprint=${CROW_ARCH_SIGNING_FINGERPRINT:-}
 [[ $fingerprint =~ ^[0-9A-F]{40}$ ]] || fail '请设置 CROW_ARCH_SIGNING_FINGERPRINT 为 40 位大写十六进制公钥指纹'
-github_repo=github.com/DEEIX-AI/Crow
-repo=deeix-ai-crow
+github_repo=${GH_REPO:-${GITHUB_REPOSITORY:-}}
+[[ $github_repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] ||
+  fail '请设置 GH_REPO 为 GitHub 上的所有者/仓库'
+repo_base=${CROW_ARCH_REPO_BASE_URL:-}
+repo_base=${repo_base%/}
+[[ $repo_base =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/-]*)?$ ]] ||
+  fail '请设置 CROW_ARCH_REPO_BASE_URL 为仓库的 HTTPS 地址'
+repo=ventpx-crow
 version=${tag#v}-1
 arches=(x86_64 aarch64)
 
@@ -46,7 +52,7 @@ exported=$("${verify_gpg[@]}" --with-colons --list-keys |
 
 for arch in "${arches[@]}"; do
   package="crow-$version-$arch.pkg.tar.zst"
-  base_url="https://crow.si/releases/arch/$arch"
+  base_url="$repo_base/$arch"
   mkdir -p -- "$stage/$arch"
   gh release download "$tag" --repo "$github_repo" --dir "$stage/$arch" --pattern "$package"
 
@@ -99,7 +105,7 @@ for arch in "${arches[@]}"; do
   )
 done
 
-sed "s/@CROW_ARCH_SIGNING_FINGERPRINT@/$fingerprint/" \
+sed -e "s/@CROW_ARCH_SIGNING_FINGERPRINT@/$fingerprint/" -e "s|@CROW_ARCH_REPO_BASE_URL@|$repo_base|" \
   "$(dirname "$0")/install-arch.sh" > "$stage/install-arch.sh"
 bash -n "$stage/install-arch.sh"
 mv --no-clobber --no-target-directory -- "$stage" "$out"

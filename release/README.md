@@ -45,7 +45,7 @@ version tag is not recreated; rerun the Release workflow on that tag to retry a 
 
 ## Signing configuration
 
-Apart from the update key, names are identical to DEEIX Chat. Store private values as **Secrets**
+Store the fork’s private values as **Secrets**
 of the `release` environment (**Settings → Environments → release**), not as repository Secrets,
 Variables or committed files. The environment admits only `v*` tags and needs a maintainer's
 approval, so a workflow changed on a branch cannot read the keys. Each release run waits for that
@@ -58,25 +58,33 @@ approval before the platform builds start, and the Arch repository run waits aga
 | `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_PASSWORD` | Optional local Apple Developer ID provider; certificate is a base64-encoded P12 |
 | `WINDOWS_CERTIFICATE`, `WINDOWS_CERTIFICATE_PASSWORD` | Optional Windows Authenticode provider; certificate is a base64-encoded PFX |
 
-The four external signing Secrets already configured for Crow retain their original names and
-meaning. A complete external provider takes priority over local Apple credentials. Partial provider
+A complete external provider takes priority over local Apple credentials. Partial provider
 configuration fails; with no Apple provider, packages are ad-hoc signed. Without a Windows
 certificate, installers are unsigned. Updater signatures remain mandatory on every platform.
 
 `CROW_UPDATE_PRIVATE_KEY` is a **Sparkle seed** that signs every update package and appcast. Store
 it in the `release` environment; it is never shared with other projects. With the pinned Sparkle
-tools, generate a dedicated Crow key and export it using
-`generate_keys --account com.deeix.crow`, followed by
-`generate_keys --account com.deeix.crow -x <private-key-file>`. Use the exported file's contents as
+tools, generate a dedicated crow key and export it using
+`generate_keys --account io.github.ventpx.crow`, followed by
+`generate_keys --account io.github.ventpx.crow -x <private-key-file>`. Use the exported file's contents as
 the Secret; do not commit it. Older 96-byte Sparkle exports are rejected.
 Keep this key across releases: an installed application trusts the public key embedded in its build.
 
-The build derives `CROW_UPDATE_PUBLIC_KEY` from that seed and `CROW_UPDATE_CHANNELS` from the
-version (see below). Neither needs a repository Variable.
+Set the fork’s release variables before running its packaging workflows.
+
+| Variable | Purpose |
+| --- | --- |
+| `CROW_UPDATE_BASE_URL` | HTTPS base URL controlled by the publisher for stable signed appcasts and update packages. Prereleases use its `/beta` subdirectory. |
+| `CROW_DEB_MAINTAINER` | Name and email used in the Debian package’s Maintainer field, in `Name <email>` format. |
+| `CROW_RELEASE_NOTES_BASE_URL` | Optional HTTPS base URL serving localized Markdown release notes. The GitHub Releases link is available in every build. |
+
+The build derives `CROW_UPDATE_PUBLIC_KEY` from the signing seed and `CROW_UPDATE_CHANNELS` from the base
+URL and version. Custom builds may also set `CROW_WEBSITE_URL`, `CROW_COMMUNITY_URL` and
+`CROW_SPONSOR_URL` to show their own HTTPS links in About.
 
 ## Artifacts and updates
 
-| Platform | Release filenames, prefixed with `Crow-<version>-` |
+| Platform | Release filenames, prefixed with `crow-<version>-` |
 | --- | --- |
 | macOS Apple silicon | `macos-arm64.dmg` |
 | macOS Intel | `macos-x64.dmg` |
@@ -86,13 +94,13 @@ version (see below). Neither needs a repository Variable.
 | Windows ARM64 | `windows-arm64-setup.exe`, `windows-arm64.msi`, `windows-arm64-portable.zip` |
 
 All packages include the terminal helper. They do not include the remote servers, the programs
-Crow uploads to an SSH host. The **Remote servers** jobs build them once for every host system, each
+crow uploads to an SSH host. The **Remote servers** jobs build them once for every host system, each
 build records their sizes and SHA-256 (`CROW_REMOTE_SERVERS`, from `release/common/servers.mjs`),
 and they become six release assets of their own, `crow-server-<version>-<system>`
 (`Linux-x86_64`, `Linux-aarch64`, `Darwin-arm64`, `Darwin-x86_64`, `Windows-x86_64`,
 `Windows-aarch64`). When a host lacks the current server, the app looks for it in its install
 location (or `CROW_SERVER_DIR`, for a distribution that packages the servers itself), then in its
-cache, and otherwise downloads that one from the update channel and checks it against the record.
+cache, and otherwise downloads that one from the fork’s GitHub Release for the exact version and checks it against the record.
 macOS containers use the same final app and retain the
 macOS 11 minimum. Linux programs are compiled in a manylinux_2_28 image (`release/linux/baseline.sh`),
 so they need glibc 2.28 or newer whatever the runner has; `verify-baseline.sh` fails the build when
@@ -116,53 +124,32 @@ portable zip are downloads only. Installs that cannot update themselves (deb, rp
 package, the portable zip) still read their platform's appcast and only notify: the update button
 opens the downloads page, or suggests `pacman -Syu` for the Arch package. `SHA256SUMS` covers the assets assembled before publication.
 
-### Windows package managers
+### Signed update channel
 
-Both read the published GitHub Release; neither is built here.
+Set `CROW_UPDATE_BASE_URL` to the HTTPS directory the publisher controls. Stable builds fetch
+`<base>/appcast-<platform>.xml`, while prereleases fetch it under `<base>/beta/`. Deploy the
+signed appcasts and the files they list to their channel directories. Serve the signed appcasts as
+generated. The build and package signing use the same URL from `release/common/config.mjs`.
 
-- **winget** (`DEEIX-AI.Crow`): the manifest lives in microsoft/winget-pkgs; this repository does
-  not submit new versions to it. The installers update themselves, so winget only sees the newer
-  version.
-- **Scoop** (`crow`, in the Extras bucket): the manifest lives in ScoopInstaller/Extras and its bot
-  follows new releases. It depends on these names staying as they are: the tag `v<version>`, the
-  asset `Crow-<version>-windows-x64-portable.zip`, `SHA256SUMS`, and `crow.exe`, `bin\crow.cmd` and
-  the `data` folder inside the zip. Scoop keeps `data` across versions. A Scoop install does not
-  update itself: it finds Scoop's record beside `crow.exe` and tells the user to run
-  `scoop update crow`.
+Publish the six remote server files with the corresponding GitHub Release. Older crow builds
+retrieve their own server from their release tag when needed for a new SSH host.
 
-### Update channel (crow.si)
-
-The workflows only produce these files; crow.si deploys them and serves the update channel. The
-contract between the two:
-
-| Version | Channel URL built into the app |
-| --- | --- |
-| Release, such as `1.2.0` | `https://crow.si/releases` |
-| Prerelease, such as `1.2.0-beta.1` | `https://crow.si/releases/beta` |
-
-The app reads `<channel URL>/appcast-<platform>.xml`, and each appcast's download URLs are
-`<channel URL>/<file name>`. To ship a version, deploy its appcasts and the files they list to that
-URL, together with its six `crow-server-<version>-<system>` files. Keep the servers of every
-released version there: an installed version downloads its own servers whenever it meets a new
-kind of host, and cannot connect to one without them. Appcasts are signed, so crow.si must serve
-them unchanged. The channel URL is defined once, in `channelBase` in `release/common/config.mjs`.
-
-The in-app release notes are not part of a channel. The app reads
-`https://crow.si/releases/notes/<language>.md` (`en.md`, `zh-cn.md`) when the user opens them;
-crow.si generates these files from its changelog. Each release starts with a `## <version> · <date>`
-line, which the app uses to pick the releases to show (`crates/crow-app/src/release_notes.rs`).
+When `CROW_RELEASE_NOTES_BASE_URL` is configured, the app can display `en.md` and `zh-cn.md` from that
+directory. Each version starts with a `## <version> · <date>` line. Complete release notes can also
+be opened in GitHub Releases.
 
 Windows NSIS installations are per-user; MSI installations are per-machine and use the fixed
-UpgradeCode `00FDC6A5-D527-59AE-B4A5-E051B25222F3`. Do not change it between releases. Each installer
+UpgradeCode `0D027689-D729-590E-8002-7A62D5EC09A5`. Do not change it between releases. Each installer
 writes `crow-installation` beside the executable. The updater selects the matching NSIS/MSI
 enclosure, verifies its signature, waits for the app to exit, installs silently, and restarts only
 when requested. MSI updates request elevation when required. Portable Windows and deb installations
 continue to use manual or package-manager updates.
 
-### Arch repository (crow.si)
+### Signed Arch repository
 
-The **Release · Sign Arch repository** workflow stages `deeix-ai-crow` after a stable GitHub
-Release is published. Add the following secrets to the `release` environment.
+The **Release · Sign Arch repository** workflow stages `ventpx-crow` for stable published releases
+when the publisher sets `CROW_ARCH_REPO_BASE_URL` to the chosen HTTPS directory. Configure these
+secrets in the `release` environment.
 
 | Name | Value |
 | --- | --- |
@@ -170,30 +157,16 @@ Release is published. Add the following secrets to the `release` environment.
 | `CROW_ARCH_SIGNING_PASSPHRASE` | Passphrase for the Arch signing key |
 | `CROW_ARCH_SIGNING_FINGERPRINT` | Full 40-digit uppercase fingerprint without spaces |
 
-After signing succeeds, download `crow-arch-repo-<tag>.zip` from the release's Assets and deploy its
-contents under `https://crow.si/releases/arch/`. Deploy releases in version order. Upload the
-versioned package and its signature before publishing the indexes and matching signatures together.
-Use the generated installer and publish the full fingerprint on the download page after verifying
-the first deployment.
+Download `crow-arch-repo-<tag>.zip` from the GitHub release and deploy its contents to the configured
+directory. Deploy in version order. Upload the versioned packages and their signatures before
+publishing the indexes and matching signatures together. Provide the generated `install-arch.sh`
+and publish the full signing fingerprint when the repository is ready. The installer verifies
+the signing fingerprint and supports x86_64 and aarch64 Arch environments.
 
-For local signing, set the same fingerprint and run `bash release/linux/arch/prepare-repo.sh --tag
-v1.2.3 --out target/crow-arch-v1.2.3` on an Arch machine with the signing key and an authenticated `gh`.
-
-On x86_64 Arch Linux, aarch64 Arch Linux ARM or an Arch-based distribution (CachyOS, EndeavourOS,
-Omarchy and others that set `ID_LIKE=arch` or ship `/etc/arch-release`), download and run the
-installer to configure the signed repository and install Crow. The installer places the repository
-ahead of the others in `/etc/pacman.conf`, because pacman takes a package from the first repository
-that has it and Arch's `extra` repository also ships crow; running it again moves an existing entry
-there. It then runs a full system upgrade and prompts for confirmation.
-
-```bash
-curl --proto '=https' --tlsv1.2 -fL -o install-arch.sh \
-  https://crow.si/releases/arch/install-arch.sh
-sudo bash ./install-arch.sh
-```
-
-Once the repository is configured, install with `sudo pacman -Syu crow` and update with
-`sudo pacman -Syu`.
+For local signing, set `GH_REPO` to the release repository’s `owner/name`, set
+`CROW_ARCH_REPO_BASE_URL` and the fingerprint, then run
+`bash release/linux/arch/prepare-repo.sh --tag v1.2.3 --out target/crow-arch-v1.2.3` on an Arch
+machine with the signing key and an authenticated GitHub CLI.
 
 ## Verification and publication
 

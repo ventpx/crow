@@ -9,17 +9,17 @@ SetCompressor /SOLID lzma
 !include "Sections.nsh"
 !include "FileFunc.nsh"
 
-Name "Crow"
+Name "crow"
 OutFile "${OUT_FILE}"
 InstallDir "$LOCALAPPDATA\Programs\crow"
-InstallDirRegKey HKCU "Software\DEEIX\crow" "InstallDir"
+InstallDirRegKey HKCU "Software\ventpx\crow" "InstallDir"
 Icon "${SOURCE}\crow.ico"
 UninstallIcon "${SOURCE}\crow.ico"
 VIProductVersion "${VIVERSION}"
-VIAddVersionKey /LANG=1033 "ProductName" "Crow"
-VIAddVersionKey /LANG=1033 "FileDescription" "Crow installer"
+VIAddVersionKey /LANG=1033 "ProductName" "crow"
+VIAddVersionKey /LANG=1033 "FileDescription" "crow installer"
 VIAddVersionKey /LANG=1033 "FileVersion" "${VERSION}"
-VIAddVersionKey /LANG=1033 "LegalCopyright" "DEEIX"
+VIAddVersionKey /LANG=1033 "LegalCopyright" "See NOTICE"
 !ifdef SIGN_SCRIPT
   !uninstfinalize 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${SIGN_SCRIPT}" -FilePath "%1"' = 0
 !endif
@@ -40,24 +40,24 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "DEEIX"
 ; The optional section that lists crow under the supported file types.
 LangString FileTypesSection ${LANG_ENGLISH} "Associate file types"
 LangString FileTypesSection ${LANG_SIMPCHINESE} "关联文件类型"
-LangString FileTypesText ${LANG_ENGLISH} "Lists Crow among the programs for source and text files. A type opened with Crow by default then shows its own document icon. Windows may ask once which program to use for these files."
-LangString FileTypesText ${LANG_SIMPCHINESE} "把 Crow 列为源代码和文本文件的可选程序。设为默认程序的类型会显示各自的文档图标。Windows 可能会询问一次用哪个程序打开这些文件。"
+LangString FileTypesText ${LANG_ENGLISH} "Lists crow among the programs for source and text files. A type opened with crow by default then shows its own document icon. Windows may ask once which program to use for these files."
+LangString FileTypesText ${LANG_SIMPCHINESE} "把 crow 列为源代码和文本文件的可选程序。设为默认程序的类型会显示各自的文档图标。Windows 可能会询问一次用哪个程序打开这些文件。"
 
 ; The optional section that adds crow to the Explorer context menu.
 LangString ContextMenuSection ${LANG_ENGLISH} "Explorer context menu"
 LangString ContextMenuSection ${LANG_SIMPCHINESE} "资源管理器右键菜单"
-LangString ContextMenuText ${LANG_ENGLISH} "Adds Open with Crow to the context menu of files and Open in Crow to that of folders. It can be turned off later in Crow's settings."
-LangString ContextMenuText ${LANG_SIMPCHINESE} "在文件的右键菜单中加入“通过 Crow 打开”，在文件夹的右键菜单中加入“在 Crow 中打开”。之后可以在 Crow 的设置中关闭。"
+LangString ContextMenuText ${LANG_ENGLISH} "Adds Open with crow to the context menu of files and Open in crow to that of folders. It can be turned off later in crow's settings."
+LangString ContextMenuText ${LANG_SIMPCHINESE} "在文件的右键菜单中加入“通过 crow 打开”，在文件夹的右键菜单中加入“在 crow 中打开”。之后可以在 crow 的设置中关闭。"
 
 ; Explorer context menu labels, in the installer's language.
-LangString OpenFileVerb ${LANG_ENGLISH} "Open with Crow"
-LangString OpenFileVerb ${LANG_SIMPCHINESE} "通过 Crow 打开"
-LangString OpenFolderVerb ${LANG_ENGLISH} "Open in Crow"
-LangString OpenFolderVerb ${LANG_SIMPCHINESE} "在 Crow 中打开"
+LangString OpenFileVerb ${LANG_ENGLISH} "Open with crow"
+LangString OpenFileVerb ${LANG_SIMPCHINESE} "通过 crow 打开"
+LangString OpenFolderVerb ${LANG_ENGLISH} "Open in crow"
+LangString OpenFolderVerb ${LANG_SIMPCHINESE} "在 crow 中打开"
 
-; Asked while Crow runs from the installation folder (see WaitForCrow).
-LangString CrowRunning ${LANG_ENGLISH} "Crow is running. Close all Crow windows and try again."
-LangString CrowRunning ${LANG_SIMPCHINESE} "Crow 正在运行。请关闭所有 Crow 窗口后重试。"
+; Asked while crow runs from the installation folder (see WaitForCrow).
+LangString CrowRunning ${LANG_ENGLISH} "crow is running. Close all crow windows and try again."
+LangString CrowRunning ${LANG_SIMPCHINESE} "crow 正在运行。请关闭所有 crow 窗口后重试。"
 
 ; Types crow can open, listed under Applications\crow.exe\SupportedTypes: crow appears in
 ; "Open with" > "Choose another app" for them. Nothing is written under the types themselves unless
@@ -94,6 +94,7 @@ LangString CrowRunning ${LANG_SIMPCHINESE} "Crow 正在运行。请关闭所有 
   !insertmacro ${Action} CONF config
   !insertmacro ${Action} CPP c
   !insertmacro ${Action} CPPM c
+  !insertmacro ${Action} CROW-PROJECT project
   !insertmacro ${Action} CS code
   !insertmacro ${Action} CSPROJ markup
   !insertmacro ${Action} CSS style
@@ -299,7 +300,6 @@ LangString CrowRunning ${LANG_SIMPCHINESE} "Crow 正在运行。请关闭所有 
   !insertmacro ${Action} VUE markup
   !insertmacro ${Action} WEBMANIFEST json
   !insertmacro ${Action} WGSL code
-  !insertmacro ${Action} CROW-PROJECT project
   !insertmacro ${Action} WSDL markup
   !insertmacro ${Action} WXML markup
   !insertmacro ${Action} WXS code
@@ -339,7 +339,7 @@ LangString CrowRunning ${LANG_SIMPCHINESE} "Crow 正在运行。请关闭所有 
   WriteRegStr HKCU "Software\Classes\crow.${Type}\shell\open\command" "" '"$INSTDIR\crow.exe" "%1"'
 !macroend
 
-; Earlier versions added "Open with Crow" to each type under SystemFileAssociations. The context
+; Earlier versions added "Open with crow" to each type under SystemFileAssociations. The context
 ; menu is now one entry for all files (RegisterContextMenu), so the per-type verbs are removed.
 !macro RemoveFileTypeVerb Type Icon
   DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.${Type}\shell\crow"
@@ -367,7 +367,7 @@ LangString CrowRunning ${LANG_SIMPCHINESE} "Crow 正在运行。请关闭所有 
   DeleteRegKey HKCU "Software\Classes\crow.${Type}"
 !macroend
 
-; .crow-project is Crow's own project file: the extension opens with crow by default. Nothing else
+; .crow-project is crow's own project file: the extension opens with crow by default. Nothing else
 ; claims it, so Windows does not ask which program to use.
 !macro RegisterProjectType
   WriteRegStr HKCU "Software\Classes\.crow-project" "" "crow.CROW-PROJECT"
@@ -381,7 +381,7 @@ LangString CrowRunning ${LANG_SIMPCHINESE} "Crow 正在运行。请关闭所有 
   DeleteRegKey /ifempty HKCU "Software\Classes\.crow-project"
 !macroend
 
-; "Open in Crow" on a folder and on the empty space inside one (also the desktop); %V is that folder.
+; "Open in crow" on a folder and on the empty space inside one (also the desktop); %V is that folder.
 !macro RegisterFolderVerb Key
   WriteRegStr HKCU "Software\Classes\${Key}\shell\crow" "" "$(OpenFolderVerb)"
   WriteRegStr HKCU "Software\Classes\${Key}\shell\crow" "Icon" "$INSTDIR\crow.exe,0"
@@ -392,10 +392,10 @@ LangString CrowRunning ${LANG_SIMPCHINESE} "Crow 正在运行。请关闭所有 
   DeleteRegKey HKCU "Software\Classes\${Key}\shell\crow"
 !macroend
 
-; The Explorer context menu: one "Open with Crow" for every file, under the * class, which leaves
-; each type's default program alone, and "Open in Crow" on a folder and on the empty space inside
+; The Explorer context menu: one "Open with crow" for every file, under the * class, which leaves
+; each type's default program alone, and "Open in crow" on a folder and on the empty space inside
 ; one (also the desktop), where %V is that folder. Windows 11 shows them under "Show more options".
-; Crow's settings write the same keys, so the entries can be turned off and on there.
+; crow's settings write the same keys, so the entries can be turned off and on there.
 !macro RegisterContextMenu
   WriteRegStr HKCU "Software\Classes\*\shell\crow" "" "$(OpenFileVerb)"
   WriteRegStr HKCU "Software\Classes\*\shell\crow" "Icon" "$INSTDIR\crow.exe,0"
@@ -413,7 +413,7 @@ LangString CrowRunning ${LANG_SIMPCHINESE} "Crow 正在运行。请关闭所有 
 ; The crow: URL scheme: crow://file/<absolute path>[:line[:column]] opens a file or folder in crow,
 ; which receives the whole link as its argument.
 !macro RegisterUrlScheme
-  WriteRegStr HKCU "Software\Classes\crow" "" "URL:Crow"
+  WriteRegStr HKCU "Software\Classes\crow" "" "URL:crow"
   WriteRegStr HKCU "Software\Classes\crow" "URL Protocol" ""
   WriteRegStr HKCU "Software\Classes\crow\DefaultIcon" "" "$INSTDIR\crow.exe,0"
   WriteRegStr HKCU "Software\Classes\crow\shell\open\command" "" '"$INSTDIR\crow.exe" "%1"'
@@ -440,11 +440,11 @@ LangString CrowRunning ${LANG_SIMPCHINESE} "Crow 正在运行。请关闭所有 
     FileClose $0
 !macroend
 
-; While Crow runs from the installation folder, crow.exe and crow-pty.exe stay open: File would
+; While crow runs from the installation folder, crow.exe and crow-pty.exe stay open: File would
 ; stop on them with an error, or skip them in a silent installation and leave a mix of versions,
 ; and Delete would leave them behind. The terminal helper crow-pty.exe outlives crow.exe briefly
 ; while it closes the shells, so a silent run waits up to 5 s for them and then fails before
-; changing anything; an interactive one asks to close Crow.
+; changing anything; an interactive one asks to close crow.
 !macro WaitForCrow UN
   Function ${UN}WaitForCrow
     StrCpy $1 0
@@ -499,7 +499,7 @@ LangString CrowRunning ${LANG_SIMPCHINESE} "Crow 正在运行。请关闭所有 
   retry_deleted_${RETRY}:
 !macroend
 
-Section "Crow" SEC_MAIN
+Section "crow" SEC_MAIN
   SectionIn RO
   Call WaitForCrow
   SetShellVarContext current
@@ -531,20 +531,20 @@ Section "Crow" SEC_MAIN
   SetOutPath "$INSTDIR"
   !insertmacro UpdateUserPath "Add"
   WriteUninstaller "$INSTDIR\uninstall.exe"
-  WriteRegStr HKCU "Software\DEEIX\crow" "InstallDir" "$INSTDIR"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\crow" "DisplayName" "Crow"
+  WriteRegStr HKCU "Software\ventpx\crow" "InstallDir" "$INSTDIR"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\crow" "DisplayName" "crow"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\crow" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\crow" "Publisher" "DEEIX"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\crow" "Publisher" "ventpx"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\crow" "DisplayIcon" "$INSTDIR\crow.ico"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\crow" "UninstallString" '$\"$INSTDIR\uninstall.exe$\"'
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\crow" "QuietUninstallString" '$\"$INSTDIR\uninstall.exe$\" /S'
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\crow" "NoModify" 1
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\crow" "NoRepair" 1
-  ; The Start menu shows a shortcut's file name, and creating Crow.lnk over an existing crow.lnk
+  ; The Start menu shows a shortcut's file name, and creating crow.lnk over an existing crow.lnk
   ; keeps the existing file name, so any shortcut of that name is removed first.
   Delete "$SMPROGRAMS\crow.lnk"
-  CreateShortcut "$SMPROGRAMS\Crow.lnk" "$INSTDIR\crow.exe" "" "$INSTDIR\crow.ico"
-  WriteRegStr HKCU "Software\Classes\Applications\crow.exe" "FriendlyAppName" "Crow"
+  CreateShortcut "$SMPROGRAMS\crow.lnk" "$INSTDIR\crow.exe" "" "$INSTDIR\crow.ico"
+  WriteRegStr HKCU "Software\Classes\Applications\crow.exe" "FriendlyAppName" "crow"
   WriteRegStr HKCU "Software\Classes\Applications\crow.exe\DefaultIcon" "" "$INSTDIR\icons\file.ico"
   WriteRegStr HKCU "Software\Classes\Applications\crow.exe\shell\open\command" "" '"$INSTDIR\crow.exe" "%1"'
   !insertmacro ForEachRetiredFileType UnregisterFileType
@@ -558,15 +558,15 @@ Section "Crow" SEC_MAIN
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\App Paths\crow.exe" "" "$INSTDIR\crow.exe"
   ; The optional sections below record the choices again when they are selected.
   !insertmacro UnregisterContextMenu
-  WriteRegDWORD HKCU "Software\DEEIX\crow" "ContextMenu" 0
-  WriteRegDWORD HKCU "Software\DEEIX\crow" "FileTypes" 0
+  WriteRegDWORD HKCU "Software\ventpx\crow" "ContextMenu" 0
+  WriteRegDWORD HKCU "Software\ventpx\crow" "FileTypes" 0
   !insertmacro NotifyAssociationsChanged
 SectionEnd
 
 ; Off by default in a new installation.
 Section /o "$(ContextMenuSection)" SEC_CONTEXT_MENU
   !insertmacro RegisterContextMenu
-  WriteRegDWORD HKCU "Software\DEEIX\crow" "ContextMenu" 1
+  WriteRegDWORD HKCU "Software\ventpx\crow" "ContextMenu" 1
   !insertmacro NotifyAssociationsChanged
 SectionEnd
 
@@ -574,7 +574,7 @@ SectionEnd
 ; program to use.
 Section "$(FileTypesSection)" SEC_FILE_TYPES
   !insertmacro ForEachFileType ListFileType
-  WriteRegDWORD HKCU "Software\DEEIX\crow" "FileTypes" 1
+  WriteRegDWORD HKCU "Software\ventpx\crow" "FileTypes" 1
   !insertmacro NotifyAssociationsChanged
 SectionEnd
 
@@ -591,7 +591,7 @@ Function .onInit
   ReadRegStr $3 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\crow" "DisplayName"
   ${GetParameters} $1
 
-  ReadRegDWORD $0 HKCU "Software\DEEIX\crow" "ContextMenu"
+  ReadRegDWORD $0 HKCU "Software\ventpx\crow" "ContextMenu"
   StrCmp $0 "" 0 context_menu_recorded
   StrCmp $3 "" context_menu_recorded
   StrCpy $0 "1"
@@ -605,7 +605,7 @@ Function .onInit
   !insertmacro SelectSection ${SEC_CONTEXT_MENU}
   context_menu_done:
 
-  ReadRegDWORD $0 HKCU "Software\DEEIX\crow" "FileTypes"
+  ReadRegDWORD $0 HKCU "Software\ventpx\crow" "FileTypes"
   StrCmp $0 "" 0 file_types_recorded
   StrCmp $3 "" file_types_recorded
   StrCpy $0 "0"
@@ -623,7 +623,7 @@ FunctionEnd
 Section "Uninstall"
   Call un.WaitForCrow
   SetShellVarContext current
-  Delete "$SMPROGRAMS\Crow.lnk"
+  Delete "$SMPROGRAMS\crow.lnk"
   Delete "$INSTDIR\crow.exe"
   Delete "$INSTDIR\crow-pty.exe"
   !insertmacro DeleteRetrying "OpenConsole.exe"
@@ -641,7 +641,7 @@ Section "Uninstall"
   Delete "$INSTDIR\icons\*.ico"
   RMDir "$INSTDIR\icons"
   RMDir "$INSTDIR"
-  DeleteRegKey HKCU "Software\DEEIX\crow"
+  DeleteRegKey HKCU "Software\ventpx\crow"
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\crow"
   !insertmacro ForEachFileType UnregisterFileType
   !insertmacro UnregisterProjectType

@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting a bug. For security vulnerabilities, do not open a public issue. Email support@crow.si instead.
+        Thanks for reporting a bug. For security vulnerabilities, do not open a public issue. Follow the private reporting instructions in SECURITY.md instead.
   - type: dropdown
     id: area
     attributes:
@@ -56,7 +56,7 @@ body:
         version and, on Linux, the desktop environment and whether it uses Wayland or X11. For SSH
         remote or WSL problems, also name the system of the remote host or the distribution.
       placeholder: |
-        Crow 0.1.970 (arm64)
+        crow 0.1.970 (arm64)
         macOS 15.1 (24B83)
     validations:
       required: true

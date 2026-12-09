@@ -25,9 +25,9 @@
 <?define IconNames = markdown;json;config;markup;style;script;table;text;javascript;typescript;python;rust;go;c;code;project;file?>
 <?define FileTypes = $(var.MarkdownTypes);$(var.JsonTypes);$(var.ConfigTypes);$(var.MarkupTypes);$(var.StyleTypes);$(var.ScriptTypes);$(var.TableTypes);$(var.TextTypes);$(var.JavascriptTypes);$(var.TypescriptTypes);$(var.PythonTypes);$(var.RustTypes);$(var.GoTypes);$(var.CTypes);$(var.CodeTypes);$(var.ProjectTypes)?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <!-- UUIDv5(DNS, com.deeix.crow); keep this product family stable across releases. -->
-  <Product Id="*" Name="Crow" Language="1033" Version="$(var.Version)" Manufacturer="DEEIX"
-           UpgradeCode="00FDC6A5-D527-59AE-B4A5-E051B25222F3">
+  <!-- UUIDv5(DNS, io.github.ventpx.crow); keep this product family stable across releases. -->
+  <Product Id="*" Name="crow" Language="1033" Version="$(var.Version)" Manufacturer="ventpx"
+           UpgradeCode="0D027689-D729-590E-8002-7A62D5EC09A5">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"/>
     <MajorUpgrade AllowDowngrades="yes" Schedule="afterInstallInitialize"/>
     <Property Id="REINSTALLMODE" Value="amus"/>
@@ -59,8 +59,8 @@
             <File Source="$(var.Source)\msi\crow-installation" KeyPath="yes"/>
           </Component>
           <Component Id="FileAssociations" Guid="*" Win64="yes">
-            <RegistryValue Root="HKLM" Key="Software\Classes\Applications\crow.exe" Name="FriendlyAppName" Value="Crow" Type="string" KeyPath="yes"/>
-            <!-- .crow-project is Crow's own project file: the extension opens with crow by default. -->
+            <RegistryValue Root="HKLM" Key="Software\Classes\Applications\crow.exe" Name="FriendlyAppName" Value="crow" Type="string" KeyPath="yes"/>
+            <!-- .crow-project is crow's own project file: the extension opens with crow by default. -->
             <RegistryValue Root="HKLM" Key="Software\Classes\.crow-project" Value="crow.CROW-PROJECT" Type="string"/>
             <!-- Files opened with crow through "Open with" show this plain document icon, not the
                  program icon. -->
@@ -161,7 +161,7 @@
                makes Windows ask once which program to use. Install with ADDLOCAL=Main to leave it
                out; an upgrade keeps the earlier choice. -->
           <Component Id="FileTypeListing" Guid="*" Win64="yes">
-            <RegistryValue Root="HKLM" Key="Software\DEEIX\crow\MSI" Name="File Types" Type="integer" Value="1" KeyPath="yes"/>
+            <RegistryValue Root="HKLM" Key="Software\ventpx\crow\MSI" Name="File Types" Type="integer" Value="1" KeyPath="yes"/>
             <!-- The shell reads only the value names; the data is a placeholder, as above. -->
             <?foreach Type in $(var.FileTypes)?>
             <RegistryValue Root="HKLM" Key="Software\Classes\.$(var.Type)\OpenWithProgids" Name="crow.$(var.Type)" Value="crow" Type="string"/>
@@ -174,21 +174,21 @@
             </Component>
             <?endforeach?>
           </Directory>
-          <!-- Explorer context menu: one "Open with Crow" for every file, under the * class, which
-               leaves each type's default program alone, and "Open in Crow" on a folder and on the
+          <!-- Explorer context menu: one "Open with crow" for every file, under the * class, which
+               leaves each type's default program alone, and "Open in crow" on a folder and on the
                empty space inside one (also the desktop), where %V is that folder. Windows 11 shows
                these under "Show more options". Its own feature, off by default: install with
                ADDLOCAL=ALL to add it, or add it later with ADDLOCAL=ContextMenu and the same
                INSTALLFOLDER. An upgrade from a version that always added it keeps it. The program
                is named through its folder: a feature may not refer to a file of another one. -->
           <Component Id="ContextMenu" Guid="*" Win64="yes">
-            <RegistryValue Root="HKLM" Key="Software\Classes\Directory\shell\crow" Value="Open in Crow" Type="string" KeyPath="yes"/>
+            <RegistryValue Root="HKLM" Key="Software\Classes\Directory\shell\crow" Value="Open in crow" Type="string" KeyPath="yes"/>
             <RegistryValue Root="HKLM" Key="Software\Classes\Directory\shell\crow" Name="Icon" Value="[INSTALLFOLDER]crow.exe,0" Type="string"/>
             <RegistryValue Root="HKLM" Key="Software\Classes\Directory\shell\crow\command" Value="&quot;[INSTALLFOLDER]crow.exe&quot; &quot;%V&quot;" Type="string"/>
-            <RegistryValue Root="HKLM" Key="Software\Classes\Directory\Background\shell\crow" Value="Open in Crow" Type="string"/>
+            <RegistryValue Root="HKLM" Key="Software\Classes\Directory\Background\shell\crow" Value="Open in crow" Type="string"/>
             <RegistryValue Root="HKLM" Key="Software\Classes\Directory\Background\shell\crow" Name="Icon" Value="[INSTALLFOLDER]crow.exe,0" Type="string"/>
             <RegistryValue Root="HKLM" Key="Software\Classes\Directory\Background\shell\crow\command" Value="&quot;[INSTALLFOLDER]crow.exe&quot; &quot;%V&quot;" Type="string"/>
-            <RegistryValue Root="HKLM" Key="Software\Classes\*\shell\crow" Value="Open with Crow" Type="string"/>
+            <RegistryValue Root="HKLM" Key="Software\Classes\*\shell\crow" Value="Open with crow" Type="string"/>
             <RegistryValue Root="HKLM" Key="Software\Classes\*\shell\crow" Name="Icon" Value="[INSTALLFOLDER]crow.exe,0" Type="string"/>
             <RegistryValue Root="HKLM" Key="Software\Classes\*\shell\crow\command" Value="&quot;[INSTALLFOLDER]crow.exe&quot; &quot;%1&quot;" Type="string"/>
           </Component>
@@ -197,7 +197,7 @@
                that "URL Protocol" exists; an empty value means Null to Windows Installer, so it
                holds a placeholder. -->
           <Component Id="UrlScheme" Guid="*" Win64="yes">
-            <RegistryValue Root="HKLM" Key="Software\Classes\crow" Value="URL:Crow" Type="string" KeyPath="yes"/>
+            <RegistryValue Root="HKLM" Key="Software\Classes\crow" Value="URL:crow" Type="string" KeyPath="yes"/>
             <RegistryValue Root="HKLM" Key="Software\Classes\crow" Name="URL Protocol" Value="crow" Type="string"/>
             <RegistryValue Root="HKLM" Key="Software\Classes\crow\DefaultIcon" Value="[#CrowExe],0" Type="string"/>
             <RegistryValue Root="HKLM" Key="Software\Classes\crow\shell\open\command" Value="&quot;[#CrowExe]&quot; &quot;%1&quot;" Type="string"/>
@@ -221,11 +221,11 @@
         </Directory>
       </Directory>
       <Directory Id="ProgramMenuFolder">
-        <Directory Id="ApplicationProgramsFolder" Name="Crow">
+        <Directory Id="ApplicationProgramsFolder" Name="crow">
           <Component Id="StartMenu" Guid="*" Win64="yes">
-            <Shortcut Id="StartMenuShortcut" Name="Crow" Target="[#CrowExe]" WorkingDirectory="INSTALLFOLDER" Icon="CrowIcon"/>
+            <Shortcut Id="StartMenuShortcut" Name="crow" Target="[#CrowExe]" WorkingDirectory="INSTALLFOLDER" Icon="CrowIcon"/>
             <RemoveFolder Id="ApplicationProgramsFolder" On="uninstall"/>
-            <RegistryValue Root="HKCU" Key="Software\DEEIX\crow\MSI" Name="Start Menu Shortcut" Type="integer" Value="1" KeyPath="yes"/>
+            <RegistryValue Root="HKCU" Key="Software\ventpx\crow\MSI" Name="Start Menu Shortcut" Type="integer" Value="1" KeyPath="yes"/>
           </Component>
         </Directory>
       </Directory>

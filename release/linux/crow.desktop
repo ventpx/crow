@@ -1,5 +1,5 @@
 [Desktop Entry]
-Name=Crow
+Name=crow
 Comment=A lighter, faster desktop code editor
 Exec=crow %F
 Icon=crow

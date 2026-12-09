@@ -2,7 +2,7 @@
 //!
 //! 发布的版本在构建时记下各个系统的服务进程（[`MANIFEST`]：系统、字节数和 SHA-256），安装包中
 //! 不附带它们。远端缺少当前版本、要求上传时才取出那一个程序：先找安装位置（见
-//! [`server_dirs`]，离线安装包和发行版的附加包放在这里），再找本机的缓存，都没有时从更新通道
+//! [`server_dirs`]，离线安装包和发行版的附加包放在这里），再找本机的缓存，都没有时从相同版本的 GitHub Release
 //! 下载，核对字节数和 SHA-256 后存入缓存。远端主机不需要联网。
 //!
 //! 没有记下清单的构建（开发时）沿用安装位置中的程序，连接时读出它们的内容。
@@ -10,9 +10,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
 use crow_backend::remote::Program;
-use crow_i18n::t;
+use sha2::{Digest, Sha256};
 
 /// 构建时记下的各个系统的服务进程：以空白分隔的 `系统:字节数:SHA-256`，SHA-256 为小写十六进制。
 /// 由发布流程在构建前给出（`release/common/servers.mjs`）。
@@ -218,15 +217,13 @@ fn read(path: &Path, listed: &Listed) -> Option<Vec<u8>> {
     listed.matches(&content).then_some(content)
 }
 
-/// 从更新通道下载 `listed`，核对字节数和 SHA-256。
+/// 从该构建版本的 GitHub Release 下载 `listed`，核对字节数和 SHA-256。
 ///
 /// # Errors
 ///
-/// 这个构建没有更新通道、下载失败或内容不对时返回给用户看的原因。
+/// 下载失败或内容不对时返回给用户看的原因。
 fn download(listed: &Listed) -> Result<Vec<u8>, String> {
-    let channels = option_env!("CROW_UPDATE_CHANNELS").unwrap_or_default();
-    let url =
-        server_url(channels, &listed.system).ok_or_else(|| t!("workspace-remote-no-server"))?;
+    let url = server_url(&listed.system);
     let content = crate::web::fetch(&url, DOWNLOAD_TIMEOUT, Some(listed.size))
         .map_err(|failure| failure.message())?;
     if !listed.matches(&content) {
@@ -235,13 +232,11 @@ fn download(listed: &Listed) -> Result<Vec<u8>, String> {
     Ok(content)
 }
 
-/// 返回系统 `system` 的服务进程在更新通道中的地址：通道（`channels` 中的第一个，写法见
-/// `updates::feeds`）下的 `crow-server-<版本>-<系统>`。没有通道时返回 `None`。
-fn server_url(channels: &str, system: &str) -> Option<String> {
-    let (_, base) = channels.split_whitespace().next()?.split_once('=')?;
-    let base = base.trim_end_matches('/');
+/// 返回系统 `system` 的服务进程在当前版本 GitHub Release 的地址。
+fn server_url(system: &str) -> String {
+    let repository = env!("CARGO_PKG_REPOSITORY");
     let version = crow_version::VERSION;
-    (!base.is_empty()).then(|| format!("{base}/{SERVER_PREFIX}{version}-{system}"))
+    format!("{repository}/releases/download/v{version}/{SERVER_PREFIX}{version}-{system}")
 }
 
 /// 把下载的程序存入缓存 `path`：先写入临时文件再改名，中途失败不留下残缺的程序。失败时不存，

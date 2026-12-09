@@ -25,7 +25,7 @@ install -m644 release/linux/rpm/crow.spec -t "$workdir"
 # the files above. The build tree stays in the container; only the RPM is handed back, owned by the
 # runner's user.
 image=fedora:42
-package="Crow-$version-$platform.rpm"
+package="crow-$version-$platform.rpm"
 docker run --rm --volume "$workdir:/work" "$image" bash -euc '
   dnf -y -q install rpm-build >/dev/null
   rpmbuild -bb --define "_topdir /tmp/rpmbuild" --define "crow_version $1" \

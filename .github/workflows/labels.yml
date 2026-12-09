@@ -21,7 +21,7 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-24.04
-    if: github.repository == 'DEEIX-AI/Crow'
+    if: github.repository_id == '1466100744'
     steps:
       - uses: actions/checkout@v7
         with:

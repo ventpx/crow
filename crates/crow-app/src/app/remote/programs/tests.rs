@@ -37,13 +37,13 @@ fn the_manifest_lists_every_server_or_none() {
 }
 
 #[test]
-fn servers_are_downloaded_from_the_update_channel() {
+fn servers_are_downloaded_from_the_matching_release_tag() {
     let version = crow_version::VERSION;
+    let repository = env!("CARGO_PKG_REPOSITORY");
     assert_eq!(
-        server_url("beta=https://crow.si/releases/beta/", "Linux-x86_64").as_deref(),
-        Some(format!("https://crow.si/releases/beta/crow-server-{version}-Linux-x86_64").as_str())
+        server_url("Linux-x86_64"),
+        format!("{repository}/releases/download/v{version}/crow-server-{version}-Linux-x86_64"),
     );
-    assert_eq!(server_url("", "Linux-x86_64"), None);
 }
 
 /// 安装位置或缓存中的程序要与清单相符才用：字节数和 SHA-256 都核对。

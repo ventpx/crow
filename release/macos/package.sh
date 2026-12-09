@@ -15,7 +15,7 @@ esac
 version="$(node release/common/version.mjs)"
 bundle="$root/target/$target/release/bundle"
 app="$bundle/macos/crow.app"
-release_stem="Crow-$version-macos-$arch"
+release_stem="crow-$version-macos-$arch"
 dmg="$bundle/dmg/$release_stem.dmg"
 mode="${SIGNING_MODE:-adhoc}"
 workdir=""

@@ -24,16 +24,16 @@ foreach ($kind in @('nsis', 'msi')) {
     $directory = Join-Path $work "$kind installation with spaces"
     $suffix = if ($kind -eq 'nsis') { '-setup.exe' } else { '.msi' }
     # msiexec cannot open a package path written with forward slashes (error 1619).
-    $setup = (Resolve-Path "$bundle/$kind/Crow-$version-$platform$suffix").Path
+    $setup = (Resolve-Path "$bundle/$kind/crow-$version-$platform$suffix").Path
     $classes = if ($kind -eq 'nsis') { 'HKCU:\Software\Classes' } else { 'HKLM:\Software\Classes' }
     $appPath = "$(if ($kind -eq 'nsis') { 'HKCU:' } else { 'HKLM:' })\Software\Microsoft\Windows\CurrentVersion\App Paths\crow.exe"
     # An earlier NSIS version listed crow in each type's OpenWithProgids; installing must remove it.
     # `New-Item -Force` also creates missing parent keys, but it would recreate an existing key and
     # drop other programs' entries, so it runs only when the key is missing.
-    # The Start menu and Windows' app lists show the name Crow. The NSIS shortcut goes in the user's
-    # Start menu, the MSI one in a Crow folder of the machine's; an existing lowercase shortcut must
+    # The Start menu and Windows' app lists show the name crow. The NSIS shortcut goes in the user's
+    # Start menu, the MSI one in a crow folder of the machine's; an existing lowercase shortcut must
     # not keep its name.
-    $menu = if ($kind -eq 'nsis') { [Environment]::GetFolderPath('Programs') } else { Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Crow' }
+    $menu = if ($kind -eq 'nsis') { [Environment]::GetFolderPath('Programs') } else { Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'crow' }
     if ($kind -eq 'nsis') {
         Set-Content -LiteralPath (Join-Path $menu 'crow.lnk') -Value ''
         $listing = "$classes\.json\OpenWithProgids"
@@ -63,13 +63,13 @@ foreach ($kind in @('nsis', 'msi')) {
             if ($icon -ne "$directory\icons\$($pair[1]).ico") { throw "${kind}: wrong icon for $($pair[0]): $icon" }
             if (-not (Test-Path -LiteralPath $icon)) { throw "${kind}: missing $icon" }
         }
-        # .crow-project is Crow's own type and opens with it by default.
+        # .crow-project is crow's own type and opens with it by default.
         $project = (Get-ItemProperty -LiteralPath "$classes\.crow-project").'(default)'
         if ($project -ne 'crow.CROW-PROJECT') { throw "${kind}: .crow-project does not open with crow: $project" }
         $command = (Get-ItemProperty -LiteralPath "$classes\crow.JSON\shell\open\command").'(default)'
         if ($command -ne "`"$directory\crow.exe`" `"%1`"") { throw "${kind}: wrong open command: $command" }
         if ($null -eq (Get-ItemProperty -LiteralPath "$classes\Applications\crow.exe\SupportedTypes").'.json') { throw "${kind}: json is not a supported type" }
-        if ((Get-ItemProperty -LiteralPath "$classes\Applications\crow.exe").FriendlyAppName -cne 'Crow') { throw "${kind}: the application is not named Crow" }
+        if ((Get-ItemProperty -LiteralPath "$classes\Applications\crow.exe").FriendlyAppName -cne 'crow') { throw "${kind}: the application is not named crow" }
         # Files chosen to open with crow.exe show the plain document icon, not the program icon.
         $icon = (Get-ItemProperty -LiteralPath "$classes\Applications\crow.exe\DefaultIcon").'(default)'
         if ($icon -ne "$directory\icons\file.ico") { throw "${kind}: wrong icon for files opened with crow: $icon" }
@@ -84,9 +84,9 @@ foreach ($kind in @('nsis', 'msi')) {
         if ($exe -ne "$directory\crow.exe") { throw "${kind}: wrong App Paths target: $exe" }
         if ($null -ne (Get-ItemProperty -LiteralPath $appPath).Path) { throw "${kind}: App Paths sets Path" }
         $link = Get-ChildItem -LiteralPath $menu -Filter 'crow.lnk'
-        if (@($link).Count -ne 1 -or $link.Name -cne 'Crow.lnk') { throw "${kind}: the Start menu shortcut is not named Crow" }
-        if ($kind -eq 'msi' -and (Get-Item -LiteralPath $menu).Name -cne 'Crow') { throw 'msi: the Start menu folder is not named Crow' }
-        if ($kind -eq 'nsis' -and (Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\crow').DisplayName -cne 'Crow') { throw 'nsis: the installed app is not listed as Crow' }
+        if (@($link).Count -ne 1 -or $link.Name -cne 'crow.lnk') { throw "${kind}: the Start menu shortcut is not named crow" }
+        if ($kind -eq 'msi' -and (Get-Item -LiteralPath $menu).Name -cne 'crow') { throw 'msi: the Start menu folder is not named crow' }
+        if ($kind -eq 'nsis' -and (Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\crow').DisplayName -cne 'crow') { throw 'nsis: the installed app is not listed as crow' }
         # A new installation lists crow under the types it opens. For types Windows runs on
         # double-click (BAT, CMD) a listed handler would replace running the script with a question,
         # so those are never listed or registered.
@@ -114,13 +114,13 @@ foreach ($kind in @('nsis', 'msi')) {
             }
             # An installation from before the choices were recorded keeps what it had: the context
             # menu, which was always added, and no listing.
-            Remove-ItemProperty -LiteralPath 'HKCU:\Software\DEEIX\crow' -Name 'ContextMenu', 'FileTypes'
+            Remove-ItemProperty -LiteralPath 'HKCU:\Software\ventpx\crow' -Name 'ContextMenu', 'FileTypes'
             $process = Start-Process -FilePath $setup -ArgumentList "/S /D=$directory" -Wait -PassThru
             if ($process.ExitCode -ne 0) { throw "nsis installation over an earlier version failed: $($process.ExitCode)" }
             if ((& $listed 'json') -or -not (& $inMenu)) { throw 'nsis: an earlier installation did not keep its context menu and listing' }
-            # A running Crow keeps crow.exe and crow-pty.exe open; here only the terminal helper runs,
+            # A running crow keeps crow.exe and crow-pty.exe open; here only the terminal helper runs,
             # until its input closes. The installer then replaces neither and fails, and it waits for
-            # a helper that exits within a few seconds, as after Crow quits.
+            # a helper that exits within a few seconds, as after crow quits.
             $marked = @{}
             foreach ($file in @('crow.exe', 'crow-pty.exe')) {
                 [IO.File]::AppendAllText("$directory/$file", "`0")
@@ -131,7 +131,7 @@ foreach ($kind in @('nsis', 'msi')) {
             $start.RedirectStandardInput = $true
             $start.RedirectStandardOutput = $true
             $helper = [Diagnostics.Process]::Start($start)
-            # Bounded: a silent installation that asked to close Crow would wait for an answer.
+            # Bounded: a silent installation that asked to close crow would wait for an answer.
             $process = [Diagnostics.Process]::Start($setup, "/S /D=$directory")
             if (-not $process.WaitForExit(60000)) {
                 $process.Kill()
@@ -140,7 +140,7 @@ foreach ($kind in @('nsis', 'msi')) {
             }
             if ($process.ExitCode -eq 0) { throw 'nsis: installed over a running terminal helper' }
             foreach ($file in @('crow.exe', 'crow-pty.exe')) {
-                if ((Get-FileHash "$directory/$file").Hash -ne $marked[$file]) { throw "nsis: changed $file while Crow was running" }
+                if ((Get-FileHash "$directory/$file").Hash -ne $marked[$file]) { throw "nsis: changed $file while crow was running" }
             }
             $process = [Diagnostics.Process]::Start($setup, "/S /D=$directory")
             Start-Sleep -Seconds 2
@@ -148,7 +148,7 @@ foreach ($kind in @('nsis', 'msi')) {
             $process.WaitForExit()
             if ($process.ExitCode -ne 0) { throw "nsis installation after the terminal helper exited failed: $($process.ExitCode)" }
             foreach ($file in @('crow.exe', 'crow-pty.exe')) {
-                if ((Get-FileHash "$directory/$file").Hash -ne (Get-FileHash "$root/target/$Target/release/$file").Hash) { throw "nsis: $file was not replaced after Crow quit" }
+                if ((Get-FileHash "$directory/$file").Hash -ne (Get-FileHash "$root/target/$Target/release/$file").Hash) { throw "nsis: $file was not replaced after crow quit" }
             }
         } else {
             $process = Start-Process msiexec.exe -ArgumentList "/i `"$setup`" /qn /norestart ADDLOCAL=ContextMenu INSTALLFOLDER=`"$directory`"" -Wait -PassThru
@@ -217,7 +217,7 @@ foreach ($kind in @('nsis', 'msi')) {
     }
     if (Test-Path -LiteralPath "$classes\crow") { throw "${kind}: uninstall left the URL scheme behind" }
     if (Test-Path -LiteralPath $appPath) { throw "${kind}: uninstall left the App Paths entry behind" }
-    if (Test-Path -LiteralPath (Join-Path $menu 'Crow.lnk')) { throw "${kind}: uninstall left the Start menu shortcut behind" }
+    if (Test-Path -LiteralPath (Join-Path $menu 'crow.lnk')) { throw "${kind}: uninstall left the Start menu shortcut behind" }
 }
-Expand-Archive "$bundle/portable/Crow-$version-$platform-portable.zip" "$work/portable" -Force
+Expand-Archive "$bundle/portable/crow-$version-$platform-portable.zip" "$work/portable" -Force
 if ((Test-Path "$work/portable/crow-installation") -or -not (Test-Path "$work/portable/crow-pty.exe") -or -not (Test-Path "$work/portable/conpty.dll") -or -not (Test-Path "$work/portable/OpenConsole.exe") -or -not (Test-Path "$work/portable/bin/crow") -or -not (Test-Path "$work/portable/crow-watch") -or (Test-Path "$work/portable/crow-server-*") -or -not (Test-Path "$work/portable/data/README.txt")) { throw 'invalid portable layout' }

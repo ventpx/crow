@@ -16,7 +16,7 @@ rustup_home="${RUSTUP_HOME:-$HOME/.rustup}"
 # Only what the build reads is passed on; signing keys stay outside.
 passed=()
 for name in CARGO_INCREMENTAL RUSTUP_TOOLCHAIN TARGET CROW_UPDATE_CHANNELS CROW_UPDATE_PUBLIC_KEY \
-  CROW_REMOTE_SERVERS; do
+  CROW_REMOTE_SERVERS CROW_RELEASE_NOTES_BASE_URL; do
   [[ -n "${!name+set}" ]] && passed+=(--env "$name")
 done
 exec docker run --rm --user "$(id -u):$(id -g)" \

@@ -10,7 +10,8 @@ permissions:
 jobs:
   sign:
     if: >-
-      github.repository == 'DEEIX-AI/Crow' && !github.event.release.draft &&
+      github.repository_id == '1466100744' && vars.CROW_ARCH_REPO_BASE_URL != '' &&
+      !github.event.release.draft &&
       !github.event.release.prerelease && !contains(github.event.release.tag_name, '+') &&
       !contains(github.event.release.tag_name, '-')
     runs-on: ubuntu-24.04
@@ -35,6 +36,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
+          CROW_ARCH_REPO_BASE_URL: ${{ vars.CROW_ARCH_REPO_BASE_URL }}
           CROW_ARCH_SIGNING_FINGERPRINT: ${{ secrets.CROW_ARCH_SIGNING_FINGERPRINT }}
           CROW_ARCH_SIGNING_PRIVATE_KEY: ${{ secrets.CROW_ARCH_SIGNING_PRIVATE_KEY }}
           CROW_ARCH_SIGNING_PASSPHRASE: ${{ secrets.CROW_ARCH_SIGNING_PASSPHRASE }}

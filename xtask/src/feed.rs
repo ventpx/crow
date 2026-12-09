@@ -126,7 +126,7 @@ pub fn write(
 fn parse_name(name: &str, suffix: &str) -> Option<(String, String)> {
     let rest = name
         .strip_prefix("crow-")
-        .or_else(|| name.strip_prefix("Crow-"))?
+        .or_else(|| name.strip_prefix("crow-"))?
         .strip_suffix(suffix)?;
     let (version, arch) = if let Some(version) = rest
         .strip_suffix("-linux-x64")

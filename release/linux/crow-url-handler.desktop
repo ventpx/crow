@@ -1,6 +1,6 @@
 [Desktop Entry]
-Name=Crow
-Comment=Open crow:// links in Crow
+Name=crow
+Comment=Open crow:// links in crow
 Exec=crow %u
 Icon=crow
 Type=Application

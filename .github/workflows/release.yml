@@ -36,7 +36,7 @@ jobs:
   dispatch:
     name: Dispatch release on its tag
     if: >-
-      github.repository == 'DEEIX-AI/Crow'
+      github.repository_id == '1466100744'
       && inputs.release_tag != '' && github.ref_type != 'tag'
     runs-on: ubuntu-24.04
     permissions:
@@ -54,9 +54,9 @@ jobs:
 
   prepare:
     name: Prepare shared inputs
-    # Forks have no signing secrets; the later jobs need this one and are skipped with it.
+    # Only the configured fork can dispatch release jobs. Signing inputs come from its release environment.
     if: >-
-      github.repository == 'DEEIX-AI/Crow'
+      github.repository_id == '1466100744'
       && (inputs.release_tag == '' || github.ref_type == 'tag')
     uses: ./.github/workflows/release-prepare.yml
     with:
@@ -147,7 +147,7 @@ jobs:
           overwrite: true
 
   # The packages do not carry the remote servers: the app downloads the one an SSH host needs
-  # from the update channel. They become release assets here, deployed to crow.si with the rest.
+  # from the matching versioned release. They become release assets here.
   server-assets:
     name: Stage remote servers
     needs: [prepare, remote-servers, windows-servers]
@@ -275,7 +275,7 @@ jobs:
           path: release-assets
           merge-multiple: true
       # One writer creates the draft and SHA256SUMS only after all six targets pass
-      # verification. Publishing the draft, and deploying it to crow.si, remain human steps.
+      # verification. Publishing the draft and deploying to the configured channel remain human steps.
       - name: Upload release assets
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

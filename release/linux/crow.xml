@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Crow's project file type, installed to /usr/share/mime/packages so that file managers open
-     .crow-project files with Crow (crow.desktop lists the type) and show its document icon,
+<!-- crow's project file type, installed to /usr/share/mime/packages so that file managers open
+     .crow-project files with crow (crow.desktop lists the type) and show its document icon,
      installed as hicolor/scalable/mimetypes/application-x-crow-project.svg. -->
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="application/x-crow-project">
-    <comment>Crow project</comment>
-    <comment xml:lang="zh_CN">Crow 项目</comment>
+    <comment>crow project</comment>
+    <comment xml:lang="zh_CN">crow 项目</comment>
     <sub-class-of type="application/json"/>
     <icon name="application-x-crow-project"/>
     <glob pattern="*.crow-project"/>

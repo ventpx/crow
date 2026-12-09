@@ -28,23 +28,23 @@ fn package_names_give_version_and_architecture() {
     }
     assert_eq!(parse_name("crow-0.1.369-x86_64.exe", windows), None);
     assert_eq!(
-        parse_name("Crow-1.2.3-beta.4-linux-x64.AppImage", linux),
+        parse_name("crow-1.2.3-beta.4-linux-x64.AppImage", linux),
         Some(("1.2.3-beta.4".into(), "x86_64".into()))
     );
     assert_eq!(
-        parse_name("Crow-1.2.3-beta.4-windows-x64.msi", ".msi"),
+        parse_name("crow-1.2.3-beta.4-windows-x64.msi", ".msi"),
         Some(("1.2.3-beta.4".into(), "x86_64".into()))
     );
     assert_eq!(
-        parse_name("Crow-1.2.3-linux-arm64.AppImage", linux),
+        parse_name("crow-1.2.3-linux-arm64.AppImage", linux),
         Some(("1.2.3".into(), "aarch64".into()))
     );
     assert_eq!(
-        parse_name("Crow-1.2.3-windows-arm64-setup.exe", windows),
+        parse_name("crow-1.2.3-windows-arm64-setup.exe", windows),
         Some(("1.2.3".into(), "aarch64".into()))
     );
     assert_eq!(
-        parse_name("Crow-1.2.3-beta.4-windows-arm64.msi", ".msi"),
+        parse_name("crow-1.2.3-beta.4-windows-arm64.msi", ".msi"),
         Some(("1.2.3-beta.4".into(), "aarch64".into()))
     );
 }

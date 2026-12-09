@@ -10,8 +10,8 @@ use crow_i18n::Locale;
 #[cfg(test)]
 mod tests;
 
-/// 更新日志所在的地址，其后接语言对应的文件名。
-const NOTES: &str = "https://crow.si/releases/notes/";
+/// 发行版下载与完整更新记录在 fork 的 GitHub Releases。
+const RELEASES: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases");
 
 /// 请求更新日志的等待上限（秒），与请求 appcast 的上限相同：两者是同一站点上大小相近的文件。
 const TIMEOUT: u64 = 15;
@@ -32,30 +32,28 @@ pub enum Scope {
     Since(Option<String>),
 }
 
-/// 返回语言 `locale` 的更新日志的地址。
-pub(crate) fn url(locale: Locale) -> String {
+/// 返回配置的语言更新日志地址，未配置时由界面提供 GitHub Releases 链接。
+fn url(base: Option<&str>, locale: Locale) -> Option<String> {
+    let base = base?.trim_end_matches('/');
+    if !base.starts_with("https://") {
+        return None;
+    }
     let file = match locale {
         Locale::ZhCn => "zh-cn.md",
         Locale::EnUs => "en.md",
     };
-    format!("{NOTES}{file}")
+    Some(format!("{base}/{file}"))
 }
 
-/// 返回语言 `locale` 的下载页地址：不由应用自己更新的安装从这里取得新版本。
+/// 返回下载新版本的地址。
 #[cfg_attr(target_os = "macos", allow(dead_code))]
-pub(crate) fn downloads(locale: Locale) -> &'static str {
-    match locale {
-        Locale::ZhCn => "https://crow.si/zh-cn/downloads",
-        Locale::EnUs => "https://crow.si/downloads",
-    }
+pub(crate) fn downloads(_locale: Locale) -> &'static str {
+    RELEASES
 }
 
-/// 返回语言 `locale` 的、在浏览器中查看完整更新日志的页面地址。
-pub(crate) fn page(locale: Locale) -> &'static str {
-    match locale {
-        Locale::ZhCn => "https://crow.si/zh-cn/downloads#changelog",
-        Locale::EnUs => "https://crow.si/downloads#changelog",
-    }
+/// 返回浏览器中可查看完整更新日志的地址。
+pub(crate) fn page(_locale: Locale) -> &'static str {
+    RELEASES
 }
 
 /// 取回语言 `locale` 的更新日志，返回其中 `scope` 范围内各版的 Markdown；`missing` 见
@@ -64,7 +62,8 @@ pub(crate) fn page(locale: Locale) -> &'static str {
 /// 等待网络应答，在后台线程调用。请求失败、应答超过 [`MAX_LENGTH`] 或内容不是更新日志时返回
 /// `None`。
 pub(crate) fn load(locale: Locale, scope: &Scope, missing: &str) -> Option<String> {
-    let bytes = crate::web::fetch(&url(locale), TIMEOUT, Some(MAX_LENGTH as u64)).ok()?;
+    let address = url(option_env!("CROW_RELEASE_NOTES_BASE_URL"), locale)?;
+    let bytes = crate::web::fetch(&address, TIMEOUT, Some(MAX_LENGTH as u64)).ok()?;
     let text = std::str::from_utf8(&bytes).ok()?;
     select(text, scope, crow_version::VERSION, missing)
 }

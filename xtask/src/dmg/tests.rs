@@ -1,4 +1,4 @@
-//! `dmg` 的测试：`Info.plist` 中的文档类型、「在 Crow 中打开」服务和 `crow` 协议的声明，以及
+//! `dmg` 的测试：`Info.plist` 中的文档类型、「在 crow 中打开」服务和 `crow` 协议的声明，以及
 //! 各语言的服务名。
 
 use super::*;
@@ -10,7 +10,7 @@ fn info_plist_declares_the_open_service_for_text_files_and_folders() {
     let service = &plist[start..];
     let service = &service[..service.find("</array>\n\t<key>").unwrap()];
     for want in [
-        "<string>Open in Crow</string>",
+        "<string>Open in crow</string>",
         "<key>NSMessage</key>\n\t\t\t<string>openInCrow</string>",
         // 声明了 `NSRequiredContext` 的服务安装后即启用。
         "<key>NSRequiredContext</key>\n\t\t\t<dict/>",
@@ -40,7 +40,7 @@ fn info_plist_declares_the_open_service_for_text_files_and_folders() {
     }
 }
 
-/// `Info.plist` 声明 `crow` 协议，`crow://` 链接交给 Crow 打开。
+/// `Info.plist` 声明 `crow` 协议，`crow://` 链接交给 crow 打开。
 #[test]
 fn info_plist_declares_the_crow_url_scheme() {
     let plist = info_plist("1.2.3", &sparkle::UpdateConfig::default(), "arm64");
@@ -56,7 +56,7 @@ fn info_plist_declares_the_crow_url_scheme() {
     );
 }
 
-/// 回归：只声明任意文件（`public.data`）时，访达的「打开方式」不列出 Crow。
+/// 回归：只声明任意文件（`public.data`）时，访达的「打开方式」不列出 crow。
 #[test]
 fn info_plist_declares_the_types_crow_opens() {
     let plist = info_plist("1.2.3", &sparkle::UpdateConfig::default(), "arm64");
@@ -82,11 +82,11 @@ fn info_plist_declares_the_types_crow_opens() {
             "{kind}"
         );
     }
-    // 只有按扩展名的一项可成为默认的打开方式，Crow 的项目文件归 Crow 所有，其余都是候选。
+    // 只有按扩展名的一项可成为默认的打开方式，crow 的项目文件归 crow 所有，其余都是候选。
     assert_eq!(types.matches("<string>Default</string>").count(), 1);
     assert_eq!(types.matches("<string>Owner</string>").count(), 1);
     assert_eq!(types.matches("<string>Alternate</string>").count(), 4);
-    assert!(types.contains("<string>com.deeix.crow.project</string>"));
+    assert!(types.contains("<string>io.github.ventpx.crow.project</string>"));
     let exported = &plist[plist.find("<key>UTExportedTypeDeclarations</key>").unwrap()..];
     assert!(exported.contains("<string>crow-project</string>"));
 }
@@ -98,8 +98,8 @@ fn services_menu_titles_are_written_for_each_language() {
     let read = |language: &str| {
         std::fs::read_to_string(dir.join(format!("{language}.lproj/ServicesMenu.strings"))).unwrap()
     };
-    assert_eq!(read("en"), "\"Open in Crow\" = \"Open in Crow\";\n");
-    assert_eq!(read("zh-Hans"), "\"Open in Crow\" = \"在 Crow 中打开\";\n");
+    assert_eq!(read("en"), "\"Open in crow\" = \"Open in crow\";\n");
+    assert_eq!(read("zh-Hans"), "\"Open in crow\" = \"在 crow 中打开\";\n");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -524,14 +524,17 @@ impl SettingsPage {
                 group(t!("settings-group-updates"), vec![S::Updates]),
                 group(
                     t!("settings-group-links"),
-                    vec![
+                    [
                         S::ReleaseNotes,
                         S::Website,
                         S::Repository,
                         S::Community,
                         S::Sponsor,
                         S::License,
-                    ],
+                    ]
+                    .into_iter()
+                    .filter(|&setting| super::about::about_value(setting).is_some())
+                    .collect(),
                 ),
             ],
         }

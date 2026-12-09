@@ -14,13 +14,13 @@ mod finder;
 /// 应用的标识。
 ///
 /// 系统按这个标识区分应用（权限、默认打开方式、Launch Services）。
-const BUNDLE_ID: &str = "com.deeix.crow";
+const BUNDLE_ID: &str = "io.github.ventpx.crow";
 
 /// 应用的显示名：菜单栏、访达、程序坞、「打开方式」和更新窗口里写的名字，也是 dmg 的卷名。
 ///
 /// 应用包（`crow.app`）、可执行文件和命令行命令仍是小写的 `crow`；访达按 `CFBundleDisplayName`
 /// 显示应用的名字，不显示包名。
-const APP_NAME: &str = "Crow";
+const APP_NAME: &str = "crow";
 
 /// 构建 release，组成临时签名（ad-hoc）的 `target/release/bundle/crow.app`，返回路径和版本号。
 ///
@@ -668,11 +668,11 @@ fn write_png(path: &Path, pixels: &crow_preview::image::Pixels) -> Result<(), St
 }
 
 /// 访达「服务」菜单中的服务名，也是 `ServicesMenu.strings` 中各语言译文的键。
-const SERVICE_TITLE: &str = "Open in Crow";
+const SERVICE_TITLE: &str = "Open in crow";
 
 /// 写入各语言的服务名（`<语言>.lproj/ServicesMenu.strings`），系统按用户的首选语言显示。
 fn write_services_menu(resources: &Path) -> Result<(), String> {
-    for (language, title) in [("en", SERVICE_TITLE), ("zh-Hans", "在 Crow 中打开")] {
+    for (language, title) in [("en", SERVICE_TITLE), ("zh-Hans", "在 crow 中打开")] {
         let dir = resources.join(format!("{language}.lproj"));
         std::fs::create_dir_all(&dir).map_err(|e| format!("{}：{e}", dir.display()))?;
         let file = dir.join("ServicesMenu.strings");
@@ -934,15 +934,15 @@ const TEXT_EXTENSIONS: &[&str] = &[
     "zsh",
 ];
 
-/// Crow 的项目文件（`.crow-project`）的系统类型，由本应用声明（见 [`exported_types`]）。
-const PROJECT_TYPE: &str = "com.deeix.crow.project";
+/// crow 的项目文件（`.crow-project`）的系统类型，由本应用声明（见 [`exported_types`]）。
+const PROJECT_TYPE: &str = "io.github.ventpx.crow.project";
 
-/// 生成 `UTExportedTypeDeclarations` 的各项：Crow 的项目文件，遵从 `public.json`。
+/// 生成 `UTExportedTypeDeclarations` 的各项：crow 的项目文件，遵从 `public.json`。
 fn exported_types() -> String {
     format!(
         "\t\t<dict>\n\
          \t\t\t<key>UTTypeIdentifier</key>\n\t\t\t<string>{PROJECT_TYPE}</string>\n\
-         \t\t\t<key>UTTypeDescription</key>\n\t\t\t<string>Crow Project</string>\n\
+         \t\t\t<key>UTTypeDescription</key>\n\t\t\t<string>crow Project</string>\n\
          \t\t\t<key>UTTypeIconFile</key>\n\t\t\t<string>{PROJECT_ICON}</string>\n\
          \t\t\t<key>UTTypeConformsTo</key>\n\t\t\t<array>\n\
          \t\t\t\t<string>public.json</string>\n\t\t\t</array>\n\
@@ -956,12 +956,12 @@ fn exported_types() -> String {
 
 /// 生成 `CFBundleDocumentTypes` 的各项，访达的「打开方式」只列出声明了具体类型的应用。
 ///
-/// 文本按系统类型和扩展名各声明一次（系统不认识的扩展名没有类型），另有 Crow 能预览的
+/// 文本按系统类型和扩展名各声明一次（系统不认识的扩展名没有类型），另有 crow 能预览的
 /// PDF、EPUB。任意文件（`public.data`）只为能拖到程序坞的图标上。按扩展名的一项等级是
-/// `Default`，Crow 的项目文件是 `Owner`，其余是 `Alternate`。
+/// `Default`，crow 的项目文件是 `Owner`，其余是 `Alternate`。
 ///
 /// 文本的系统类型除 `public.text` 外还列出常见的文本子类型，以及不遵从 `public.text` 的属性
-/// 列表和日志，使访达的「全部更改」和 `duti` 能把 Crow 设为这些类型的默认打开方式。
+/// 列表和日志，使访达的「全部更改」和 `duti` 能把 crow 设为这些类型的默认打开方式。
 fn document_types() -> String {
     let text = [
         "public.plain-text",
@@ -995,7 +995,7 @@ fn document_types() -> String {
         document_type("Document", "Viewer", "Alternate", types, &documents),
         document_type("Document", "Editor", "Alternate", types, &["public.data"]),
         document_type("Folder", "Editor", "Alternate", types, &["public.folder"]),
-        document_type("Crow Project", "Editor", "Owner", types, &[PROJECT_TYPE]).icon(PROJECT_ICON),
+        document_type("crow Project", "Editor", "Owner", types, &[PROJECT_TYPE]).icon(PROJECT_ICON),
     ]
     .iter()
     .map(DocumentType::plist)
@@ -1062,7 +1062,7 @@ fn document_type<'a>(
 /// 生成 `Info.plist`；`arch` 是应用的架构（`arm64` 或 `x86_64`），决定请求哪一份 appcast。
 ///
 /// `CFBundleDocumentTypes` 见 [`document_types`]；`CFBundleURLTypes` 声明 `crow://` 链接。
-/// `NSServices` 声明一项服务「在 Crow 中打开」（见 [`SERVICE_TITLE`]），只针对文本文件
+/// `NSServices` 声明一项服务「在 crow 中打开」（见 [`SERVICE_TITLE`]），只针对文本文件
 /// （`public.text`）和文件夹，由应用委托处理，声明了 `NSRequiredContext`，安装后即启用；不安装
 /// 扩展，也不修改任何文件类型的默认打开方式。
 fn info_plist(version: &str, updates: &sparkle::UpdateConfig, arch: &str) -> String {

@@ -7,7 +7,7 @@ Actions=openWithCrow;
 X-KDE-Priority=TopLevel
 
 [Desktop Action openWithCrow]
-Name=Open with Crow
-Name[zh_CN]=通过 Crow 打开
+Name=Open with crow
+Name[zh_CN]=通过 crow 打开
 Icon=crow
 Exec=crow %F

@@ -271,7 +271,7 @@ pub enum Setting {
     Website,
     /// 「关于」页的源代码仓库（GitHub）链接。
     Repository,
-    /// 「关于」页的社区群组（Telegram）链接。
+    /// 「关于」页的社区链接。
     Community,
     /// 「关于」页的赞助页链接。
     Sponsor,

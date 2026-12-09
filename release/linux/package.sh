@@ -11,7 +11,10 @@ deb_version="${version//-/~}"
 release="$root/target/$target/release"
 bundle="$release/bundle"
 tools="$root/target/release-tools"
-stem="Crow-$version-$platform"
+stem="crow-$version-$platform"
+: "${CROW_DEB_MAINTAINER:?CROW_DEB_MAINTAINER is required for Debian packaging}"
+[[ $CROW_DEB_MAINTAINER != *$'\n'* && $CROW_DEB_MAINTAINER != *$'\r'* ]] ||
+  { echo 'CROW_DEB_MAINTAINER must fit on one line' >&2; exit 1; }
 workdir="$(mktemp -d)"
 trap 'rm -rf "$workdir"' EXIT
 appdir="$workdir/crow.AppDir"
@@ -43,8 +46,8 @@ Version: $deb_version
 Section: editors
 Priority: optional
 Architecture: $deb_arch
-Maintainer: DEEIX-AI <41963680+Noxiven@users.noreply.github.com>
-Homepage: https://crow.si
+Maintainer: $CROW_DEB_MAINTAINER
+Homepage: https://github.com/ventpx/Winc
 Depends: libc6 (>= $GLIBC_FLOOR), libgcc-s1, fontconfig, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libx11-xcb1, libxcb1, libxcursor1, libxi6, libxrandr2, libwayland-client0
 Recommends: fonts-dejavu-core, poppler-utils
 Description: A lighter, faster desktop code editor

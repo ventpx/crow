@@ -80,17 +80,23 @@ fn images_and_html_are_made_inert_outside_code() {
     // 没有结束的反引号是普通文字，其后的内容仍然处理。
     assert_eq!(made("a ` <b>\n"), "a ` &lt;b>\n");
     // 链接、加粗和感叹号不受影响。
-    let plain = "- **加粗**、[链接](https://crow.si)，完成！\n";
+    let plain = "- **加粗**、[链接](https://example.invalid)，完成！\n";
     assert_eq!(made(plain), plain);
 }
 
 #[test]
-fn each_language_has_its_own_changelog_and_page() {
-    assert_eq!(url(Locale::ZhCn), "https://crow.si/releases/notes/zh-cn.md");
-    assert_eq!(url(Locale::EnUs), "https://crow.si/releases/notes/en.md");
-    assert!(page(Locale::ZhCn).contains("/zh-cn/"));
-    assert!(!page(Locale::EnUs).contains("/zh-cn/"));
-    // 下载页与更新日志同一页，不带跳到更新日志的锚点。
-    assert_eq!(downloads(Locale::ZhCn), "https://crow.si/zh-cn/downloads");
-    assert_eq!(downloads(Locale::EnUs), "https://crow.si/downloads");
+fn configured_notes_match_the_requested_language() {
+    let base = Some("https://updates.example.invalid/notes/");
+    assert_eq!(
+        url(base, Locale::ZhCn).as_deref(),
+        Some("https://updates.example.invalid/notes/zh-cn.md")
+    );
+    assert_eq!(
+        url(base, Locale::EnUs).as_deref(),
+        Some("https://updates.example.invalid/notes/en.md")
+    );
+    assert_eq!(url(None, Locale::EnUs), None);
+    assert_eq!(url(Some("http://localhost"), Locale::EnUs), None);
+    assert_eq!(downloads(Locale::ZhCn), RELEASES);
+    assert_eq!(page(Locale::EnUs), RELEASES);
 }

@@ -26,6 +26,9 @@ jobs:
     timeout-minutes: 60
     env:
       CARGO_INCREMENTAL: 0
+      CROW_DEB_MAINTAINER: ${{ vars.CROW_DEB_MAINTAINER }}
+      CROW_UPDATE_BASE_URL: ${{ vars.CROW_UPDATE_BASE_URL }}
+      CROW_RELEASE_NOTES_BASE_URL: ${{ vars.CROW_RELEASE_NOTES_BASE_URL }}
       ARCH: ${{ inputs.arch }}
       PLATFORM: linux-${{ inputs.arch }}
       TARGET: ${{ inputs.arch == 'arm64' && 'aarch64-unknown-linux-gnu' || 'x86_64-unknown-linux-gnu' }}
