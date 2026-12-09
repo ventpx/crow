@@ -17,7 +17,7 @@ pub(crate) struct TextViewport {
 }
 
 impl TextViewport {
-    pub(super) fn visit(
+    pub(crate) fn visit(
         &mut self,
         text: &impl Lines,
         key: (DocumentId, u64, usize),

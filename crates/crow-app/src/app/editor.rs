@@ -25,6 +25,7 @@ pub(super) mod paste;
 pub(super) mod scrollbar;
 pub(super) mod sticky;
 pub(super) mod symbols;
+mod viewport;
 
 /// 编辑区跨帧复用的缓存和待采用的计算结果。
 pub(crate) struct EditorCaches {
@@ -38,7 +39,7 @@ pub(crate) struct EditorCaches {
     pub(crate) minimap: std::cell::RefCell<crate::view::MinimapCache>,
     /// 各窗格最近绘制的大文件行前缀及缓冲区。
     pub(crate) text_viewports: std::cell::RefCell<
-        std::collections::HashMap<crow_editor::panes::PaneId, crate::view::TextViewport>,
+        std::collections::HashMap<crow_editor::panes::PaneId, viewport::TextViewport>,
     >,
     /// 可见行的词法结果缓冲，由同一窗口的窗格依次复用。
     pub(crate) visible_tokens: Vec<Vec<crow_syntax::Token>>,

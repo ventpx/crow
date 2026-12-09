@@ -13,9 +13,6 @@ mod placeholder;
 pub(super) mod places;
 mod ruler;
 mod sticky;
-mod viewport;
-
-pub(crate) use viewport::TextViewport;
 
 pub(in crate::view) use area::{blame_ages, draw_blame_cell};
 
