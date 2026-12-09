@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare Crow CPU and GPU PNG snapshots and require a GPU execution marker."""
+"""Compare crow CPU and GPU PNG snapshots and require a GPU execution marker."""
 
 import argparse
 import hashlib

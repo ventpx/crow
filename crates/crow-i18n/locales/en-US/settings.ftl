@@ -63,9 +63,9 @@ settings-group-interface = Interface
 settings-group-links = Links
 settings-group-integration = System Integration
 settings-explorer-menu = Explorer Context Menu
-settings-explorer-menu-desc = Add an entry that opens files and folders in Crow to their context menus
+settings-explorer-menu-desc = Add an entry that opens files and folders in crow to their context menus
 settings-file-associations = Associate File Types
-settings-file-associations-desc = List Crow among the programs for source and text files
+settings-file-associations-desc = List crow among the programs for source and text files
 settings-group-settings-file = Settings File
 settings-export = Export Settings
 settings-export-desc = Save settings and shortcuts to a file for another device
@@ -304,8 +304,8 @@ settings-git-staging-area = Staging Area Layout
 settings-git-confirm-commit-all = Confirm Before Committing All
 settings-git-combined-diff = Combined Diff View
 settings-git-scan-depth = Repository Search Depth
-settings-terminal-prompt = Crow Prompt
-settings-terminal-git-editor = Edit Commit Messages in Crow
+settings-terminal-prompt = crow Prompt
+settings-terminal-git-editor = Edit Commit Messages in crow
 settings-terminal-shell-integration = Shell Integration
 settings-terminal-mark-errors = Mark Command Errors
 settings-terminal-application-priority = Terminal Application Priority
@@ -320,8 +320,8 @@ settings-key-matches-show = Show { $count }
 settings-auto-save-desc = Save changes when switching tabs, the terminal, or apps
 settings-hot-exit-desc = Quit without asking to save; restore unsaved changes on next launch
 settings-close-without-saving-desc = Close tabs with unsaved changes without asking
-settings-confirm-close-desc = Ask before closing a window or quitting Crow
-settings-quit-on-last-window-close-desc = Quit Crow when the last window closes instead of keeping it in the Dock
+settings-confirm-close-desc = Ask before closing a window or quitting crow
+settings-quit-on-last-window-close-desc = Quit crow when the last window closes instead of keeping it in the Dock
 settings-close-when-empty-desc = Close a window without a folder when its last tab is closed
 settings-restore-folder-desc = Reopen the last folder or files and their tabs on launch
 settings-startup-view-desc = What launch and new windows open when nothing is restored
@@ -472,7 +472,7 @@ settings-release-notes-view = View
 settings-updates-off = In-app updates aren’t available in this build
 settings-updates-idle = Not checked yet
 settings-updates-checking = Checking for updates…
-settings-updates-latest = Crow is up to date
+settings-updates-latest = crow is up to date
 settings-updates-found = A new version is available: { $version }
 settings-updates-found-download = Version { $version } is available. Click Update in the status bar to open the downloads page
 settings-updates-found-pacman = Version { $version } is available. Run sudo pacman -Syu to update
@@ -481,11 +481,11 @@ settings-updates-failed = Couldn’t check for updates. Try again later.
 settings-updates-failed-because = Couldn’t check for updates: { $reason }
 settings-updates-downloading = Downloading { $version }: { $percent }%
 settings-updates-ready = { $platform ->
-    [windows] { $version } is downloaded. It installs when you restart or quit Crow.
-   *[other] { $version } is installed. Restart Crow to use it.
+    [windows] { $version } is downloaded. It installs when you restart or quit crow.
+   *[other] { $version } is installed. Restart crow to use it.
 }
 settings-updates-install-failed = Couldn’t install the update: { $error }
-settings-updates-error-location = Couldn’t tell where Crow is installed
+settings-updates-error-location = Couldn’t tell where crow is installed
 settings-updates-error-write = Couldn’t write to “{ $path }”: { $error }
 settings-updates-error-tool = Couldn’t run curl or wget: { $error }
 settings-updates-error-size = The download has the wrong size ({ $expected } bytes expected, { $actual } received)
@@ -581,16 +581,16 @@ settings-theme-used-when-light = This theme is used when the system appearance i
 
 ## Theme names.
 
-settings-theme-name-crow-day = Crow Daylight
-settings-theme-name-crow-paper = Crow Rice Paper
+settings-theme-name-crow-day = crow Daylight
+settings-theme-name-crow-paper = crow Rice Paper
 settings-theme-name-sky = Clear Sky
 settings-theme-name-paper = Plain Paper
 settings-theme-name-vermilion = Vermilion
 settings-theme-name-mist = Morning Mist
 settings-theme-name-veil-snow = Snow Veil
 settings-theme-name-veil-linen = Linen Veil
-settings-theme-name-crow-night = Crow Night Flight
-settings-theme-name-crow-slate = Crow Distant Hills
+settings-theme-name-crow-night = crow Night Flight
+settings-theme-name-crow-slate = crow Distant Hills
 settings-theme-name-ink = Ink Blue
 settings-theme-name-ember = Ember
 settings-theme-name-midnight = Midnight
