@@ -82,7 +82,7 @@ pub struct Presenter {
 }
 
 impl Presenter {
-    /// Creates the GPU surface before the platform's software presenter is installed.
+    /// Creates the GPU presentation surface for the window.
     ///
     /// # Errors
     ///

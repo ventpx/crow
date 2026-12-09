@@ -27,11 +27,11 @@
 
 ## Overview
 
-winc is a desktop editor built with Rust and [CPUI](https://github.com/DEEIX-AI/cpui), our own UI toolkit. It starts in about a tenth of a second, stays light with large files open, and responds to every keystroke and scroll at once.
+winc is a desktop editor built with Rust and [CPUI](https://github.com/DEEIX-AI/cpui), our own UI toolkit. It edits large files using viewport-based drawing and handles keyboard and pointer input in its native window.
 
 Winc is pronounced /wɪŋk/, like *wink*. 
 
-A blink takes 100–400 ms; Winc goes from a cold start to its first frame in 95 ms, ready in the wink of an eye.
+The upstream macOS measurements below are the reference for this renderer migration.
 
 | Measure | Result |
 | --- | --- |
@@ -41,7 +41,7 @@ A blink takes 100–400 ms; Winc goes from a cold start to its first frame in 95
 | Keystroke to frame | 1.0 ms |
 | Frame time while scrolling | 0.6 ms |
 
-Measured on macOS; results vary with hardware and system load.
+Use `cargo xtask bench` to measure the GPU build on your hardware.
 
 ## Features
 
