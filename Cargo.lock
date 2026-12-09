@@ -3759,6 +3759,7 @@ dependencies = [
  "pollster",
  "wgpu",
  "winit",
+ "zeno",
 ]
 
 [[package]]
@@ -3786,6 +3787,7 @@ dependencies = [
 name = "winc-preview"
 version = "0.0.0"
 dependencies = [
+ "bytemuck",
  "chardetng",
  "encoding_rs",
  "gif",
@@ -3798,6 +3800,7 @@ dependencies = [
  "pulldown-cmark",
  "roxmltree",
  "winc-backend",
+ "winc-gpu-platform",
  "winc-i18n",
  "windows 0.62.2",
  "zeno",

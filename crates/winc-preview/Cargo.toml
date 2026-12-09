@@ -9,6 +9,8 @@ repository.workspace = true
 homepage.workspace = true
 
 [dependencies]
+winc-gpu-platform = { path = "../../vendor/winc-gpu-platform" }
+bytemuck = "1"
 memchr.workspace = true
 png.workspace = true
 zune-jpeg.workspace = true
