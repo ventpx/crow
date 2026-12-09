@@ -27,6 +27,7 @@ fn map_clone(file: &std::fs::File, size: u64) -> Option<Arc<Mmap>> {
 }
 
 #[cfg(target_os = "macos")]
+#[allow(clippy::disallowed_methods, reason = "私有映射快照位于本机临时目录")]
 fn private_clone(file: &std::fs::File) -> std::io::Result<std::fs::File> {
     use std::os::unix::fs::PermissionsExt;
 
