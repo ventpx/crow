@@ -566,7 +566,10 @@ fn bookmarks_jump_list_and_survive_closing_and_restarting() {
     let mut editor = Editor::default();
     assert!(crate::open_session_folder(&mut editor, &session));
     crate::app::restore_at_launch(&mut editor, Some(&session), None);
-    assert_eq!(editor.active().unwrap().bookmark_lines(), [1, 3]);
+    let mut reopened = App::for_test(editor, Config::default());
+    reopened.load_at_launch(Vec::new());
+    reopened.poll_loads();
+    assert_eq!(reopened.editor.active().unwrap().bookmark_lines(), [1, 3]);
 
     app.run_action(Action::ClearBookmarks);
     assert!(app.editor.active().unwrap().bookmark_lines().is_empty());

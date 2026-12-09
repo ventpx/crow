@@ -286,6 +286,13 @@ impl Editor {
             hex: doc.reads_as_hex(),
             encoding: doc.chosen_encoding(),
             new: doc.reads_as_new(),
+            language: doc.chosen_language(),
+            saved_folds: doc
+                .path
+                .as_ref()
+                .and_then(|path| self.folds.get(path))
+                .cloned(),
+            tab_width: self.tab_width,
             progress: ReadProgress::default(),
         })
     }
@@ -299,16 +306,21 @@ impl Editor {
     pub fn finish_load(&mut self, loaded: LoadedFile) -> Option<usize> {
         let index = self.index_of(loaded.id)?;
         let doc = &mut self.documents[index];
-        if !doc.is_pending() || doc.path.as_deref() != Some(loaded.path.as_path()) {
+        if !doc.is_pending()
+            || doc.path != loaded.document.path
+            || doc.reads_as_text() != loaded.as_text
+            || doc.reads_as_hex() != loaded.hex
+            || doc.chosen_encoding() != loaded.encoding
+            || doc.chosen_language().map(|language| language.id) != loaded.language
+        {
             return None;
         }
         // 读取发出之后才由命令行给出的标签（见 `open_tab_or_new`）同样按新文件换入。
-        let new = (loaded.new || doc.reads_as_new()) && loaded.opened.creatable();
-        let mut fresh = match new {
-            true => Document::new_file(loaded.id, loaded.path, loaded.opened),
-            false => Document::from_opened(loaded.id, loaded.path, loaded.opened),
+        let mut fresh = if loaded.new || doc.reads_as_new() {
+            loaded.new_file.unwrap_or(loaded.document)
+        } else {
+            loaded.document
         };
-        fresh.keep_chosen(loaded.encoding);
         // 可预览的文件按该类文件最近一次选择的方式显示。
         let kind = fresh.preview_kind();
         let mode = kind.map_or(PreviewMode::Source, |k| self.preview_defaults[k as usize]);
@@ -316,7 +328,11 @@ impl Editor {
             fresh.set_preview_mode(mode);
         }
         adopt_bookmarks(&mut self.bookmarks, &mut fresh);
-        adopt_folds(&mut self.folds, &mut fresh, self.tab_width);
+        if let Some(path) = fresh.path.as_ref().filter(|_| fresh.unsupported.is_none())
+            && self.folds.get(path) == loaded.saved_folds.as_ref()
+        {
+            self.folds.remove(path);
+        }
         replace_document(doc, fresh);
         Some(index)
     }
@@ -828,18 +844,6 @@ fn adopt_bookmarks(bookmarks: &mut BookmarkMap, document: &mut Document) {
 /// 各文件中折叠的块（开头行，末尾行），键为路径。
 pub type FoldMap = std::collections::BTreeMap<PathBuf, Vec<(usize, usize)>>;
 
-/// 文档 `document` 能显示文本时，把 `folds` 中该文件折叠的块移入文档（见
-/// [`Document::restore_folds`]）。
-fn adopt_folds(folds: &mut FoldMap, document: &mut Document, tab_width: usize) {
-    if document.unsupported.is_some() {
-        return;
-    }
-    if let Some(saved) = document.path.as_ref().and_then(|p| folds.remove(p)) {
-        let tab_width = document.tab_width(tab_width);
-        document.restore_folds(&saved, tab_width);
-    }
-}
-
 /// 在 `folds` 中记下 `path` 折叠的块；没有折叠的块时去掉该文件。
 fn keep_folds(folds: &mut FoldMap, path: &Path, folded: Vec<(usize, usize)>) {
     if folded.is_empty() {
@@ -874,6 +878,9 @@ pub struct LoadJob {
     encoding: Option<Encoding>,
     /// 文件不存在时是否成为新文件（见 [`Editor::open_tab_or_new`]）。
     new: bool,
+    language: Option<&'static crow_syntax::Language>,
+    saved_folds: Option<Vec<(usize, usize)>>,
+    tab_width: usize,
     progress: ReadProgress,
 }
 
@@ -890,43 +897,75 @@ impl LoadJob {
 
     /// 读取文件；耗时与文件大小成正比，在后台线程上调用。
     pub fn run(self) -> LoadedFile {
+        let opened = match self.hex {
+            true => Document::read_hex(&self.path),
+            false => Document::read(
+                &self.path,
+                self.as_text,
+                self.encoding,
+                Some(&self.progress),
+            ),
+        };
+        self.finish(opened)
+    }
+
+    fn finish(self, opened: Opened) -> LoadedFile {
+        let missing = opened.missing();
+        let new_file = opened.creatable().then(|| {
+            let mut fresh =
+                Document::new_file(self.id, self.path.clone(), opened.new_file_config());
+            fresh.keep_chosen(self.encoding);
+            fresh
+        });
+        let mut document = Document::from_opened(self.id, self.path, opened);
+        document.keep_chosen(self.encoding);
+        if let Some(language) = self.language {
+            document.choose_language(language);
+        }
+        if let Some(saved) = &self.saved_folds {
+            let tab_width = document.tab_width(self.tab_width);
+            document.restore_folds(saved, tab_width);
+        }
         LoadedFile {
-            opened: match self.hex {
-                true => Document::read_hex(&self.path),
-                false => Document::read(
-                    &self.path,
-                    self.as_text,
-                    self.encoding,
-                    Some(&self.progress),
-                ),
-            },
             id: self.id,
-            path: self.path,
-            encoding: self.encoding,
+            document,
+            new_file,
+            missing,
             new: self.new,
+            as_text: self.as_text,
+            hex: self.hex,
+            encoding: self.encoding,
+            language: self.language.map(|language| language.id),
+            saved_folds: self.saved_folds,
         }
     }
 }
 
-/// 后台读取完成的文件，交给 [`Editor::finish_load`]。
+/// 后台构造的文档，交给 [`Editor::finish_load`]。
 pub struct LoadedFile {
     id: DocumentId,
-    path: PathBuf,
-    opened: Opened,
-    encoding: Option<Encoding>,
-    /// 文件不存在时是否成为新文件（见 [`Editor::open_tab_or_new`]）。
+    document: Document,
+    new_file: Option<Document>,
+    missing: bool,
     new: bool,
+    as_text: bool,
+    hex: bool,
+    encoding: Option<Encoding>,
+    language: Option<&'static str>,
+    saved_folds: Option<Vec<(usize, usize)>>,
 }
 
 impl LoadedFile {
     /// 读到的文件已不存在时返回它的路径：调用方据此清理别处记着的这个文件。
     pub fn missing(&self) -> Option<&Path> {
-        self.opened.missing().then_some(self.path.as_path())
+        self.missing
+            .then_some(self.document.path.as_deref())
+            .flatten()
     }
 
     /// 文件不存在、换入后成为新文件（见 [`Editor::open_tab_or_new`]）。
     pub fn new_file(&self) -> bool {
-        self.new && self.opened.creatable()
+        self.new && self.new_file.is_some()
     }
 }
 
@@ -940,7 +979,11 @@ fn replace_document(slot: &mut Document, mut fresh: Document) {
     if fresh.path == slot.path {
         fresh.opened_path = slot.opened_path.take();
     }
-    if let Some(language) = slot.chosen_language() {
+    if let Some(language) = slot.chosen_language()
+        && !fresh
+            .chosen_language()
+            .is_some_and(|chosen| std::ptr::eq(chosen, language))
+    {
         fresh.choose_language(language);
     }
     if let (Some(old), Some(new)) = (slot.diff.as_deref(), fresh.diff.as_deref_mut()) {

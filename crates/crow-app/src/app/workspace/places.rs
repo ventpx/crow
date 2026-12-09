@@ -110,7 +110,7 @@ impl App {
         set_scroll_line(doc, row as f64);
     }
 
-    /// 启动时调用：命令行上给出的文件已经读好，各自回到上次的位置；指定了行号的不动。
+    /// 启动时回到已恢复文档上次的位置。待后台读取的文件在换入时恢复位置。
     pub(crate) fn restore_text_places(&mut self) {
         for index in 0..self.editor.documents.len() {
             self.restore_text_place(index);

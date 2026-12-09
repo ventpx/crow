@@ -128,9 +128,8 @@ fn session_is_saved_on_exit_and_restored_next_time() {
         .collect();
     assert_eq!(reopened, ["main.rs", "Cargo.toml", "config.rs"]);
     assert_eq!(editor.active().unwrap().name(), "Cargo.toml");
-    // 只读了当前标签，其余的切换过去时再读。
-    let pending: Vec<bool> = editor.documents.iter().map(|d| d.is_pending()).collect();
-    assert_eq!(pending, [true, false, true]);
+    // 启动阶段保留占位，窗口收到后台结果时换入当前标签。
+    assert!(editor.documents.iter().all(|doc| doc.is_pending()));
     // 运行期间切换目录时恢复的标签都只占位，当前标签交给后台读取，不在事件循环中读文件。
     let mut switched = Editor::default();
     assert!(crate::open_session_folder(&mut switched, &session));
@@ -138,6 +137,15 @@ fn session_is_saved_on_exit_and_restored_next_time() {
     assert!(switched.documents.iter().all(|d| d.is_pending()));
     let mut restored = blank_app(false);
     restored.editor = editor;
+    restored.load_at_launch(Vec::new());
+    restored.poll_loads();
+    let pending: Vec<bool> = restored
+        .editor
+        .documents
+        .iter()
+        .map(|d| d.is_pending())
+        .collect();
+    assert_eq!(pending, [true, false, true]);
     restored.activate_tab(0);
     assert!(!restored.editor.documents[0].is_pending());
     assert!(restored.editor.documents[0].text().line_count() > 0);
@@ -833,6 +841,8 @@ fn a_second_crow_on_the_same_folder_leaves_the_first_ones_backups_alone() {
     );
 
     // 第二个实例中修改并保存：不触碰第一个实例的备份；第二个实例自己不做备份，退出时仍然询问。
+    second.load_at_launch(Vec::new());
+    second.poll_loads();
     second.run(Command::Insert("第二个 ".into()));
     back_up_now(&mut second);
     second.save_active();
@@ -942,7 +952,10 @@ fn folded_blocks_are_restored_with_the_session() {
     let mut editor = Editor::default();
     assert!(crate::open_session_folder(&mut editor, &session));
     crate::app::restore_at_launch(&mut editor, Some(&session), None);
-    assert_eq!(editor.active().unwrap().folded(), folded);
+    let mut next = App::for_test(editor, Config::default());
+    next.load_at_launch(Vec::new());
+    next.poll_loads();
+    assert_eq!(next.editor.active().unwrap().folded(), folded);
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -967,11 +980,16 @@ fn a_large_file_from_the_command_line_is_read_after_the_window_opens() {
     let target = format!("{}:8:3", large.display());
     let args = crate::cli::parse([target.into(), small.into_os_string()]).unwrap();
 
-    // 大文件只开了标签，仍是当前标签；小文件仍然读好了。
+    // 启动阶段只建标签，大文件仍是当前标签。
     let mut editor = Editor::default();
     let opened = crate::open_targets(&mut editor, &args);
     assert!(opened.problems.is_empty());
-    assert!(editor.documents[0].is_pending() && !editor.documents[1].is_pending());
+    assert!(
+        editor
+            .documents
+            .iter()
+            .all(crow_editor::Document::is_pending)
+    );
     assert_eq!(editor.active, Some(0));
 
     // 窗口在后台读好以后跳到命令行给的行和列。
@@ -990,17 +1008,22 @@ fn a_large_file_from_the_command_line_is_read_after_the_window_opens() {
     std::fs::write(&ranged, "abcdef\nghijkl\n").unwrap();
     let parsed = crate::cli::parse([format!("{}#L1C2-L2C3", ranged.display()).into()]).unwrap();
     let mut cold = Editor::default();
-    assert!(crate::open_targets(&mut cold, &parsed).problems.is_empty());
+    let opened = crate::open_targets(&mut cold, &parsed);
+    assert!(opened.problems.is_empty());
+    let mut cold = App::for_test(cold, Config::default());
+    cold.load_at_launch(opened.jumps);
+    cold.poll_loads();
     let selection = |doc: &crow_editor::Document| (doc.selection.anchor, doc.selection.head);
-    assert_eq!(selection(cold.active().unwrap()), (9, 1));
+    assert_eq!(selection(cold.editor.active().unwrap()), (9, 1));
     app.open_files(&parsed.targets);
+    app.poll_loads();
     assert_eq!(selection(app.editor.active().unwrap()), (9, 1));
 
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
-fn restoring_at_launch_leaves_a_large_active_tab_to_the_window() {
+fn restoring_at_launch_leaves_the_active_file_to_the_window() {
     let dir = sample_folder("session-large-active");
     let large = dir.join("big.log");
     write_large_text(&large);
@@ -1021,9 +1044,9 @@ fn restoring_at_launch_leaves_a_large_active_tab_to_the_window() {
     let editor = restored(1);
     assert_eq!(editor.active().unwrap().name(), "big.log");
     assert!(editor.active().unwrap().is_pending());
-    // 当前标签是普通文件：仍然立即读好，第一帧就有内容。
+    // 当前标签是普通文件时同样由窗口安排读取。
     let editor = restored(0);
-    assert!(!editor.active().unwrap().is_pending());
+    assert!(editor.active().unwrap().is_pending());
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -1041,6 +1064,8 @@ fn waiting_quits_once_the_files_are_closed_and_leaves_no_trace() {
     // 临时打开模式不打开项目。
     assert!(editor.workspace.is_none());
     let mut app = App::for_test(editor, Config::default());
+    app.load_at_launch(Vec::new());
+    app.poll_loads();
     app.start_one_off(&args);
     let mut crow = crate::crow::Crow::new(None, None);
     let key = crow.add_detached(app);
@@ -1073,6 +1098,8 @@ fn waiting_asks_about_other_unsaved_files_before_quitting() {
     let mut editor = Editor::default();
     assert!(crate::open_targets(&mut editor, &args).problems.is_empty());
     let mut app = App::for_test(editor, Config::default());
+    app.load_at_launch(Vec::new());
+    app.poll_loads();
     app.start_one_off(&args);
     let mut crow = crate::crow::Crow::new(None, None);
     let key = crow.add_detached(app);

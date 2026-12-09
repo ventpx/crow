@@ -16,7 +16,6 @@ pub(crate) use wrapping::line_breaks;
 pub use wrapping::{LineWindow, WrapJob, WrapKey, WrapResult};
 
 use std::ops::{ControlFlow, Range};
-use std::rc::Rc;
 
 use crow_core::text::{EditBuffer, MAX_LINE_CHARS};
 use crow_core::wrap::{self, Breaks};

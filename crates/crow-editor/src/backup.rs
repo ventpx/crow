@@ -23,7 +23,7 @@ use crow_core::Selection;
 use crow_core::text::LineEnding;
 use ropey::Rope;
 
-use crate::{Document, Editor, Encoding, LoadedFile, Opened};
+use crate::{Document, Editor, Encoding, Opened};
 
 /// 备份文件第一行的前缀，用于识别文件是否由 crow 写出，以及格式版本（当前为 1）。
 const MAGIC: &str = "crow-backup 1 ";
@@ -450,18 +450,15 @@ impl Editor {
                 let plain =
                     !doc.reads_as_text() && !doc.reads_as_hex() && doc.chosen_encoding().is_none();
                 if plain {
-                    let (id, encoding) = (doc.id, None);
                     // 后台读时按规范化的路径记下；经符号链接打开的目录中，标签用链接下的写法。
                     let links = self.workspace.as_ref().map(crate::Workspace::links);
-                    let path = links.and_then(|links| links.logical(&canonical));
+                    let path = links
+                        .and_then(|links| links.logical(&canonical))
+                        .unwrap_or(canonical);
                     // 已经读过的标签保留原样，读到的内容不用。
-                    self.finish_load(LoadedFile {
-                        id,
-                        path: path.unwrap_or(canonical),
-                        opened,
-                        encoding,
-                        new: false,
-                    });
+                    if let Some(job) = self.begin_load(index).filter(|job| job.path == path) {
+                        self.finish_load(job.finish(opened));
+                    }
                 }
                 // 读好之后文件换了位置（规范化的路径变了）时标签仍未读取：就地读。
                 self.load(index);

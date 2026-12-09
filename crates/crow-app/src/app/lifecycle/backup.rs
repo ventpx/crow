@@ -429,20 +429,13 @@ pub(crate) fn restore_prepared(
     restored
 }
 
-/// 启动时恢复上次的现场：同 [`restore_tabs`]，并立即读取当前标签，使第一帧即显示其内容。
-///
-/// 当前标签是大文件时不读，留给窗口在后台读取（见 [`App::load_at_launch`]）。
+/// 启动时恢复上次的现场。磁盘文件留给窗口在后台读取（见 [`App::load_at_launch`]）。
 pub(crate) fn restore_at_launch(
     editor: &mut Editor,
     session: Option<&Session>,
     root: Option<&Path>,
 ) -> Restored {
-    let restored = restore_tabs(editor, session, root);
-    let path = editor.active().and_then(|d| d.path.as_deref());
-    if !path.is_some_and(crow_editor::opens_as_large) {
-        editor.load_active();
-    }
-    restored
+    restore_tabs(editor, session, root)
 }
 
 /// 恢复之前在后台一并读好的备份正文和对应文件的上限（字节，按文件大小合计 64 MiB）。

@@ -1,5 +1,7 @@
 //! 文档上的折叠：能折叠的块、折叠和展开的命令、光标避开折起来的行、按搜索结果过滤行。
 
+use std::sync::Arc;
+
 use super::*;
 
 impl Document {
@@ -42,12 +44,12 @@ impl Document {
 
     /// 返回整个文件可折叠的块，按（版本号、Tab 宽度）缓存，连续执行多次折叠命令时不必重算；
     /// 返回的是缓存的共享引用，不复制整张列表。
-    pub fn fold_ranges(&mut self, tab_width: usize) -> Rc<[FoldRange]> {
+    pub fn fold_ranges(&mut self, tab_width: usize) -> Arc<[FoldRange]> {
         let key = (self.revision, tab_width);
         if let Some((cached, ranges)) = &self.fold_cache
             && *cached == key
         {
-            return Rc::clone(ranges);
+            return Arc::clone(ranges);
         }
         // 先把高亮状态推进到文件末尾，才能知道哪些行在多行字符串里。
         let last = self.text.line_count().saturating_sub(1);
@@ -56,9 +58,9 @@ impl Document {
         let language = self.highlighter.language();
         let (text, highlighter) = (&self.text, &mut self.highlighter);
         let mut quoted = |line| crate::document::starts_quoted(highlighter, text, line);
-        let ranges: Rc<[FoldRange]> =
+        let ranges: Arc<[FoldRange]> =
             scopes::fold_ranges(text, language, tab_width, &mut quoted).into();
-        self.fold_cache = Some((key, Rc::clone(&ranges)));
+        self.fold_cache = Some((key, Arc::clone(&ranges)));
         ranges
     }
 

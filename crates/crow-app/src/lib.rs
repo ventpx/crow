@@ -473,7 +473,7 @@ pub(crate) struct Opened {
 ///
 /// 只给出文件时不打开其所在的目录；带位置的目标（`文件:行` 等）选中该处。
 /// 不存在的文件打开为新文件，保存时才写入磁盘（见 [`Editor::open_tab_or_new`]）。
-/// 大文件只开标签不读取，留给窗口在后台读取（见 [`App::load_at_launch`]）。临时打开（`--wait`、
+/// 文件只开标签不读取，留给窗口在后台读取（见 [`App::load_at_launch`]）。临时打开（`--wait`、
 /// `-`）时不接受目录。远端的目标（`ssh://`）跳过：连接之后才能打开，见 [`cli::remote_open`]。
 pub(crate) fn open_targets(editor: &mut Editor, args: &cli::Args) -> Opened {
     let mut problems = Vec::new();
@@ -529,21 +529,8 @@ pub(crate) fn open_targets(editor: &mut Editor, args: &cli::Args) -> Opened {
             continue;
         }
         let index = editor.open_tab_or_new(&target.path);
-        if crow_editor::opens_as_large(&target.path) {
-            if let Some(pos) = target.pos {
-                jumps.push((editor.documents[index].id, pos));
-            }
-            first_file.get_or_insert(index);
-            continue;
-        }
-        editor.load(index);
         if let Some(pos) = target.pos {
-            // 光标停在起点，范围比窗口高时显示起点（同 `App::go_to_target`）。
-            let doc = &mut editor.documents[index];
-            let (start, end) = pos.resolve(doc.text());
-            doc.selection = crow_core::Selection::new(end, start);
-            // 窗口布局完成后再显示目标；普通打开和恢复现场不强制滚动到光标。
-            jumps.push((doc.id, pos));
+            jumps.push((editor.documents[index].id, pos));
         }
         first_file.get_or_insert(index);
     }

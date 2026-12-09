@@ -171,3 +171,23 @@ fn changes_on_disk_while_reading_are_picked_up() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn switching_open_mode_replaces_an_in_flight_read() {
+    let dir = sample_folder("loading-mode");
+    let path = dir.join("test.txt");
+    std::fs::write(
+        &path, "test
+",
+    )
+    .unwrap();
+    let mut app = blank_app(false);
+    let load = open_unloaded(&mut app, &path);
+    app.show_hex_now(load.0);
+    deliver(&mut app, load);
+    let doc = app.editor.active().unwrap();
+    assert!(!doc.is_pending());
+    assert!(doc.hex.is_some());
+    assert!(!app.disk.loads.tickets.is_waiting(&doc.id));
+    let _ = std::fs::remove_dir_all(&dir);
+}

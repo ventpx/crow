@@ -163,6 +163,11 @@ pub struct Opened {
 }
 
 impl Opened {
+    /// 文件不存在时创建空文档需要的配置。
+    pub(crate) fn new_file_config(&self) -> FileConfig {
+        self.config.clone()
+    }
+
     /// 返回后台读好的普通可编辑文本，供应用在打开标签前校验批量编辑。
     pub fn editable_rope(&self) -> Option<&Rope> {
         let OpenedContent::Text(Ok(loaded)) = &self.content else {
@@ -771,10 +776,10 @@ impl Document {
 
     /// 用后台读到文件不存在的 `opened` 建一个对应 `path` 的空文档：新文件，保存时才写入磁盘。
     ///
-    /// 语言按文件名识别，`.editorconfig` 取自 `opened`，自身不访问磁盘。
-    pub(crate) fn new_file(id: DocumentId, path: PathBuf, opened: Opened) -> Self {
+    /// 语言按文件名识别，`config` 是读好的 `.editorconfig`，自身不访问磁盘。
+    pub(crate) fn new_file(id: DocumentId, path: PathBuf, config: FileConfig) -> Self {
         let mut document = Document::empty(id);
-        document.set_path_with(path, opened.config);
+        document.set_path_with(path, config);
         if let Some(eol) = document.editorconfig.end_of_line {
             document.line_ending = eol;
         }
@@ -1308,12 +1313,15 @@ fn load_with(
             let inner = opened.reader()?;
             Rope::from_reader(BufReader::with_capacity(
                 64 << 10,
-                Counted { inner, progress },
+                Counted { inner, progress }.take(LARGE_FILE + 1),
             ))
         }
     };
     let (rope, encoding) = match read {
         Ok(mut rope) => {
+            if rope.len_bytes() as u64 > LARGE_FILE {
+                return Err(io::Error::other(t!("editor-original-changed")).into());
+            }
             if bom {
                 rope.remove(..1);
             }
@@ -1326,7 +1334,13 @@ fn load_with(
         }
         Err(e) if e.kind() == io::ErrorKind::InvalidData => {
             let mut bytes = Vec::with_capacity(size as usize);
-            opened.reader()?.read_to_end(&mut bytes)?;
+            opened
+                .reader()?
+                .take(LARGE_FILE + 1)
+                .read_to_end(&mut bytes)?;
+            if bytes.len() as u64 > LARGE_FILE {
+                return Err(io::Error::other(t!("editor-original-changed")).into());
+            }
             // 二进制文件以文本方式打开：不检测编码，非法字节显示为 U+FFFD。
             if binary {
                 (

@@ -10,7 +10,6 @@ use std::cell::Cell;
 use std::io::{self, BufReader, Read, Write};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 use crow_core::edit::{EditKind, Transaction};
@@ -346,7 +345,7 @@ pub enum DiskChange {
 type ColumnsCache = ((u64, usize), Option<Arc<Columns>>);
 
 /// 按（版本、Tab 宽度）缓存的整个文件可折叠的块，共享给每次折叠命令，不必复制。
-type FoldCache = ((u64, usize), Rc<[FoldRange]>);
+type FoldCache = ((u64, usize), Arc<[FoldRange]>);
 
 /// 按列对齐 CSV、TSV 的文件大小上限（字节，2 MiB）。
 ///

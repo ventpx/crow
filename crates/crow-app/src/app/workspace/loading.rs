@@ -111,13 +111,21 @@ impl App {
 
     /// 第 `index` 个文档尚未读取时在后台读取；正在读取时不重复。
     pub(in crate::app) fn load_in_background(&mut self, index: usize) {
-        let Some(job) = self.editor.begin_load(index) else {
+        let Some(doc) = self
+            .editor
+            .documents
+            .get(index)
+            .filter(|doc| doc.is_pending())
+        else {
             return;
         };
-        let id = job.id();
+        let id = doc.id;
         if self.disk.loads.tickets.is_waiting(&id) {
             return;
         }
+        let Some(job) = self.editor.begin_load(index) else {
+            return;
+        };
         let ticket = self.disk.loads.tickets.issue(id);
         if self.editor.active == Some(index) {
             self.disk.loads.since = Some((id, Instant::now()));
@@ -156,6 +164,10 @@ impl App {
             }
             let created = loaded.new_file();
             let Some(index) = self.editor.finish_load(loaded) else {
+                // 读取期间文件移动或换了打开方式：重新读取仍待加载的标签。
+                if let Some(index) = self.editor.index_of(id) {
+                    self.load_in_background(index);
+                }
                 continue;
             };
             self.wake_hex(index);
