@@ -7,18 +7,16 @@
 use std::f32::consts::{FRAC_PI_2, TAU};
 use std::hash::{Hash, Hasher};
 
-use zeno::{self, Origin, Point, Transform, Vector, Verb};
+use zeno::{self, Point, Transform, Verb};
 
 use crate::cache::FxHasher;
-use crate::draw::canvas::{Canvas, IRect, Stroke};
-use crate::geometry::pixel;
+use crate::draw::canvas::Stroke;
 use crate::{Color, Frame, Rect};
 
 /// The most dashes a path is stroked with: about as many as a frame's worth of time allows.
 const MAX_DASHES: f32 = 100_000.0;
 
-/// How far from the origin, in physical pixels, a path is drawn: beyond, the rasterizer's fixed
-/// point overflows, drawing nothing on some processors and something on others.
+/// Keeps transformed paths within the physical coordinate range used for edge coverage.
 const MAX_COORDINATE: f32 = 8_000_000.0;
 
 /// How overlapping subpaths determine what is inside a filled [`Path`].
@@ -273,7 +271,10 @@ impl<'a> StrokeStyle<'a> {
         stroke.miter_limit(self.miter_limit);
         // Dashing walks the whole path however little of it shows: too many dashes stroke solid.
         let period: f32 = self.dashes.iter().sum();
-        let length: f32 = points.windows(2).map(|p| (p[1].x - p[0].x).hypot(p[1].y - p[0].y)).sum();
+        let length: f32 = points
+            .windows(2)
+            .map(|p| (p[1].x - p[0].x).hypot(p[1].y - p[0].y))
+            .sum();
         if !self.dashes.is_empty() && length / period <= MAX_DASHES {
             scaled_dashes.clear();
             scaled_dashes.extend(self.dashes.iter().map(|&d| d * scale));
@@ -562,7 +563,11 @@ impl PathList {
     ) -> (u32, u64) {
         let mut h = FxHasher::default();
         path.verbs.iter().for_each(|&v| (v as u8).hash(&mut h));
-        let floats = path.points.iter().flat_map(|p| [p.x, p.y]).chain(dashes.iter().copied());
+        let floats = path
+            .points
+            .iter()
+            .flat_map(|p| [p.x, p.y])
+            .chain(dashes.iter().copied());
         floats
             .chain([color.r, color.g, color.b, color.a])
             .for_each(|f| f.to_bits().hash(&mut h));
@@ -570,7 +575,9 @@ impl PathList {
             Paint::Fill(rule) => rule.hash(&mut h),
             Paint::Stroke(s) => {
                 (s.cap, s.join).hash(&mut h);
-                [s.width, s.miter_limit, s.dash_offset].map(f32::to_bits).hash(&mut h);
+                [s.width, s.miter_limit, s.dash_offset]
+                    .map(f32::to_bits)
+                    .hash(&mut h);
             }
         }
         self.verbs.extend_from_slice(&path.verbs);
@@ -600,16 +607,6 @@ impl PathList {
         };
         frame.draw_path(data, offset, paint, color, clip);
     }
-}
-
-/// Reusable `zeno` buffers owned by the renderer so vector rasterization stays allocation-free.
-#[derive(Default)]
-pub(crate) struct VectorScratch {
-    pub(crate) zeno: zeno::Scratch,
-    pub(crate) mask: Vec<u8>,
-    pub(crate) verbs: Vec<Verb>,
-    pub(crate) points: Vec<Point>,
-    pub(crate) dashes: Vec<f32>,
 }
 
 /// Appends a circular arc approximated with at most 4 cubic Bézier segments (max 90° each).
@@ -729,7 +726,10 @@ pub(crate) fn round_stroke(width: f32, scale: f32) -> zeno::Stroke<'static> {
 }
 
 /// Expands the physical stroke and flattens curves for the GPU winding test.
-#[cfg(all(feature = "gpu", any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+#[cfg(all(
+    feature = "gpu",
+    any(target_os = "macos", target_os = "windows", target_os = "linux")
+))]
 pub(crate) fn gpu_edges(
     path: (&[Point], &[Verb]),
     style: zeno::Style<'_>,
@@ -745,126 +745,12 @@ pub(crate) fn gpu_edges(
         *y += shift.1 as f32;
         *yy += shift.1 as f32;
     }
+    if edges
+        .iter()
+        .flatten()
+        .any(|coordinate| !(coordinate.abs() <= MAX_COORDINATE))
+    {
+        return (Vec::new(), false);
+    }
     (edges, matches!(fill, zeno::Fill::EvenOdd))
-}
-
-/// Computes the exact clipped physical bounds of `path` under `style` and `transform`.
-pub(crate) fn raster_bounds(
-    path: (&[Point], &[Verb]),
-    style: zeno::Style<'_>,
-    transform: Transform,
-    scratch: &mut zeno::Scratch,
-) -> Option<IRect> {
-    if path.1.is_empty() {
-        return None;
-    }
-    let b = scratch.bounds(path, style, Some(transform));
-    // Also false for NaN and infinities.
-    let near = [b.min.x, b.min.y, b.max.x, b.max.y].iter().all(|v| v.abs() <= MAX_COORDINATE);
-    if !near {
-        return None;
-    }
-    let area = IRect {
-        x0: pixel(b.min.x.floor()),
-        y0: pixel(b.min.y.floor()),
-        x1: pixel(b.max.x.ceil()),
-        y1: pixel(b.max.y.ceil()),
-    };
-    (!area.is_empty()).then_some(area)
-}
-
-/// Rasterizes `path` into `scratch.mask` for the visible area `area` (moved by `shift` whole
-/// physical pixels) and composites it onto `canvas`.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn rasterize_to_canvas(
-    canvas: &mut Canvas<'_>,
-    path: (&[Point], &[Verb]),
-    style: zeno::Style<'_>,
-    transform: Transform,
-    shift: (i32, i32),
-    color: u32,
-    area: IRect,
-    zeno: &mut zeno::Scratch,
-    mask: &mut Vec<u8>,
-) {
-    let (w, h) = (area.width(), area.height());
-    let len = w * h;
-    if len == 0 {
-        return;
-    }
-    if mask.len() < len {
-        mask.resize(len, 0);
-    }
-    mask[..len].fill(0);
-    zeno::Mask::with_scratch(path, zeno)
-        .style(style)
-        .transform(Some(transform))
-        .origin(Origin::TopLeft)
-        .size(w as u32, h as u32)
-        .offset(Vector::new(
-            (shift.0 - area.x0) as f32,
-            (shift.1 - area.y0) as f32,
-        ))
-        .render_into(&mut mask[..len], Some(w));
-    canvas.coverage(area, &mask[..len], color, area);
-}
-
-/// Rasterizes [`Stroke`] primitives into an owned coverage mask matching `area`, for `StrokeCache`.
-pub(crate) fn rasterize_stroke_mask(
-    shapes: &[Stroke],
-    width: f32,
-    scale: f32,
-    area: IRect,
-    scratch: &mut VectorScratch,
-) -> Box<[u8]> {
-    let (w, h) = (area.width(), area.height());
-    let mut data = vec![0u8; w * h];
-    write_strokes(shapes, &mut scratch.verbs, &mut scratch.points);
-    let path = (scratch.points.as_slice(), scratch.verbs.as_slice());
-    let transform = Transform::new(scale, 0.0, 0.0, scale, 0.0, 0.0);
-    let style = zeno::Style::Stroke(round_stroke(width, scale));
-    zeno::Mask::with_scratch(path, &mut scratch.zeno)
-        .style(style)
-        .transform(Some(transform))
-        .origin(Origin::TopLeft)
-        .size(w as u32, h as u32)
-        .offset(Vector::new(-area.x0 as f32, -area.y0 as f32))
-        .render_into(&mut data, Some(w));
-    data.into_boxed_slice()
-}
-
-/// Draws [`Stroke`] primitives directly onto `canvas` through `zeno`, moved by `shift` whole
-/// physical pixels and reusing `scratch`.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn draw_strokes_direct(
-    canvas: &mut Canvas<'_>,
-    shapes: &[Stroke],
-    width: f32,
-    scale: f32,
-    shift: (i32, i32),
-    color: u32,
-    clip: IRect,
-    scratch: &mut VectorScratch,
-) {
-    write_strokes(shapes, &mut scratch.verbs, &mut scratch.points);
-    let path = (scratch.points.as_slice(), scratch.verbs.as_slice());
-    let transform = Transform::new(scale, 0.0, 0.0, scale, 0.0, 0.0);
-    let style = zeno::Style::Stroke(round_stroke(width, scale));
-    let Some(bounds) = raster_bounds(path, style, transform, &mut scratch.zeno) else {
-        return;
-    };
-    let Some(v) = canvas.visible(bounds.translate(shift), clip) else {
-        return;
-    };
-    rasterize_to_canvas(
-        canvas,
-        path,
-        style,
-        transform,
-        shift,
-        color,
-        v,
-        &mut scratch.zeno,
-        &mut scratch.mask,
-    );
 }

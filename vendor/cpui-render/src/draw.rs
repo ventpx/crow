@@ -1,4 +1,4 @@
-//! Drawing: the pixel [`canvas`] and the [`frame`] built on it.
+//! Drawing: physical geometry and logical frame commands.
 
 pub(crate) mod canvas;
 pub(crate) mod frame;

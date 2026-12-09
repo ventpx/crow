@@ -1,12 +1,8 @@
-//! A fast hasher, a generational cache and the stroke mask cache.
+//! A fast hasher and a generational cache.
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
-use std::f32::consts::TAU;
 use std::hash::{BuildHasherDefault, Hash, Hasher};
-
-use crate::draw::canvas::{IRect, Stroke, stroke_area};
-use crate::vector::{VectorScratch, rasterize_stroke_mask};
 
 /// `FxHash`, for small internal keys that need no collision resistance.
 #[derive(Default, Clone, Copy)]
@@ -146,101 +142,6 @@ impl<K: Hash + Eq + Copy, V> Generations<K, V> {
                 entry.insert(value)
             }
         }
-    }
-}
-
-/// Soft byte limit of a stroke mask generation.
-const STROKE_CACHE_BYTES: usize = 512 << 10;
-
-/// Largest cached mask in pixels; larger strokes rarely repeat.
-const STROKE_CACHE_MAX_PIXELS: usize = 64 * 64;
-
-/// Steps per physical pixel when quantizing coordinates.
-const QUANTUM: f32 = 64.0;
-
-/// Steps per radian: under 1/64 pixel apart at radius 64.
-const ANGLE_QUANTUM: f32 = 4096.0;
-
-struct StrokeMask {
-    /// Quantized width and shapes, relative to the mask origin, to detect hash collisions.
-    key: Box<[i32]>,
-    /// Width and height in physical pixels.
-    size: (i32, i32),
-    /// Coverage bytes in rows.
-    data: Box<[u8]>,
-}
-
-/// Coverage masks of icon strokes.
-///
-/// Coverage depends only on the quantized shape relative to whole pixels, not on color, so
-/// drawing a mask matches direct stroking.
-pub(crate) struct StrokeCache {
-    /// Keyed by the hash of the quantized shape.
-    masks: Generations<u64, StrokeMask>,
-    /// Scratch for the quantized shape.
-    scratch: Vec<i32>,
-}
-
-impl StrokeCache {
-    pub(crate) fn new() -> Self {
-        Self {
-            masks: Generations::new(STROKE_CACHE_BYTES),
-            scratch: Vec::new(),
-        }
-    }
-
-    /// Returns the mask of `shapes` at pen `width` and its canvas position in physical pixels.
-    ///
-    /// `None` (stroke directly) if `shapes` is empty or too large for `STROKE_CACHE_MAX_PIXELS`.
-    pub(crate) fn get(
-        &mut self,
-        shapes: &[Stroke],
-        width: f32,
-        scale: f32,
-        vector: &mut VectorScratch,
-    ) -> Option<(IRect, &[u8])> {
-        let area = stroke_area(shapes, width, scale)?;
-        if area.pixels() > STROKE_CACHE_MAX_PIXELS {
-            return None;
-        }
-
-        let (ox, oy) = (area.x0 as f32, area.y0 as f32);
-        let q = |v: f32| (v * QUANTUM).round() as i32;
-        let (qx, qy) = (|x: f32| q(x * scale - ox), |y: f32| q(y * scale - oy));
-        let key = &mut self.scratch;
-        key.clear();
-        key.push(q(width * scale));
-        for &shape in shapes {
-            // A spinner's arcs come round again every turn.
-            match shape.wrapped() {
-                Stroke::Line(x0, y0, x1, y1) => key.extend([0, qx(x0), qy(y0), qx(x1), qy(y1)]),
-                Stroke::Circle(cx, cy, r) => key.extend([1, qx(cx), qy(cy), q(r * scale)]),
-                Stroke::Arc(cx, cy, r, from, to) => {
-                    let a = |v: f32| (v * ANGLE_QUANTUM).round() as i32;
-                    let span = (to - from).clamp(0.0, TAU);
-                    key.extend([2, qx(cx), qy(cy), q(r * scale), a(from), a(span)]);
-                }
-            }
-        }
-        let mut hasher = FxHasher::default();
-        key.hash(&mut hasher);
-
-        let mut rasterize = |key: &[i32]| StrokeMask {
-            key: key.into(),
-            size: (area.x1 - area.x0, area.y1 - area.y0),
-            data: rasterize_stroke_mask(shapes, width, scale, area, vector),
-        };
-        let cost = |m: &StrokeMask| {
-            m.data.len() + m.key.len() * 4 + std::mem::size_of::<(u64, StrokeMask)>()
-        };
-        let mask = self.masks.get_or_insert_with(hasher.finish(), cost, || rasterize(key));
-        // Hash collision: replace the mask.
-        if *mask.key != **key {
-            *mask = rasterize(key);
-        }
-        // Equal quantized shapes may differ by a pixel in extent; that edge has no coverage.
-        let at = IRect::new(area.x0, area.y0, mask.size.0, mask.size.1);
-        Some((at, &mask.data))
     }
 }
 

@@ -229,9 +229,9 @@ fn fonts_without_italics_are_slanted_to_the_right() {
 }
 
 #[test]
-fn cached_strokes_look_the_same_as_direct_ones() {
+fn strokes_at_whole_pixel_offsets_match() {
     use std::f32::consts::PI;
-    // Icons whole pixels apart share a mask and match direct stroking.
+    // The shader must produce the same icon at two whole-pixel offsets.
     let icon = |x: f32| {
         [
             Stroke::Circle(x + 6.0, 7.3, 4.5),
@@ -251,16 +251,12 @@ fn cached_strokes_look_the_same_as_direct_ones() {
     }
     let image = renderer.snapshot().unwrap();
 
-    let (w, h) = (image.width as usize, image.height as usize);
-    let mut px = vec![0; w * h];
-    let mut canvas = Canvas::new(&mut px, w, h, w);
-    canvas.fill(background.argb());
-    let all = IRect::new(0, 0, w as i32, h as i32);
-    let mut scratch = crate::vector::VectorScratch::default();
-    for x in [2.25, 22.25] {
-        canvas.stroke(&icon(x), 1.25, 2.0, (0, 0), color.argb(), all, &mut scratch);
+    let width = image.width as usize;
+    for row in image.pixels.chunks_exact(width) {
+        let (left, right) = row.split_at(width / 2);
+        assert_eq!(left, right);
     }
-    assert!(image.pixels == px);
+    assert!(image.pixels.iter().any(|&pixel| pixel != background.argb()));
 }
 
 #[test]
@@ -550,7 +546,10 @@ fn emoji_are_rasterized_once_whatever_the_pen_position() {
 #[test]
 fn hangul_shows_on_windows_in_text_and_outlines() {
     // Skip where the font is not installed.
-    if !text::font_path::windows_fonts().join("malgun.ttf").is_file() {
+    if !text::font_path::windows_fonts()
+        .join("malgun.ttf")
+        .is_file()
+    {
         return;
     }
     let renderer = Renderer::offscreen(10.0, 10.0, 1.0, Color::hex(0)).unwrap();
@@ -566,7 +565,11 @@ fn hangul_shows_on_windows_in_text_and_outlines() {
     }
     let sans = [FontSpec::Generic(crate::GenericFamily::SansSerif)];
     let outlines = crate::OutlineFonts::new();
-    assert!(outlines.glyph(crate::OutlineFont::new(&sans), '가').is_some());
+    assert!(
+        outlines
+            .glyph(crate::OutlineFont::new(&sans), '가')
+            .is_some()
+    );
 }
 
 /// Results for a size do not depend on which nearby size came first.
@@ -699,8 +702,11 @@ fn built_in_fonts_reach_other_weights() {
     const SEMIBOLD: &[u8] = include_bytes!("../../../../assets/fonts/Inter-SemiBold.ttf");
     let set = fonts(&[FontSpec::Bytes(INTER), FontSpec::Bytes(SEMIBOLD)], &[]);
     let renderer = Renderer::offscreen_with(40.0, 40.0, 1.0, Color::hex(0), &set).unwrap();
-    let width =
-        |weight: FontWeight| renderer.font_system().measure(Font::ui(30.0).weight(weight), "H");
+    let width = |weight: FontWeight| {
+        renderer
+            .font_system()
+            .measure(Font::ui(30.0).weight(weight), "H")
+    };
     let regular = width(FontWeight::NORMAL);
     // Semibold is the other font: its own advance, nothing added.
     let semibold = width(FontWeight::SEMIBOLD);
@@ -889,7 +895,13 @@ fn set_fonts_changes_shared_renderers_too() {
                 all,
             );
         });
-        renderer.snapshot().unwrap().pixels.iter().map(|p| p & 0xff).sum::<u32>()
+        renderer
+            .snapshot()
+            .unwrap()
+            .pixels
+            .iter()
+            .map(|p| p & 0xff)
+            .sum::<u32>()
     };
     let heavier = ink(&mut second);
     first.set_fonts(&FontSet::default()).unwrap();
@@ -908,9 +920,11 @@ fn clusters_keep_what_a_script_joins() {
     let font = Font::mono(20.0);
     let clusters = |text: &str| {
         let mut found = Vec::new();
-        renderer.font_system().clusters(font, text, Direction::of(text), |cluster| {
-            found.push(cluster)
-        });
+        renderer
+            .font_system()
+            .clusters(font, text, Direction::of(text), |cluster| {
+                found.push(cluster)
+            });
         found
     };
     for whole in ["ที่", "क्ष", "င်္က", "ខ្ម"] {
@@ -1046,7 +1060,11 @@ fn subpixel_text_colors_edges_in_the_stripe_order_except_on_transparent_images()
         antialias: Some(DesktopAntialias::Subpixel(SubpixelOrder::Rgb)),
         hinting: None,
     };
-    assert!(!draw_with(TextAntialias::System, desktop).iter().all(neutral));
+    assert!(
+        !draw_with(TextAntialias::System, desktop)
+            .iter()
+            .all(neutral)
+    );
     let rgb = draw(TextAntialias::Subpixel(SubpixelOrder::Rgb));
     assert!(!rgb.iter().all(neutral));
     // The same coverage, with red and blue stripes swapped.
