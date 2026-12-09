@@ -1,0 +1,32 @@
+# Winc 风格约定与 GPU 迁移规范
+
+界面基线为 `3263a7cb`、Winc `0.2.719`、CPUI Render `0.1.4`。前一版更完整的源码调查和迁移建议仍可用于理解模块职责，其提交基线为 `582dcfd8`。参见 [架构分析](winc-architecture.md) 和 [重构规范](winc-refactor-spec.md)。
+
+## 风格与架构
+
+- Winc 的桌面构图由侧栏、编辑卡片、标签、状态栏和按场景显示的面板组成。默认窗口参考尺寸为 1280 × 820 逻辑像素，并受显示器工作区裁限。外边距和卡片间距均为 6，顶栏高 40，标签高 26，状态栏预留 26，默认侧栏宽 300。内置主题、用户主题与系统设置决定实际外观。来源为 [主题](../crates/winc-app/src/theme.rs)、[布局](../crates/winc-app/src/layout.rs) 和 [窗口初始尺寸](../crates/winc-app/src/app/lifecycle/placement.rs)。
+- winit 交付窗口和输入事件，`Winc` 路由到每窗口的 `App`。 `App` 管焦点、布局、后台结果、文档和重绘。 `view::draw` 使用 CPUI 的 `Frame` 绘制并生成 `Hits`，命中数据与实际可见层次绑定。见 [帧入口](../crates/winc-app/src/app/lifecycle/window.rs)、[绘制顺序](../crates/winc-app/src/view.rs) 和 [命中数据](../crates/winc-app/src/app/hits.rs)。
+- 编辑区按可见行绘制。字形、鼠标选择、软换行、选区与 IME 共享文本度量及逻辑坐标。Markdown 由独立排版层生成绘制项。终端使用自己的网格与显示宽度。见 [编辑区域](../crates/winc-app/src/view/editor/area.rs)、[Markdown 排版](../crates/winc-typeset/src/lib.rs) 和 [终端网格](../crates/winc-app/src/view/terminal/grid.rs)。
+- 编辑、文件、查找、Git、LSP 与远端服务拥有独立的数据和命令入口。后端变化应保留它们与 UI 的交互结果。见 [编辑器](../crates/winc-editor/src/lib.rs) 和 [本地及远端文件访问](../crates/winc-backend/src/lib.rs)。
+
+## 实现边界
+
+参考 GPUI Kit 将控件表现、交互基础和 GPU 渲染分层的做法。GPU 后端在 Winc 项目内实现，依赖只引入实际使用的基础渲染能力，GPUI Kit 保持为参考资料。Winc 自有窗口循环与绘图原语，渲染层须保留图元语义。当前 CPUI 0.1.4 使用 HarfRust、Skrifa 和 Zeno，它们为既有字体度量和字形路径提供基线。来源为 [GPUI Kit 架构](https://github.com/longbridge/gpui-kit#framework-architecture) 和 [Winc 依赖锁](../Cargo.lock)。
+
+| 边界 | 实现要求 |
+| --- | --- |
+| 应用和布局 | 保留现有 `Frame` 级绘制入口、语义顺序、滚动原点和实际命中几何。 |
+| 文字 | 保留字体选择、基线、字簇、字符宽度、Tab 和舍入。GPU 可采样现有字形掩码或图集，字形生成与场景合成分开验证。 |
+| 场景 | GPU 执行源图形、字形及图像的混合或光栅操作。裁剪、颜色空间、透明度、绘制顺序及捕获坐标与参考后端对齐。 |
+| 呈现 | 明确设备初始化、帧成功语义、窗口大小和比例变化、遮挡、慢帧、surface 失效及恢复。只上传 CPU 成品帧属于 GPU 呈现，未替换场景渲染。 |
+| 离屏和回退 | CPU 作为可对照参考后端。输出明确标识实际执行的后端，测试时显式选择。 |
+
+## 交付与验收
+
+1. **冻结基准。** 使用同一提交、平台、窗口尺寸、字体、主题和缩放创建对照。保留事件、布局与命中断言。
+2. **接入 GPU 绘制。** 优先验证重叠图元、文字和图像的真实 GPU 混合，并覆盖剪裁、色彩顺序、四角、遮挡、浮层和帧捕获。避免将 GPU 同步读回放进普通出帧路径。
+3. **覆盖编辑与平台。** 检查中英及 emoji、选区、多光标、IME、工具提示、搜索、侧栏、设置和分屏。验证 macOS、Windows 与 Linux 上的系统窗口行为。记录设备不可用和呈现失败时的回退结果。
+4. **对照性能。** 运行 `cargo xtask bench`，同时报告 GPU 提交和完成耗时及资源用量。源码预算包括首帧 200 ms、空闲物理内存 50 MB、编辑滚动 p95 2 ms、按键出帧 p95 4 ms、预览滚动 p95 3 ms。报告是否达标及测试平台。见 [基准源码](../xtask/src/bench.rs)。
+5. **确认启用范围。** 后端启用范围对应测试与覆盖结果。实际走 GPU 的图元、继续走 CPU 的路径、设备回退和可验证的入口都应随变更记录。
+
+现有行为测试可用 `cargo test --locked -p winc-app --lib app::snapshot`。截图可用 `WINC_SNAPSHOT_DIR` 指定导出位置，运行 `cargo test --locked -p winc-app --lib app::snapshot::shots -- --ignored`。见 [离屏测试](../crates/winc-app/src/app/snapshot/mod.rs)。
