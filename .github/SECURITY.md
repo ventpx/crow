@@ -4,9 +4,7 @@
 
 Please do not report security vulnerabilities in public issues, pull requests, or discussions.
 
-Report them privately, either through GitHub's
-[private vulnerability reporting](https://github.com/DEEIX-AI/Crow/security/advisories/new) or by
-email to support@crow.si. Please include:
+Use the private reporting option in the repository’s Security tab when available, or contact the maintainer privately. Please include:
 
 - a description of the problem and its impact
 - the affected version and platform
@@ -37,5 +35,4 @@ Out of scope:
 
 ## Supported Versions
 
-Security fixes go into the latest release. Update to the newest version through the in-app updater
-or from [crow.si](https://crow.si/#download).
+Security fixes go into the latest release. Use the newest crow build when checking whether an issue still applies.

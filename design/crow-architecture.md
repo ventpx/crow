@@ -1,6 +1,6 @@
-# Crow 架构分析
+# crow 架构分析
 
-分析基线为 `dev` 的 [`582dcfd8`](https://github.com/DEEIX-AI/Crow/tree/582dcfd895fad86b38fa121b14ef4d1bbfa3e4e2)，仓库版本 `0.2.441`。本文记录该上游版本的实现及关键设计取舍。本分支的硬件 GPU 后端、预览资源和验收入口见 [当前渲染架构](crow-gpu-rendering.md)。后续改造的行为、接口和验收约定见 [Crow 重构规范](crow-refactor-spec.md)。
+分析基线为 `dev` 的 `582dcfd8`，仓库版本 `0.2.441`。本文记录该上游版本的实现及关键设计取舍。本分支的硬件 GPU 后端、预览资源和验收入口见 [当前渲染架构](crow-gpu-rendering.md)。后续改造的行为、接口和验收约定见 [crow 重构规范](crow-refactor-spec.md)。
 
 ## 1. 设计取舍
 
@@ -16,8 +16,8 @@
 
 ```mermaid
 flowchart TD
-    Bin["crow 可执行文件"] --> Crow["Crow 进程与多窗口路由"]
-    Crow --> App["每窗口 App"]
+    Bin["crow 可执行文件"] --> Crow["crow 进程与多窗口路由"]
+    crow --> App["每窗口 App"]
     App --> UI["layout / view / theme / keymap"]
     UI --> CPUI["cpui-render 与 cpui-icons"]
     App --> Editor["Editor / Document / Panes"]
@@ -69,7 +69,7 @@ flowchart TD
 | 鼠标与触摸 | `Crow::window_event → App::window_event → on_mouse_move / on_touch → target_at` 等。物理坐标转换为逻辑坐标，结合 `Layout`、绘制留下的 `Hits`、当前窗格与浮层优先级。遮挡、取消触摸和合成鼠标事件会改变路由。见 [窗口输入](../crates/crow-app/src/app/lifecycle/events.rs)、[命中](../crates/crow-app/src/app/input/mouse/target.rs)。 |
 | 键盘与 IME | `on_key` 根据模态、焦点、键位和上下文路由，编辑命令进入 `App::run`。IME 走 `on_ime`，临时组合文本放在窗口状态中，提交后才进入当前目标。候选窗口锚点在绘制后同步。见 [键盘](../crates/crow-app/src/app/input/keyboard.rs)、[IME](../crates/crow-app/src/app/input/keyboard/ime.rs)。 |
 | 编辑 | `App::run → Document::execute_with_auto_pairs → Command / Transaction / History`。移动更新选区，修改更新文本及修订。有多选区时按文档规则应用，编辑完同步可见光标、行号栏、闪烁、LSP 等后续链路。见 [应用编辑入口](../crates/crow-app/src/app/editor/editing.rs)、[文档命令](../crates/crow-editor/src/editing/command.rs)、[事务](../crates/crow-core/src/editing/edit.rs)。 |
-| 后台结果 | `App::spawn_then / spawn_blocking_then → worker → WindowProxy → Crow → App::handle_event`。文档、搜索、预览等按各自 ID、票据或版本接纳结果。阻塞远端调用由 backend 对界面线程做约束。见 [任务入口](../crates/crow-app/src/app.rs)、[事件分派](../crates/crow-app/src/app/lifecycle/events.rs)、[远端阻塞约束](../crates/crow-backend/src/remote.rs)。 |
+| 后台结果 | `App::spawn_then / spawn_blocking_then → worker → WindowProxy → crow → App::handle_event`。文档、搜索、预览等按各自 ID、票据或版本接纳结果。阻塞远端调用由 backend 对界面线程做约束。见 [任务入口](../crates/crow-app/src/app.rs)、[事件分派](../crates/crow-app/src/app/lifecycle/events.rs)、[远端阻塞约束](../crates/crow-backend/src/remote.rs)。 |
 | 绘制与呈现 | `RedrawRequested → redraw → prepare_frame → relayout → draw_scrolled → Renderer::draw → view::draw`。成功呈现后刷新 hover、原生输入区与 IME 位置，再安排下一帧。获取呈现缓冲失败时重试，窗口不可见时跳过。见 [帧生命周期](../crates/crow-app/src/app/lifecycle/window.rs)。 |
 
 ### 文字、布局和合成的分工
@@ -77,7 +77,7 @@ flowchart TD
 1. `Layout::compute` 给窗口、侧栏、顶栏、编辑区、状态栏和浮层基础矩形。 `App::relayout` 接着修正终端、Git、Outline、窗格、预览和平台按钮的位置，处理焦点导致的浮层收起。局部组件还会测量文本后计算自己的矩形。见 [基础布局](../crates/crow-app/src/layout.rs)、[二次布局](../crates/crow-app/src/app/lifecycle/window.rs)。
 2. `view::draw` 依次画底色、侧栏及窗格、面板、状态栏和浮层。前台窗格最后绘制，模态和设置可以覆盖底层，并抑制不该出现的提示。许多绘图函数同步更新 `Hits`，里面是作用于当前帧的矩形及动作。见 [帧绘制顺序](../crates/crow-app/src/view.rs)、[Hits](../crates/crow-app/src/app/hits.rs)。
 3. 编辑区按行高和滚动位置取可见显示行，折叠映射产生实际文件行范围。字形、选区、诊断、光标等以共享坐标规则绘制。等宽复杂文本按字簇在显示列中落位，Markdown 等比例字体预览另走排版路径，终端采用专用的网格宽度规则。见 [编辑区可见段](../crates/crow-app/src/view/editor/area.rs)、[复杂整形](../crates/crow-app/src/view/shaped.rs)、[Markdown 排版](../crates/crow-typeset/src/lib.rs)、[终端网格](../crates/crow-app/src/view/terminal/grid.rs)。
-4. `cpui-render 0.1.2` 承担字体载入与共享字形缓存、Swash 整形光栅化、CPU 像素合成及呈现。macOS 用 `IOSurface` 和 `CALayer`，Windows/Linux 桌面用 `softbuffer`。CPUI 支持损伤区域及轮转缓冲历史。Crow 自己控制重绘时机，并利用帧捕获实现部分动画和设置页复用。核对了与 `Cargo.lock` 校验和相符的发布源包。见 [锁定版本](../Cargo.lock)、[CPUI 发布源码](https://docs.rs/crate/cpui-render/0.1.2/source/src/)、[Crow 帧控制](../crates/crow-app/src/app/lifecycle/window.rs)。
+4. `cpui-render 0.1.2` 承担字体载入与共享字形缓存、Swash 整形光栅化、CPU 像素合成及呈现。macOS 用 `IOSurface` 和 `CALayer`，Windows/Linux 桌面用 `softbuffer`。CPUI 支持损伤区域及轮转缓冲历史。crow 自己控制重绘时机，并利用帧捕获实现部分动画和设置页复用。核对了与 `Cargo.lock` 校验和相符的发布源包。见 [锁定版本](../Cargo.lock)、[CPUI 发布源码](https://docs.rs/crate/cpui-render/0.1.2/source/src/)、[crow 帧控制](../crates/crow-app/src/app/lifecycle/window.rs)。
 
 ### 文本与界面的坐标单位
 

@@ -16,7 +16,7 @@ request needs before it can be merged.
 
 ## Issues
 
-Open issues from the [issue forms](https://github.com/DEEIX-AI/Crow/issues/new/choose), also when
+Open issues from the issue forms in the repository’s Issues tab, also when
 writing them with a tool, and keep the headings: the forms set the issue type, and a workflow labels
 each issue by its answers. An issue written without a form is marked `status: needs template` until
 it is edited to follow one.

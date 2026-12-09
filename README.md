@@ -2,7 +2,7 @@
   <img src="./crates/crow-app/assets/icon.svg" alt="crow" width="128" />
 </p>
 
-<h1 align="center">Crow</h1>
+<h1 align="center">crow</h1>
 
 <p align="center">
   A lighter, faster, more comfortable desktop editor.
@@ -13,23 +13,15 @@
 </p>
 
 <p align="center">
-  <a href="https://crow.si"><img alt="Website" src="https://img.shields.io/badge/Website-crow.si-black" /></a>
-  <a href="https://crow.si/sponsor"><img alt="Sponsor" src="https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa" /></a>
   <a href="./LICENSE"><img alt="License" src="https://img.shields.io/badge/License-GPL--3.0--or--later-blue" /></a>
   <a href="https://github.com/DEEIX-AI/cpui"><img alt="Built with CPUI" src="https://img.shields.io/badge/Built%20with-CPUI-6e40c9" /></a>
   <img alt="Rust" src="https://img.shields.io/badge/Rust-2024-b7410e" />
   <img alt="Platforms" src="https://img.shields.io/badge/Platforms-macOS%20%7C%20Linux%20%7C%20Windows-555" />
 </p>
 
-<p align="center">
-  <a href="https://crow.si/downloads"><img alt="Download Crow" src="./.github/assets/download-en.svg" /></a>
-</p>
-
 ## Overview
 
-crow is a desktop editor built with Rust and [CPUI](https://github.com/DEEIX-AI/cpui), our own UI toolkit. It edits large files using viewport-based drawing and handles keyboard and pointer input in its native window.
-
-Crow is pronounced /wɪŋk/, like *wink*. 
+crow is a desktop editor written in Rust with a project-local GPU renderer. It edits large files using viewport-based drawing and handles keyboard and pointer input in its native window.
 
 The upstream macOS measurements below are the reference for this renderer migration.
 
@@ -67,36 +59,9 @@ Image, SVG, and PDF previews zoom with Ctrl (⌘ on macOS) and the wheel, a pinc
 
 | Platform | Requirements | Package |
 | --- | --- | --- |
-| macOS | macOS 11 or later, Apple silicon or Intel | Disk image, Homebrew |
+| macOS | macOS 11 or later, Apple silicon or Intel | Disk image |
 | Linux | x86_64 or ARM64, glibc 2.28 or later, X11 or Wayland | AppImage, deb, rpm, Arch repository |
-| Windows | Windows 10 1809 or later, x86_64 or ARM64 | NSIS, MSI, portable ZIP, winget, Scoop |
-
-Download crow from [crow.si](https://crow.si/downloads); every version is on [GitHub Releases](https://github.com/DEEIX-AI/Crow/releases). crow is developed and tested mainly on macOS.
-
-On macOS, crow is also available through Homebrew, and Homebrew installs update in the app.
-
-```sh
-brew install --cask crow
-```
-
-On Windows, crow is also available through winget and Scoop. winget installs update in the app; Scoop installs update with `scoop update crow`.
-
-```powershell
-winget install DEEIX-AI.Crow
-scoop bucket add extras; scoop install extras/crow
-```
-
-On Arch Linux and Arch-based distributions such as CachyOS and Omarchy (x86_64), install crow from the official repository; it then updates with `sudo pacman -Syu`.
-
-```bash
-sudo pacman -S crow
-```
-
-To use the signed crow repository instead, which also serves Arch Linux ARM (aarch64), run this command. It adds the repository ahead of the others so that pacman installs and updates crow from it; running it again reorders an earlier setup.
-
-```bash
-curl --proto '=https' --tlsv1.2 -fLO https://crow.si/releases/arch/install-arch.sh && sudo bash install-arch.sh
-```
+| Windows | Windows 10 1809 or later, x86_64 or ARM64 | NSIS, MSI, portable ZIP |
 
 The portable ZIP keeps settings and state in the `data` folder beside `crow.exe`. Without that folder, they are kept in the user profile.
 
@@ -110,7 +75,7 @@ crow --wait file        # wait until the tab closes, for example as the Git edit
 cargo build 2>&1 | crow -   # read standard input
 ```
 
-Homebrew, the Windows installers, winget, Scoop, and the deb, rpm, and Arch packages put `crow` on `PATH`; the portable ZIP does not. On macOS, choose **Crow → Install crow Command…** in the menu bar or run **Shell Command: Install crow Command** from the command palette; for the AppImage, use the command palette.
+On macOS, install the `crow` command from the application menu. For AppImage, use the command palette.
 
 On macOS the app is launched by the system and does not inherit the environment of your shell. Run `crow --new-instance` to keep it.
 
@@ -119,9 +84,11 @@ On macOS the app is launched by the system and does not inherit the environment 
 crow builds with Rust 1.99.1; `rust-toolchain.toml` selects the toolchain automatically.
 
 ```bash
-cargo run --release                 # build and run
-cargo run --release -- <path>       # open a file or folder
+cargo build --release --locked -p crow -p crow-pty
+./target/release/crow .
 ```
+
+On Windows, run `.\target\release\crow.exe .`.
 
 For versioning, signing configuration and release workflows, see [Releasing crow](release/README.md).
 
@@ -137,7 +104,7 @@ cargo xtask bench                   # measure startup, memory, and scrolling aga
 
 On Windows, use `cargo test --workspace --locked --no-fail-fast` to test the whole workspace.
 
-Crow uses winit for native windows and a project-local GPU renderer for drawing and compositing. Running the editor and its rendering tests requires a hardware GPU with Metal on macOS, Direct3D 12 on Windows, or Vulkan on Linux. See the [renderer design and verification guide](design/crow-gpu-rendering.md).
+crow uses winit for native windows and a project-local GPU renderer for drawing and compositing. Running the editor and its rendering tests requires a hardware GPU with Metal on macOS, Direct3D 12 on Windows, or Vulkan on Linux. See the [renderer design and verification guide](design/crow-gpu-rendering.md).
 
 The workspace is split into crates by responsibility:
 
@@ -163,47 +130,6 @@ The workspace is split into crates by responsibility:
 ## Contributing
 
 Contributions are welcome. Please read [CONTRIBUTING.md](.github/CONTRIBUTING.md) before you open a pull request, and open it against the `dev` branch. All contributors sign the [Contributor License Agreement](.github/CLA.md) and follow the [Code of Conduct](.github/CODE_OF_CONDUCT.md). To report a vulnerability, see [SECURITY.md](.github/SECURITY.md).
-
-## Sponsorship
-
-Crow is free and open source. Thank you to every sponsor: your support goes into developing and maintaining Crow.
-
-- **Individuals:** monthly on Afdian, or once with WeChat Pay
-- **Companies:** open to sponsorship and partnerships; please say what you have in mind when you write
-- **Infrastructure:** CI runners, servers and other resources
-
-To sponsor as an individual, visit [crow.si/sponsor](https://crow.si/sponsor), or:
-
-<details>
-<summary>Afdian and WeChat Pay</summary>
-<br>
-
-Afdian: [afdian.com/a/chenyme](https://afdian.com/a/chenyme)
-
-<img src="https://crow.si/sponsor/wechat.jpg" alt="WeChat Pay QR code" width="220">
-
-</details>
-
-For company or infrastructure sponsorship, write to [support@deeix.com](mailto:support@deeix.com) or [chenyme03@gmail.com](mailto:chenyme03@gmail.com).
-
-Want to be listed as a sponsor? Email [support@deeix.com](mailto:support@deeix.com) your name, and a message if you like.
-
-## Contact
-
-- Website: [crow.si](https://crow.si)
-- Email: [support@deeix.com](mailto:support@deeix.com)
-- Telegram: [t.me/deeix_chat](https://t.me/deeix_chat)
-- QQ group: 260867503
-- X: [@DEEIX_AI](https://x.com/DEEIX_AI)
-
-<img src="./.github/assets/qq-group.jpg" alt="QR code for QQ group 260867503" width="200" />
-
-## Links
-
-- [CPUI](https://github.com/DEEIX-AI/cpui)
-- [Rust](https://www.rust-lang.org)
-- [DEEIX AI](https://deeix.com)
-- [LINUX DO](https://linux.do)
 
 ## License
 

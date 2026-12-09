@@ -1,17 +1,17 @@
-# Crow 风格约定与 GPU 迁移规范
+# crow 风格约定与 GPU 迁移规范
 
-界面基线为 `3263a7cb`、Crow `0.2.719`、CPUI Render `0.1.4`。前一版更完整的源码调查和迁移建议仍可用于理解模块职责，其提交基线为 `582dcfd8`。参见 [架构分析](crow-architecture.md) 和 [重构规范](crow-refactor-spec.md)。
+界面基线为 `3263a7cb`、crow `0.2.719`、CPUI Render `0.1.4`。前一版更完整的源码调查和迁移建议仍可用于理解模块职责，其提交基线为 `582dcfd8`。参见 [架构分析](crow-architecture.md) 和 [重构规范](crow-refactor-spec.md)。
 
 ## 风格与架构
 
-- Crow 的桌面构图由侧栏、编辑卡片、标签、状态栏和按场景显示的面板组成。默认窗口参考尺寸为 1280 × 820 逻辑像素，并受显示器工作区裁限。外边距和卡片间距均为 6，顶栏高 40，标签高 26，状态栏预留 26，默认侧栏宽 300。内置主题、用户主题与系统设置决定实际外观。来源为 [主题](../crates/crow-app/src/theme.rs)、[布局](../crates/crow-app/src/layout.rs) 和 [窗口初始尺寸](../crates/crow-app/src/app/lifecycle/placement.rs)。
+- crow 的桌面构图由侧栏、编辑卡片、标签、状态栏和按场景显示的面板组成。默认窗口参考尺寸为 1280 × 820 逻辑像素，并受显示器工作区裁限。外边距和卡片间距均为 6，顶栏高 40，标签高 26，状态栏预留 26，默认侧栏宽 300。内置主题、用户主题与系统设置决定实际外观。来源为 [主题](../crates/crow-app/src/theme.rs)、[布局](../crates/crow-app/src/layout.rs) 和 [窗口初始尺寸](../crates/crow-app/src/app/lifecycle/placement.rs)。
 - winit 交付窗口和输入事件，`Crow` 路由到每窗口的 `App`。 `App` 管焦点、布局、后台结果、文档和重绘。 `view::draw` 使用 CPUI 的 `Frame` 绘制并生成 `Hits`，命中数据与实际可见层次绑定。见 [帧入口](../crates/crow-app/src/app/lifecycle/window.rs)、[绘制顺序](../crates/crow-app/src/view.rs) 和 [命中数据](../crates/crow-app/src/app/hits.rs)。
 - 编辑区按可见行绘制。字形、鼠标选择、软换行、选区与 IME 共享文本度量及逻辑坐标。Markdown 由独立排版层生成绘制项。终端使用自己的网格与显示宽度。见 [编辑区域](../crates/crow-app/src/view/editor/area.rs)、[Markdown 排版](../crates/crow-typeset/src/lib.rs) 和 [终端网格](../crates/crow-app/src/view/terminal/grid.rs)。
 - 编辑、文件、查找、Git、LSP 与远端服务拥有独立的数据和命令入口。后端变化应保留它们与 UI 的交互结果。见 [编辑器](../crates/crow-editor/src/lib.rs) 和 [本地及远端文件访问](../crates/crow-backend/src/lib.rs)。
 
 ## 实现边界
 
-参考 GPUI Kit 将控件表现、交互基础和 GPU 渲染分层的做法。GPU 后端在 Crow 项目内实现，依赖只引入实际使用的基础渲染能力，GPUI Kit 保持为参考资料。Crow 自有窗口循环与绘图原语，渲染层须保留图元语义。当前 CPUI 0.1.4 使用 HarfRust、Skrifa 和 Zeno，它们为既有字体度量和字形路径提供基线。来源为 [GPUI Kit 架构](https://github.com/longbridge/gpui-kit#framework-architecture) 和 [Crow 依赖锁](../Cargo.lock)。
+参考 GPUI Kit 将控件表现、交互基础和 GPU 渲染分层的做法。GPU 后端在 crow 项目内实现，依赖只引入实际使用的基础渲染能力，GPUI Kit 保持为参考资料。crow 自有窗口循环与绘图原语，渲染层须保留图元语义。当前 CPUI 0.1.4 使用 HarfRust、Skrifa 和 Zeno，它们为既有字体度量和字形路径提供基线。来源为 [GPUI Kit 架构](https://github.com/longbridge/gpui-kit#framework-architecture) 和 [crow 依赖锁](../Cargo.lock)。
 
 | 边界 | 实现要求 |
 | --- | --- |
@@ -61,7 +61,7 @@ python3 xtask/scripts/check-renderer-parity.py \
 | 原生发布版性能对照 | 同机、同一份 33,000 行 Rust 样本，两版本各 4 次。CPU 基准启动中位数 92.52 ms，GPU 阶段 `913c3270` 为 98.15 ms。滚动 p95 分别为 0.25 ms 和 9.32 ms。窗口帧耗时包含 FIFO 获取交换链图像时的等待；滚动结果超过 2 ms 的原始预算。 |
 | 跨平台 | Windows x86_64 MSVC 和 Linux x86_64 GNU 的可执行目标通过交叉编译。两平台仍需要分别在物理 GPU 上验证呈现、窗口生命周期、IME 及像素输出。 |
 
-PDF 页面资源沿用上游文档后端。macOS 在 CoreGraphics 位图上下文中绘制页面，Windows 使用 Windows.Data.Pdf，Linux 调用 Poppler；这些页面之后作为图像由 Crow 的 GPU 绘制到窗口。保留上述后端可继续阅读原支持的 PDF 类型，PDF 内容本身的光栅化仍取决于平台。见 [PDF 页面入口](../crates/crow-preview/src/pdf.rs)。
+PDF 页面资源沿用上游文档后端。macOS 在 CoreGraphics 位图上下文中绘制页面，Windows 使用 Windows.Data.Pdf，Linux 调用 Poppler；这些页面之后作为图像由 crow 的 GPU 绘制到窗口。保留上述后端可继续阅读原支持的 PDF 类型，PDF 内容本身的光栅化仍取决于平台。见 [PDF 页面入口](../crates/crow-preview/src/pdf.rs)。
 
 ### 发布构建复测
 

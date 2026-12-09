@@ -2,7 +2,7 @@
   <img src="./crates/crow-app/assets/icon.svg" alt="crow" width="128" />
 </p>
 
-<h1 align="center">Crow</h1>
+<h1 align="center">crow</h1>
 
 <p align="center">
   更轻、更快、更顺手的桌面编辑器。
@@ -13,23 +13,15 @@
 </p>
 
 <p align="center">
-  <a href="https://crow.si"><img alt="Website" src="https://img.shields.io/badge/Website-crow.si-black" /></a>
-  <a href="https://crow.si/zh-cn/sponsor"><img alt="Sponsor" src="https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa" /></a>
   <a href="./LICENSE"><img alt="License" src="https://img.shields.io/badge/License-GPL--3.0--or--later-blue" /></a>
   <a href="https://github.com/DEEIX-AI/cpui"><img alt="Built with CPUI" src="https://img.shields.io/badge/Built%20with-CPUI-6e40c9" /></a>
   <img alt="Rust" src="https://img.shields.io/badge/Rust-2024-b7410e" />
   <img alt="Platforms" src="https://img.shields.io/badge/Platforms-macOS%20%7C%20Linux%20%7C%20Windows-555" />
 </p>
 
-<p align="center">
-  <a href="https://crow.si/zh-cn/downloads"><img alt="下载 Crow" src="./.github/assets/download-zh.svg" /></a>
-</p>
-
 ## 概述
 
-crow 是以 Rust 和自研界面库 [CPUI](https://github.com/DEEIX-AI/cpui) 构建的桌面编辑器，按视口绘制大文件，在原生窗口中处理键盘和指针输入。
-
-Crow 读作 /wɪŋk/，同 wink（眨眼）。
+crow 是使用 Rust 开发的桌面编辑器，使用项目内的 GPU 渲染器，按视口绘制大文件，在原生窗口中处理键盘和指针输入。
 
 下表是上游版本在 macOS 上的测量结果，作为本次渲染迁移的性能参照。
 
@@ -67,36 +59,9 @@ Crow 读作 /wɪŋk/，同 wink（眨眼）。
 
 | 平台 | 要求 | 安装包 |
 | --- | --- | --- |
-| macOS | macOS 11 及以上，Apple 芯片或 Intel | 磁盘映像、Homebrew |
+| macOS | macOS 11 及以上，Apple 芯片或 Intel | 磁盘映像 |
 | Linux | x86_64 或 ARM64，glibc 2.28 及以上，X11 或 Wayland | AppImage、deb、rpm、Arch 软件源 |
-| Windows | Windows 10 1809 及以上，x86_64 或 ARM64 | NSIS、MSI、便携 ZIP、winget、Scoop |
-
-可从 [crow.si](https://crow.si/zh-cn/downloads) 下载，所有版本见 [GitHub Releases](https://github.com/DEEIX-AI/Crow/releases)。crow 主要在 macOS 上开发和测试。
-
-macOS 上也可以通过 Homebrew 安装，安装的版本在应用内更新。
-
-```sh
-brew install --cask crow
-```
-
-Windows 上也可以通过 winget 或 Scoop 安装。winget 安装的版本在应用内更新，Scoop 安装的版本用 `scoop update crow` 更新。
-
-```powershell
-winget install DEEIX-AI.Crow
-scoop bucket add extras; scoop install extras/crow
-```
-
-在 Arch Linux 及 CachyOS、Omarchy 等基于 Arch 的发行版（x86_64）上，可从官方软件源安装 crow，之后随 `sudo pacman -Syu` 更新。
-
-```bash
-sudo pacman -S crow
-```
-
-也可以改用 crow 的签名软件源，它同时提供 Arch Linux ARM（aarch64）的包。以下命令添加该软件源并排在其他软件源之前，使 pacman 从中安装和更新 crow；已添加过的再运行一次即可调整顺序。
-
-```bash
-curl --proto '=https' --tlsv1.2 -fLO https://crow.si/releases/arch/install-arch.sh && sudo bash install-arch.sh
-```
+| Windows | Windows 10 1809 及以上，x86_64 或 ARM64 | NSIS、MSI、便携 ZIP |
 
 便携 ZIP 把设置和状态保存在 `crow.exe` 旁边的 `data` 目录中，没有该目录时保存在用户目录中。
 
@@ -110,7 +75,7 @@ crow --wait file        # 等标签页关闭后再退出，例如作为 Git 的�
 cargo build 2>&1 | crow -   # 读取标准输入
 ```
 
-Homebrew、Windows 安装包、winget、Scoop，以及 deb、rpm 和 Arch 包会把 `crow` 加入 `PATH`，便携 ZIP 不会。macOS 上在菜单栏选择「Crow → 安装 crow 命令…」，或在命令面板中运行「Shell 命令：安装 crow 命令」；AppImage 请使用命令面板。
+macOS 可从应用菜单安装 `crow` 命令；AppImage 可从命令面板安装。
 
 macOS 上的应用由系统启动，不继承 shell 的环境变量；需要保留时使用 `crow --new-instance`。
 
@@ -119,9 +84,11 @@ macOS 上的应用由系统启动，不继承 shell 的环境变量；需要保�
 需要 Rust 1.99.1，`rust-toolchain.toml` 会自动选用工具链。
 
 ```bash
-cargo run --release                 # 构建并运行
-cargo run --release -- <路径>        # 打开文件或目录
+cargo build --release --locked -p crow -p crow-pty
+./target/release/crow .
 ```
+
+Windows 上运行 `.\target\release\crow.exe .`。
 
 版本同步、签名配置和发布流程见[发布说明](release/README.md)。
 
@@ -163,47 +130,6 @@ cargo xtask bench                   # 测启动、内存、滚动，对照性能
 ## 参与贡献
 
 欢迎贡献。提交合并请求前请阅读 [CONTRIBUTING.md](.github/CONTRIBUTING.md)，合并请求请提到 `dev` 分支。所有贡献者都要签署[贡献者许可协议](.github/CLA.md)，并遵守[行为准则](.github/CODE_OF_CONDUCT.md)。报告安全漏洞见 [SECURITY.md](.github/SECURITY.md)。
-
-## 赞助
-
-Crow 免费开源，感谢每一位赞助者。您的支持将持续投入 Crow 的开发与维护。
-
-- **个人**：爱发电按月支持，或微信扫码赞赏
-- **企业**：接受赞助与合作，来信请注明来意
-- **基础设施**：提供 CI 运行器、服务器等资源
-
-个人赞助请前往官方页面 [crow.si/sponsor](https://crow.si/sponsor)，或：
-
-<details>
-<summary>爱发电与微信赞赏码</summary>
-<br>
-
-爱发电：[afdian.com/a/chenyme](https://afdian.com/a/chenyme)
-
-<img src="https://crow.si/sponsor/wechat.jpg" alt="微信赞赏码" width="220">
-
-</details>
-
-企业与基础设施赞助请联系 [support@deeix.com](mailto:support@deeix.com) 或 [chenyme03@gmail.com](mailto:chenyme03@gmail.com)。
-
-希望列入赞助者名单？请发邮件至 [support@deeix.com](mailto:support@deeix.com)，注明昵称，可附想说的话。
-
-## 联系我们
-
-- 网站：[crow.si](https://crow.si)
-- 邮箱：[support@deeix.com](mailto:support@deeix.com)
-- Telegram：[t.me/deeix_chat](https://t.me/deeix_chat)
-- QQ 群：260867503
-- X：[@DEEIX_AI](https://x.com/DEEIX_AI)
-
-<img src="./.github/assets/qq-group.jpg" alt="QQ 群 260867503 的二维码" width="200" />
-
-## 友情链接
-
-- [CPUI](https://github.com/DEEIX-AI/cpui)
-- [Rust](https://www.rust-lang.org)
-- [DEEIX AI](https://deeix.com)
-- [LINUX DO](https://linux.do)
 
 ## 许可证
 

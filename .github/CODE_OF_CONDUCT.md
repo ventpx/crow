@@ -26,7 +26,7 @@ requests, discussions, and any other channel run by the project.
 Maintainers may edit or remove comments, close issues and pull requests, and temporarily or
 permanently block anyone from participating when this code of conduct is violated.
 
-Report unacceptable behavior to support@crow.si. Reports are handled confidentially, and the
+Report unacceptable behavior privately to the repository maintainer. Reports are handled confidentially, and the
 maintainers will respond as quickly as they can.
 
 ## Scope

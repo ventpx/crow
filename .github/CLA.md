@@ -72,4 +72,4 @@ the pull request with:
 
 Your GitHub account name and the date are recorded. One signature covers all of your later
 Contributions. If you contribute on behalf of a company, sign with an account that the company
-authorizes; for a separate corporate agreement, contact support@crow.si.
+authorizes; for a separate corporate agreement, contact the maintainers named in this agreement.
