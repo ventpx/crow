@@ -117,67 +117,6 @@ fn render_tile(drawing: &Drawing, whole: (f32, f32), region: [u32; 4]) -> Pixels
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn bounded_gpu_tiles_match_a_single_layer() {
-        let drawing = Drawing::parse(
-            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 30">
-              <defs>
-                <linearGradient id="g"><stop stop-color="#f00"/><stop offset="1" stop-color="#00f"/></linearGradient>
-                <pattern id="p" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="2" height="2" fill="#0a0"/></pattern>
-                <clipPath id="c"><circle cx="20" cy="15" r="12"/></clipPath>
-              </defs>
-              <rect width="40" height="30" fill="url(#g)"/>
-              <g opacity="0.7" clip-path="url(#c)"><rect width="40" height="30" fill="url(#p)"/></g>
-              <path d="M2 28L38 2" stroke="#fc0" stroke-width="1.5"/>
-            </svg>"##,
-            None,
-            None,
-        )
-        .unwrap();
-        let whole = (160.0, 120.0);
-        let region = [23, 19, 77, 53];
-        let full = render_tile(&drawing, whole, region);
-        let tiled = render_bounded(&drawing, whole, region, 35 * 13, 35).unwrap();
-        assert_eq!(tiled, full);
-    }
-
-    #[test]
-    fn a_filter_exceeding_the_gpu_limit_returns_an_error() {
-        let drawing = Drawing::parse(
-            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 30">
-              <rect width="20" height="12" filter="blur(2px)"/>
-            </svg>"#,
-            None,
-            None,
-        )
-        .unwrap();
-        let result = render_bounded(&drawing, (40.0, 30.0), [0, 0, 40, 30], 400, 40);
-        assert!(result.unwrap_err().contains("SVG with filters at 40x30"));
-    }
-
-    #[test]
-    #[ignore = "allocates a 256 MiB output and GPU staging resources"]
-    fn renders_the_full_8192_edge_for_clipboard_export() {
-        let drawing = Drawing::parse(
-            r#"<svg xmlns="http://www.w3.org/2000/svg" width="8192" height="8192">
-              <rect x="8190" y="8190" width="2" height="2" fill="red"/>
-            </svg>"#,
-            None,
-            None,
-        )
-        .unwrap();
-        let pixels = drawing.try_render(8192, 8192).unwrap();
-        assert_eq!((pixels.width, pixels.height), (8192, 8192));
-        assert_eq!(pixels.rgba.len(), 256 << 20);
-        assert_eq!(&pixels.rgba[..4], &[0; 4]);
-        assert_eq!(&pixels.rgba[pixels.rgba.len() - 4..], &[255, 0, 0, 255]);
-    }
-}
-
 struct Scene {
     gpu: GpuSvg,
     tiles: HashMap<*const Pattern, ([f32; 6], Rc<GpuLayer>)>,
@@ -512,5 +451,66 @@ impl Scene {
         self.gpu
             .pass(layer, area, 0, &config, Some(&geometry), buffer);
         layer.touched = layer.touched.union(area);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bounded_gpu_tiles_match_a_single_layer() {
+        let drawing = Drawing::parse(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 30">
+              <defs>
+                <linearGradient id="g"><stop stop-color="#f00"/><stop offset="1" stop-color="#00f"/></linearGradient>
+                <pattern id="p" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="2" height="2" fill="#0a0"/></pattern>
+                <clipPath id="c"><circle cx="20" cy="15" r="12"/></clipPath>
+              </defs>
+              <rect width="40" height="30" fill="url(#g)"/>
+              <g opacity="0.7" clip-path="url(#c)"><rect width="40" height="30" fill="url(#p)"/></g>
+              <path d="M2 28L38 2" stroke="#fc0" stroke-width="1.5"/>
+            </svg>"##,
+            None,
+            None,
+        )
+        .unwrap();
+        let whole = (160.0, 120.0);
+        let region = [23, 19, 77, 53];
+        let full = render_tile(&drawing, whole, region);
+        let tiled = render_bounded(&drawing, whole, region, 35 * 13, 35).unwrap();
+        assert_eq!(tiled, full);
+    }
+
+    #[test]
+    fn a_filter_exceeding_the_gpu_limit_returns_an_error() {
+        let drawing = Drawing::parse(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 30">
+              <rect width="20" height="12" filter="blur(2px)"/>
+            </svg>"#,
+            None,
+            None,
+        )
+        .unwrap();
+        let result = render_bounded(&drawing, (40.0, 30.0), [0, 0, 40, 30], 400, 40);
+        assert!(result.unwrap_err().contains("SVG with filters at 40x30"));
+    }
+
+    #[test]
+    #[ignore = "allocates a 256 MiB output and GPU staging resources"]
+    fn renders_the_full_8192_edge_for_clipboard_export() {
+        let drawing = Drawing::parse(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="8192" height="8192">
+              <rect x="8190" y="8190" width="2" height="2" fill="red"/>
+            </svg>"#,
+            None,
+            None,
+        )
+        .unwrap();
+        let pixels = drawing.try_render(8192, 8192).unwrap();
+        assert_eq!((pixels.width, pixels.height), (8192, 8192));
+        assert_eq!(pixels.rgba.len(), 256 << 20);
+        assert_eq!(&pixels.rgba[..4], &[0; 4]);
+        assert_eq!(&pixels.rgba[pixels.rgba.len() - 4..], &[255, 0, 0, 255]);
     }
 }
