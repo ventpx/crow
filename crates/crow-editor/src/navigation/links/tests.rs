@@ -21,13 +21,13 @@ fn address(text: &str, address: &str) -> Option<(String, Target)> {
 
 #[test]
 fn urls_are_found_in_any_file() {
-    let url = "https://crow.si/zh-cn/";
+    let url = "https://ex.test/zh-cn/";
     assert_eq!(
-        at("// 见 https://crow^.si/zh-cn/。", false),
+        at("// 见 https://ex^.test/zh-cn/。", false),
         address(url, url)
     );
     assert_eq!(
-        at("see (^https://crow.si/zh-cn/).", false),
+        at("see (^https://ex.test/zh-cn/).", false),
         address(url, url)
     );
     assert_eq!(at("x = \"HTTP://a.b/c^\";", false), None);
@@ -53,14 +53,14 @@ fn urls_are_found_in_any_file() {
 
 #[test]
 fn markdown_links_cover_the_whole_form() {
-    let link = "[Crow](https://crow.si)";
+    let link = "[crow](https://ex.test)";
     assert_eq!(
-        at("见 [Cr^ow](https://crow.si)。", true),
-        address(link, "https://crow.si")
+        at("见 [cr^ow](https://ex.test)。", true),
+        address(link, "https://ex.test")
     );
     assert_eq!(
-        at("见 [Crow](https://cr^ow.si)。", true),
-        address(link, "https://crow.si")
+        at("见 [crow](https://ex^.test)。", true),
+        address(link, "https://ex.test")
     );
     assert_eq!(
         at("[a](b.md) [c^](d.md#e \"标题\")", true),

@@ -567,8 +567,8 @@ mod tests {
             String::from_utf16(&out).unwrap()
         };
         assert_eq!(
-            quoted(r"C:\Program Files\Crow\crow.exe"),
-            r#""C:\Program Files\Crow\crow.exe""#
+            quoted(r"C:\Program Files\crow\crow.exe"),
+            r#""C:\Program Files\crow\crow.exe""#
         );
         assert_eq!(quoted(r"C:\dir\"), r#""C:\dir\\""#);
         assert_eq!(quoted(r#"a"b"#), r#""a\"b""#);

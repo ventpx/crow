@@ -214,13 +214,13 @@ fn install_item_goes_right_below_settings() {
         };
 
         // 没有「设置…」时不插入。
-        add("About Crow", None);
+        add("About crow", None);
         assert!(!insert_install_item(menu, target));
 
         separator();
         add("Settings…", Some(Sel::register(SETTINGS_ACTION)));
         separator();
-        add("Quit Crow", None);
+        add("Quit crow", None);
         assert!(insert_install_item(menu, target));
 
         // 关于 | 分隔线 | 设置… | 安装 crow 命令… | 分隔线 | 退出
@@ -248,15 +248,15 @@ fn install_item_goes_right_below_settings() {
 fn the_app_menu_is_titled_in_the_interface_language() {
     // `winit` 按英文和进程名建的项按动作换成界面语言的标题，应用名用显示名。
     assert_eq!(
-        app_menu_title("terminate:", "Crow").as_deref(),
-        Some("退出 Crow")
+        app_menu_title("terminate:", "crow").as_deref(),
+        Some("退出 crow")
     );
     assert_eq!(
-        app_menu_title("hideOtherApplications:", "Crow").as_deref(),
+        app_menu_title("hideOtherApplications:", "crow").as_deref(),
         Some("隐藏其他")
     );
     // 其他项（如「设置…」）不改。
-    assert_eq!(app_menu_title("crowOpenSettings:", "Crow"), None);
+    assert_eq!(app_menu_title("crowOpenSettings:", "crow"), None);
 }
 
 #[test]

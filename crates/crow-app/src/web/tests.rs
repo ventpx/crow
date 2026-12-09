@@ -34,7 +34,7 @@ fn curl_failures_are_sorted_into_reasons() {
         Failure::Network
     );
     assert_eq!(
-        curl(7, "curl: (7) Failed to connect to crow.si port 443"),
+        curl(7, "curl: (7) Failed to connect to ex.test port 443"),
         Failure::Network
     );
     assert_eq!(
@@ -72,8 +72,8 @@ fn credentials_in_addresses_are_hidden() {
     );
     assert_eq!(redact("mail me at a@b.c"), "mail me at a@b.c");
     assert_eq!(
-        redact("see https://crow.si/x?a=b@c"),
-        "see https://crow.si/x?a=b@c"
+        redact("see https://ex.test/x?a=b@c"),
+        "see https://ex.test/x?a=b@c"
     );
     assert_eq!(
         Failure::from_curl(Some(3), "curl: (3) http://u:p@x", false),

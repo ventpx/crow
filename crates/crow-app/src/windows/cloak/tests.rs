@@ -78,7 +78,7 @@ fn maximized_window_is_shown_only_while_cloaked() {
             let window = event_loop
                 .create_window(
                     Window::default_attributes()
-                        .with_title("Crow cloak test")
+                        .with_title("crow cloak test")
                         .with_visible(false),
                 )
                 .unwrap();

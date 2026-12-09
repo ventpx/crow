@@ -19,12 +19,12 @@ fn a_missing_configured_program_is_reported_by_name() {
 fn the_credential_helper_value_quotes_the_program_for_the_shell() {
     use crate::git::locate::credential_helper_value;
     assert_eq!(
-        credential_helper_value("/Applications/Crow.app/Contents/MacOS/crow"),
-        "!'/Applications/Crow.app/Contents/MacOS/crow' git-credential"
+        credential_helper_value("/Applications/crow.app/Contents/MacOS/crow"),
+        "!'/Applications/crow.app/Contents/MacOS/crow' git-credential"
     );
     assert_eq!(
-        credential_helper_value(r"C:\Program Files\Crow\crow.exe"),
-        "!'C:/Program Files/Crow/crow.exe' git-credential"
+        credential_helper_value(r"C:\Program Files\crow\crow.exe"),
+        "!'C:/Program Files/crow/crow.exe' git-credential"
     );
     assert_eq!(
         credential_helper_value("/home/o'neil/crow"),

@@ -59,7 +59,7 @@ fn native_touch_uses_system_move_resize_and_snap() {
             let window = event_loop
                 .create_window(
                     Window::default_attributes()
-                        .with_title("Crow native touch test")
+                        .with_title("crow native touch test")
                         .with_decorations(false)
                         .with_undecorated_shadow(true)
                         .with_active(false)

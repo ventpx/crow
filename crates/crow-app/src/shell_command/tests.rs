@@ -11,7 +11,7 @@ fn sandbox() -> (std::path::PathBuf, Placement) {
     let serial = NEXT.fetch_add(1, Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!("crow-shell-{}-{serial}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let target = dir.join("Crow.app/Contents/MacOS/crow");
+    let target = dir.join("crow.app/Contents/MacOS/crow");
     std::fs::create_dir_all(target.parent().unwrap()).unwrap();
     std::fs::write(&target, "").unwrap();
     let placement = Placement {

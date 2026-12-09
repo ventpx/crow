@@ -392,7 +392,7 @@ cmd-cli-usage =
                             三路合并，在结果文件中解决冲突（例如 git mergetool：crow -w -m "$LOCAL" "$REMOTE" "$BASE" "$MERGED"）
       -a, --add             将目录添加到当前窗口的项目中（例如 crow -a .）
       -w, --wait            文件的标签页全部关闭后再退出（例如 git config core.editor "crow -w"）
-      -n, --new-instance    不复用正在运行的 Crow，启动新进程（例如在 Crow 的终端中运行开发版本）
+      -n, --new-instance    不复用正在运行的 crow，启动新进程（例如在 crow 的终端中运行开发版本）
       -h, --help            显示帮助
       -v, --version         显示版本号
 cmd-cli-unknown-option = 无法识别的选项「{ $flag }」

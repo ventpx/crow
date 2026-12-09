@@ -43,7 +43,7 @@ impl GpuSvg {
         // unsubmitted command buffers from the same finite device pool.
         let job = JOB.lock().unwrap_or_else(PoisonError::into_inner);
         let (device, queue) = crow_gpu_platform::offscreen_device()
-            .expect("SVG rasterization requires the Crow GPU device");
+            .expect("SVG rasterization requires the crow GPU device");
         let pipeline = PIPELINE.get_or_init(|| {
             let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("gpu/paint.wgsl"),

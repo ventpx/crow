@@ -75,17 +75,17 @@ common-dialog-creating = Creating…
 
 ## Move to the Applications folder
 
-app-move-title = Move Crow to the Applications folder?
-app-move-detail = Crow is running directly from “{ $folder }” and can’t update itself. After it moves to the Applications folder, the original is moved to the Trash and only this copy of Crow stays on your Mac.
-app-move-detail-image = Crow is running from a disk image and can’t update itself. After it moves to the Applications folder, the disk image is ejected and only this copy of Crow stays on your Mac.
+app-move-title = Move crow to the Applications folder?
+app-move-detail = crow is running directly from “{ $folder }” and can’t update itself. After it moves to the Applications folder, the original is moved to the Trash and only this copy of crow stays on your Mac.
+app-move-detail-image = crow is running from a disk image and can’t update itself. After it moves to the Applications folder, the disk image is ejected and only this copy of crow stays on your Mac.
 app-move-button = Move to Applications Folder
 app-move-stay = Don’t Move
 app-move-failed = Couldn’t move to the Applications folder: { $error }
-app-move-target-running = The copy of Crow in the Applications folder is running. Quit it first
+app-move-target-running = The copy of crow in the Applications folder is running. Quit it first
 app-move-trash-failed = Couldn’t move “{ $path }” to the Trash
 app-move-copy-failed = Copying failed ({ $status })
-app-move-relaunch-failed = Couldn’t relaunch Crow: { $error }
-app-move-unknown-location = Couldn’t determine where Crow is
+app-move-relaunch-failed = Couldn’t relaunch crow: { $error }
+app-move-unknown-location = Couldn’t determine where crow is
 close-confirm-quit = Quit?
 close-confirm-window = Close this window?
 net-proxy = Couldn’t connect to the proxy server

@@ -392,7 +392,7 @@ cmd-cli-usage =
                             Three-way merge, resolving conflicts in the result file (e.g. git mergetool: crow -w -m "$LOCAL" "$REMOTE" "$BASE" "$MERGED")
       -a, --add             Add folders to the current window’s project (e.g. crow -a .)
       -w, --wait            Exit after all of the files’ tabs are closed (e.g. git config core.editor "crow -w")
-      -n, --new-instance    Start a separate process instead of handing off to the running Crow
+      -n, --new-instance    Start a separate process instead of handing off to the running crow
       -h, --help            Show this help
       -v, --version         Show the version
 cmd-cli-unknown-option = Unrecognized option “{ $flag }”

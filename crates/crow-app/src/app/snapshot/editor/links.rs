@@ -26,7 +26,7 @@ fn notes(name: &str) -> (App, PathBuf) {
     std::fs::write(dir.join("near/data.csv"), "a,b\n").unwrap();
     std::fs::write(dir.join("near/v1.2 notes.md"), "# 说明\n").unwrap();
     let index = concat!(
-        "# 开头\n\n见 https://crow.si/zh-cn/ 和 [数据](data.csv)。\n\n",
+        "# 开头\n\n见 https://ex.test/zh-cn/ 和 [数据](data.csv)。\n\n",
         "[[note]] [[data.csv|表]] [[missing]] [到结尾](#结尾)\n\n",
         "```\n# 不是标题\n```\n\n## 结尾\n",
     );
@@ -44,7 +44,7 @@ fn links_in_markdown_source_open_from_the_caret() {
         app.link_at_caret().and_then(|link| link.url)
     };
     // 网址只识别，不在测试中打开浏览器。
-    let url = "https://crow.si/zh-cn/";
+    let url = "https://ex.test/zh-cn/";
     assert_eq!(url_at(&mut app, "https://").as_deref(), Some(url));
     assert_eq!(
         url_at(&mut app, "[[data.csv"),

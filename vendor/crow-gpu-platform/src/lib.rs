@@ -136,7 +136,7 @@ impl Presenter {
                 .ok_or(InitError::SurfaceFormat)?
         };
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("Crow desktop GPU"),
+            label: Some("crow desktop GPU"),
             required_limits: rendering_limits(adapter.limits()),
             ..Default::default()
         }))
@@ -288,7 +288,7 @@ fn create_offscreen_device() -> Result<(wgpu::Device, wgpu::Queue), InitError> {
         return Err(InitError::SoftwareAdapter(info));
     }
     pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-        label: Some("Crow offscreen GPU"),
+        label: Some("crow offscreen GPU"),
         required_limits: rendering_limits(adapter.limits()),
         ..Default::default()
     }))

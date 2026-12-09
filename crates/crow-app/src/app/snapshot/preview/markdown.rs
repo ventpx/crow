@@ -67,31 +67,31 @@ fn pasting_web_content_writes_markdown() {
     // 一段带链接的文字就地插入。
     app.run(crow_editor::Command::Insert("\n\n".into()));
     app.clipboard.copied = Some("看文档".into());
-    app.clipboard.copied_html = Some("看<a href=\"https://crow.si\">文档</a>".into());
+    app.clipboard.copied_html = Some("看<a href=\"https://ex.test\">文档</a>".into());
     app.paste();
-    assert!(doc_text(&app).ends_with("\n\n看[文档](https://crow.si)\n"));
+    assert!(doc_text(&app).ends_with("\n\n看[文档](https://ex.test)\n"));
     app.clipboard.copied = Some("fn main() {}".into());
     app.clipboard.copied_html =
         Some("<div><span style=\"color:#00f\">fn</span> main() {}</div>".into());
     app.paste();
-    assert!(doc_text(&app).ends_with("crow.si)fn main() {}\n"));
+    assert!(doc_text(&app).ends_with("ex.test)fn main() {}\n"));
     // 选中文字后粘贴 HTML 链接时，以选中的文字作为链接文字。
     app.run(crow_editor::Command::Insert("\n\n说明".into()));
     let doc = app.editor.active_mut().unwrap();
     let end = doc.text().rope().unwrap().len_chars() - 1;
     doc.selection = crow_core::Selection::new(end - 2, end);
-    app.clipboard.copied = Some("https://crow.si".into());
-    app.clipboard.copied_html = Some("<a href=\"https://crow.si\">https://crow.si</a>".into());
+    app.clipboard.copied = Some("https://ex.test".into());
+    app.clipboard.copied_html = Some("<a href=\"https://ex.test\">https://ex.test</a>".into());
     app.paste();
     assert!(
-        doc_text(&app).ends_with("\n\n[说明](https://crow.si)\n"),
+        doc_text(&app).ends_with("\n\n[说明](https://ex.test)\n"),
         "{}",
         doc_text(&app)
     );
     app.clipboard.copied = Some("纯".into());
     app.clipboard.copied_html = Some("<b>纯</b>".into());
     assert!(app.run_action(crate::keymap::Action::MarkdownPastePlain));
-    assert!(doc_text(&app).ends_with("(https://crow.si)纯\n"));
+    assert!(doc_text(&app).ends_with("(https://ex.test)纯\n"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

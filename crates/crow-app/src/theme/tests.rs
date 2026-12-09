@@ -96,7 +96,7 @@ fn file_kinds_cover_each_ecosystem() {
         "requirements-dev.txt",
         "vcpkg.json",
         "App.csproj",
-        "Crow.sln",
+        "crow.sln",
         "demo.cabal",
         "project.pbxproj",
     ] {

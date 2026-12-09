@@ -17,7 +17,7 @@ fn nesting_counts_elements_only() {
 fn entities_that_expand_to_tags_are_found() {
     assert!(!declares_markup("<p>a &amp; b</p>"));
     assert!(!declares_markup(
-        r#"<!DOCTYPE html [<!ENTITY nbsp "&#160;"><!ENTITY name 'Crow'>]><html/>"#
+        r#"<!DOCTYPE html [<!ENTITY nbsp "&#160;"><!ENTITY name 'crow'>]><html/>"#
     ));
     assert!(declares_markup(
         r#"<!DOCTYPE html [<!ENTITY a "<b>&a0;</b>">]><html/>"#

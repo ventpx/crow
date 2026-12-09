@@ -28,7 +28,7 @@ fn repository_log_uses_the_selected_tree_root() {
             .arg(&root)
             .args([
                 "-c",
-                "user.name=Crow",
+                "user.name=crow",
                 "-c",
                 "user.email=test@example.com",
                 "-c",

@@ -57,10 +57,10 @@ fn the_current_worktree_main_and_held_branches() {
 #[test]
 fn location_prefix_uses_the_displayed_path_separator() {
     for (path, separator, expected) in [
-        (r"C:\src\Crow.worktrees", '\\', r"C:\src\Crow.worktrees\"),
+        (r"C:\src\crow.worktrees", '\\', r"C:\src\crow.worktrees\"),
         (r"C:\", '\\', r"C:\"),
-        ("C:/src/Crow.worktrees", '\\', "C:/src/Crow.worktrees/"),
-        ("host:/src/Crow.worktrees", '/', "host:/src/Crow.worktrees/"),
+        ("C:/src/crow.worktrees", '\\', "C:/src/crow.worktrees/"),
+        ("host:/src/crow.worktrees", '/', "host:/src/crow.worktrees/"),
         (
             "//wsl.localhost/Ubuntu/home/me",
             '/',

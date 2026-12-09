@@ -81,10 +81,10 @@ fn writing_commands_edit_the_markdown_source() {
 
     // 选中文字插入链接：剪贴板里是网址时作为地址。
     app.run(crow_editor::Command::Undo);
-    app.clipboard.copied = Some("https://crow.si".into());
+    app.clipboard.copied = Some("https://ex.test".into());
     select(&mut app, "正文");
     assert!(app.run_action(Action::MarkdownLink));
-    assert!(marked(&app).ends_with("[正文](https://crow.si)|\n"));
+    assert!(marked(&app).ends_with("[正文](https://ex.test)|\n"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -119,7 +119,7 @@ fn images_resize_by_dragging_the_handle_or_from_the_menu() {
     std::fs::write(dir.join("wide.png"), png).unwrap();
     let path = dir.join("LIVE.md");
     let text = "<p align=\"center\">\n  <img src=\"wide.png\" alt=\"logo\" width=\"128\" />\n</p>\n\n\
-        前文\n\n<p align=\"center\">\n  <a href=\"https://crow.si\"><img src=\"wide.png\" \
+        前文\n\n<p align=\"center\">\n  <a href=\"https://ex.test\"><img src=\"wide.png\" \
         alt=\"下载\" width=\"300\"></a>\n</p>\n\n![图](wide.png)\n\n后文\n";
     std::fs::write(&path, text).unwrap();
     let mut app = app_with(&path, false);
@@ -700,9 +700,9 @@ fn pasting_as_plain_text_skips_the_markdown_rewriting() {
 
     let (mut app, dir) = source_doc("md-paste-plain", "说明\n甲\n乙\n");
     select(&mut app, "说明");
-    app.clipboard.copied = Some("https://crow.si".into());
+    app.clipboard.copied = Some("https://ex.test".into());
     assert!(app.run_action(Action::MarkdownPastePlain));
-    assert_eq!(doc_text(&app), "https://crow.si\n甲\n乙\n");
+    assert_eq!(doc_text(&app), "https://ex.test\n甲\n乙\n");
 
     // 整行复制「乙」，光标放到「甲」上：插入到「甲」上方。
     put_caret(&mut app, "乙", false);
@@ -711,7 +711,7 @@ fn pasting_as_plain_text_skips_the_markdown_rewriting() {
     assert_eq!(app.clipboard.copied.as_deref(), Some("乙\n"));
     put_caret(&mut app, "甲", false);
     assert!(app.run_action(Action::MarkdownPastePlain));
-    assert_eq!(doc_text(&app), "https://crow.si\n乙\n甲\n乙\n");
+    assert_eq!(doc_text(&app), "https://ex.test\n乙\n甲\n乙\n");
 
     // 右键菜单：「粘贴」之后是「粘贴为纯文本」，带快捷键。
     let (text, lh) = (app.layout.text, app.fonts.line_height);

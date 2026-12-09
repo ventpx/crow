@@ -208,7 +208,7 @@ fn release_appcast_matches_packages() {
     for (installer, directory, suffix) in packages {
         let item = newest_for_installer(xml, std::env::consts::ARCH, installer).unwrap();
         assert_eq!(item.version, crow_version::VERSION);
-        let name = format!("Crow-{}-{suffix}", crow_version::VERSION);
+        let name = format!("crow-{}-{suffix}", crow_version::VERSION);
         let payload = std::fs::read(bundle.join(directory).join(name)).unwrap();
         verify(&item, &payload, &key)
             .expect("release payload signature matches the embedded public key");

@@ -72,7 +72,7 @@ impl Registry for Fake {
 fn menu() -> Menu<'static> {
     let (file, folder) = menu_labels(true);
     Menu {
-        exe: Path::new(r"C:\Program Files\Crow\crow.exe"),
+        exe: Path::new(r"C:\Program Files\crow\crow.exe"),
         file,
         folder,
     }
@@ -132,18 +132,18 @@ fn the_menu_is_one_entry_for_files_and_one_for_folders() {
     set_menu(&mut registry, Some(&menu()), true);
     assert!(menu_on(&registry));
     let files = r"Software\Classes\*\shell\crow";
-    assert_eq!(registry.value(files, ""), Some("通过 Crow 打开"));
+    assert_eq!(registry.value(files, ""), Some("通过 crow 打开"));
     assert_eq!(
         registry.value(files, "Icon"),
-        Some(r"C:\Program Files\Crow\crow.exe,0")
+        Some(r"C:\Program Files\crow\crow.exe,0")
     );
     let command = registry.value(&format!(r"{files}\command"), "");
-    assert_eq!(command, Some(r#""C:\Program Files\Crow\crow.exe" "%1""#));
+    assert_eq!(command, Some(r#""C:\Program Files\crow\crow.exe" "%1""#));
     for class in ["Directory", r"Directory\Background"] {
         let key = menu_key(class);
-        assert_eq!(registry.value(&key, ""), Some("在 Crow 中打开"));
+        assert_eq!(registry.value(&key, ""), Some("在 crow 中打开"));
         let command = registry.value(&format!(r"{key}\command"), "");
-        assert_eq!(command, Some(r#""C:\Program Files\Crow\crow.exe" "%V""#));
+        assert_eq!(command, Some(r#""C:\Program Files\crow\crow.exe" "%V""#));
     }
     // 不按类型逐个登记。
     assert!(
