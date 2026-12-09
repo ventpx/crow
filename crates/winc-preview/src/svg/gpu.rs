@@ -1,6 +1,6 @@
 //! GPU buffers and pixel passes shared by SVG drawing and filters.
 
-use std::sync::OnceLock;
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use wgpu::util::DeviceExt;
 use winc_gpu_platform::wgpu;
@@ -31,11 +31,17 @@ pub(super) struct GpuSvg {
     pub encoder: wgpu::CommandEncoder,
     pipeline: &'static wgpu::ComputePipeline,
     empty: wgpu::Buffer,
+    passes: u32,
+    _job: MutexGuard<'static, ()>,
 }
 
 impl GpuSvg {
     pub(super) fn new() -> Self {
         static PIPELINE: OnceLock<wgpu::ComputePipeline> = OnceLock::new();
+        static JOB: Mutex<()> = Mutex::new(());
+        // Independent assets share one GPU. Do not let multiple workers reserve
+        // unsubmitted command buffers from the same finite device pool.
+        let job = JOB.lock().unwrap_or_else(PoisonError::into_inner);
         let (device, queue) = winc_gpu_platform::offscreen_device()
             .expect("SVG rasterization requires the Winc GPU device");
         let pipeline = PIPELINE.get_or_init(|| {
@@ -63,7 +69,26 @@ impl GpuSvg {
             encoder,
             pipeline,
             empty,
+            passes: 0,
+            _job: job,
         }
+    }
+
+    pub(super) fn before_pass(&mut self) {
+        // Keep the number of live Metal command encoders bounded even for SVGs
+        // that build thousands of clip or mask layers.
+        const BATCH_PASSES: u32 = 32;
+        if self.passes == BATCH_PASSES {
+            let next = self
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("SVG draw"),
+                });
+            let completed = std::mem::replace(&mut self.encoder, next);
+            self.queue.submit([completed.finish()]);
+            self.passes = 0;
+        }
+        self.passes += 1;
     }
 
     pub(super) fn layer(&self, width: usize, height: usize) -> GpuLayer {
@@ -104,6 +129,7 @@ impl GpuSvg {
         if area.is_empty() {
             return;
         }
+        self.before_pass();
         let width = (area.x1 - area.x0) as u32;
         let height = (area.y1 - area.y0) as u32;
         let mut config = [0u32; 32];
