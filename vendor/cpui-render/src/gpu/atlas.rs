@@ -176,7 +176,7 @@ impl Atlas {
                     resource: data.binding(buffers),
                 },
                 wgpu::BindGroupEntry {
-                    binding: 6,
+                    binding: 8,
                     resource: self.pixels.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {

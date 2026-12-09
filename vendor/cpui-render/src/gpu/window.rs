@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use wgpu::util::DeviceExt;
 use winit::window::Window;
 
-use super::{Canvas, Scene};
+use super::{Canvas, Scene, surface_pass::SurfacePass};
 use timing::{FrameTiming, Timing};
 
 mod timing;
@@ -17,6 +17,7 @@ pub(crate) struct Target {
     pub scene: Scene,
     canvas: Option<Canvas>,
     blit: wgpu::RenderPipeline,
+    direct: Option<wgpu::RenderPipeline>,
     blit_bindings: Option<((u32, u32), wgpu::BindGroup)>,
     timing: Option<Timing>,
 }
@@ -57,6 +58,7 @@ impl Target {
             scene: Scene::default(),
             canvas: None,
             blit,
+            direct: None,
             blit_bindings: None,
             timing,
         }
@@ -100,65 +102,82 @@ impl Target {
             .as_ref()
             .and_then(|timing| timing.begin(&mut encoder));
         let queue = self.platform.queue();
-        if !canvas.encode_with_queue(&self.scene, device, queue, &mut encoder) {
-            return false;
-        }
         let view = self.platform.view(&frame);
         let size = (width, height);
+        let direct = self.scene.can_render_direct();
         let mut presentation_upload = 0;
-        if self
-            .blit_bindings
-            .as_ref()
-            .is_none_or(|(old, _)| *old != size)
-        {
-            let dimensions = [width, height, 0, 0];
-            presentation_upload = std::mem::size_of_val(&dimensions) as u64;
-            let dimensions = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("CPUI presentation dimensions"),
-                contents: bytemuck::bytes_of(&dimensions),
-                usage: wgpu::BufferUsages::UNIFORM,
-            });
-            let resources = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("CPUI presentation inputs"),
-                layout: &self.blit.get_bind_group_layout(0),
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: canvas.pixels().as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: dimensions.as_entire_binding(),
-                    },
-                ],
-            });
-            self.blit_bindings = Some((size, resources));
-        }
-        let (_, resources) = self
-            .blit_bindings
-            .as_ref()
-            .expect("blit resources initialized");
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("CPUI window blit"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: sample
+        if direct {
+            let pipeline = self
+                .direct
+                .get_or_insert_with(|| canvas.direct_pipeline(device, self.platform.format()));
+            let pass = SurfacePass {
+                pipeline,
+                view: &view,
+                timestamps: sample
                     .and(self.timing.as_ref())
                     .map(Timing::blit_timestamps),
-                occlusion_query_set: None,
-            });
-            pass.set_pipeline(&self.blit);
-            pass.set_bind_group(0, resources, &[]);
-            pass.draw(0..3, 0..1);
+            };
+            if !canvas.encode_direct(&self.scene, device, queue, &mut encoder, pass) {
+                return false;
+            }
+        } else {
+            if !canvas.encode_with_queue(&self.scene, device, queue, &mut encoder) {
+                return false;
+            }
+            if self
+                .blit_bindings
+                .as_ref()
+                .is_none_or(|(old, _)| *old != size)
+            {
+                let dimensions = [width, height, 0, 0];
+                presentation_upload = std::mem::size_of_val(&dimensions) as u64;
+                let dimensions = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("CPUI presentation dimensions"),
+                    contents: bytemuck::bytes_of(&dimensions),
+                    usage: wgpu::BufferUsages::UNIFORM,
+                });
+                let resources = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("CPUI presentation inputs"),
+                    layout: &self.blit.get_bind_group_layout(0),
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: canvas.pixels().as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: dimensions.as_entire_binding(),
+                        },
+                    ],
+                });
+                self.blit_bindings = Some((size, resources));
+            }
+            let (_, resources) = self
+                .blit_bindings
+                .as_ref()
+                .expect("blit resources initialized");
+            {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("CPUI window blit"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: sample
+                        .and(self.timing.as_ref())
+                        .map(Timing::blit_timestamps),
+                    occlusion_query_set: None,
+                });
+                pass.set_pipeline(&self.blit);
+                pass.set_bind_group(0, resources, &[]);
+                pass.draw(0..3, 0..1);
+            }
         }
         if let Some((slot, timing)) = sample.zip(self.timing.as_ref()) {
             timing.resolve(slot, &mut encoder);
@@ -176,6 +195,7 @@ impl Target {
                 sample,
                 FrameTiming {
                     size,
+                    direct,
                     acquire,
                     record,
                     encode,

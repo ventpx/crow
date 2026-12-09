@@ -14,6 +14,7 @@ const FAILED: u8 = 2;
 
 pub(super) struct FrameTiming {
     pub size: (u32, u32),
+    pub direct: bool,
     pub acquire: Duration,
     pub record: Duration,
     pub encode: Duration,
@@ -26,8 +27,9 @@ impl FrameTiming {
     fn log(&self, serial: u64, status: &str, gpu: Option<(f64, f64)>) {
         let us = |duration: Duration| duration.as_secs_f64() * 1_000_000.0;
         let (raster, blit) = gpu.unwrap_or((f64::NAN, f64::NAN));
+        let mode = if self.direct { "direct" } else { "staged" };
         eprintln!(
-            "CROW gpu_frame={serial} size={}x{} gpu_status={status} \
+            "CROW gpu_frame={serial} size={}x{} gpu_status={status} gpu_mode={mode} \
              acquire_us={:.3} record_us={:.3} encode_us={:.3} submit_us={:.3} present_us={:.3} \
              upload_bytes={} \
              raster_gpu_us={raster:.3} blit_gpu_us={blit:.3} frame_gpu_us={:.3}",

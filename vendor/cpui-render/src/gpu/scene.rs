@@ -136,6 +136,11 @@ impl Scene {
         self.target = size;
     }
 
+    /// Frames that read no intermediate or retained pixels can be shaded on the surface.
+    pub(super) fn can_render_direct(&self) -> bool {
+        self.cuts.is_empty() && self.captures.is_empty() && !self.alpha && !self.export_bitmap
+    }
+
     pub(super) fn cuts(&self) -> &[CaptureCut] {
         &self.cuts
     }

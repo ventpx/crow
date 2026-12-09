@@ -188,3 +188,121 @@ fn tile_occlusion_requires_a_solid_rect_covering_the_complete_clip() {
     assert_eq!(&bins[5..7], &[3, 4]);
     assert_eq!(&bins[7..], &[2, 3, 4]);
 }
+
+#[test]
+fn direct_surface_composition_matches_packed_pixels_in_both_texture_orders() {
+    use super::surface_pass::SurfacePass;
+    const WIDTH: u32 = 64;
+    const HEIGHT: u32 = 38;
+    let (device, queue) = crow_gpu_platform::offscreen_device().unwrap();
+    let canvas = Canvas::new(&device, WIDTH, HEIGHT).unwrap();
+    let mut scene = Scene::default();
+    scene.clear(0xff23_3072);
+    let all = [0, 0, WIDTH as i32, HEIGHT as i32];
+    scene.rect([0, 0, 31, 27], all, 0xff16_aa1a, [0.0; 4]);
+    scene.rect([9, 2, 47, 33], all, 0x8ade_8542, [5.0, 3.0, 7.0, 4.0]);
+    scene.checker([44, 0, 64, 12], all, 3, [0xffff_ffff, 0xff08_277f]);
+    scene.image(
+        [19, 15, 38, 30],
+        [21, 16, 38, 30],
+        (2, 2),
+        &[
+            20, 255, 80, 155, 255, 0, 4, 81, 10, 35, 255, 195, 99, 12, 20, 255,
+        ],
+        166,
+    );
+    scene.outline(
+        [24, 10, 56, 31],
+        all,
+        0xaeed_be03,
+        &[
+            [25.25, 12.75, 54.5, 18.0],
+            [54.5, 18.0, 44.0, 30.5],
+            [44.0, 30.5, 25.25, 12.75],
+        ],
+        false,
+    );
+    assert!(scene.can_render_direct());
+    let bytes = canvas.pixels().size();
+    let readback = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("Direct and staged window colors"),
+        size: bytes * 3,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    assert!(canvas.encode(&scene, &device, &mut encoder));
+    encoder.copy_buffer_to_buffer(canvas.pixels(), 0, &readback, 0, bytes);
+    for (index, format) in [
+        wgpu::TextureFormat::Rgba8Unorm,
+        wgpu::TextureFormat::Bgra8Unorm,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let size = wgpu::Extent3d {
+            width: WIDTH,
+            height: HEIGHT,
+            depth_or_array_layers: 1,
+        };
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("Window color target"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&Default::default());
+        let pipeline = canvas.direct_pipeline(&device, format);
+        assert!(canvas.encode_direct(
+            &scene,
+            &device,
+            &queue,
+            &mut encoder,
+            SurfacePass {
+                pipeline: &pipeline,
+                view: &view,
+                timestamps: None
+            },
+        ));
+        encoder.copy_texture_to_buffer(
+            texture.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: (index as u64 + 1) * bytes,
+                    bytes_per_row: Some(WIDTH * 4),
+                    rows_per_image: Some(HEIGHT),
+                },
+            },
+            size,
+        );
+        // The next upload must follow the submission reading the current ring slot.
+        queue.submit([encoder.finish()]);
+        encoder = device.create_command_encoder(&Default::default());
+    }
+    let slice = readback.slice(..);
+    let (signal, ready) = std::sync::mpsc::sync_channel(1);
+    slice.map_async(wgpu::MapMode::Read, move |result| {
+        signal.send(result).unwrap();
+    });
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    ready.recv().unwrap().unwrap();
+    let mapped = slice.get_mapped_range();
+    let size = bytes as usize;
+    let packed: &[u32] = bytemuck::cast_slice(&mapped[..size]);
+    let rgba = mapped[size..2 * size].as_chunks::<4>().0;
+    let bgra = mapped[2 * size..].as_chunks::<4>().0;
+    for ((argb, rgba), bgra) in packed.iter().zip(rgba).zip(bgra) {
+        let [a, r, g, b] = argb.to_be_bytes();
+        assert_eq!(*rgba, [r, g, b, a]);
+        assert_eq!(*bgra, [b, g, r, a]);
+    }
+
+    scene.set_target((WIDTH, HEIGHT));
+    scene.capture([0, 0, 4, 4]).unwrap();
+    assert!(!scene.can_render_direct());
+}

@@ -12,6 +12,7 @@ pub use self::scene::{ImageFilter, PixelRect, Scene};
 pub(crate) mod atlas;
 pub(crate) mod paths;
 mod scene;
+mod surface_pass;
 mod upload;
 pub(crate) mod window;
 
@@ -34,6 +35,7 @@ struct Params {
 pub struct Canvas {
     pixels: wgpu::Buffer,
     compute: wgpu::ComputePipeline,
+    module: wgpu::ShaderModule,
     atlas: atlas::Atlas,
     wallpaper: RefCell<Option<(Arc<[u32]>, wgpu::Buffer)>>,
     empty_wallpaper: wgpu::Buffer,
@@ -83,6 +85,7 @@ impl Canvas {
         Some(Self {
             pixels,
             compute,
+            module,
             atlas,
             wallpaper: RefCell::new(None),
             empty_wallpaper,
@@ -119,7 +122,7 @@ impl Canvas {
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
     ) -> bool {
-        self.encode_impl(scene, device, None, encoder)
+        self.encode_impl(scene, device, None, encoder, None)
     }
 
     /// Records a scene using queue-ordered, reusable input buffers.
@@ -133,7 +136,27 @@ impl Canvas {
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
     ) -> bool {
-        self.encode_impl(scene, device, Some(queue), encoder)
+        self.encode_impl(scene, device, Some(queue), encoder, None)
+    }
+
+    fn direct_pipeline(
+        &self,
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+    ) -> wgpu::RenderPipeline {
+        surface_pass::pipeline(device, &self.module, format)
+    }
+
+    fn encode_direct(
+        &self,
+        scene: &Scene,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        pass: surface_pass::SurfacePass<'_>,
+    ) -> bool {
+        debug_assert!(scene.can_render_direct());
+        self.encode_impl(scene, device, Some(queue), encoder, Some(pass))
     }
 
     /// Bytes of CPU-generated scene data uploaded by the latest successful encode.
@@ -147,6 +170,7 @@ impl Canvas {
         device: &wgpu::Device,
         queue: Option<&wgpu::Queue>,
         encoder: &mut wgpu::CommandEncoder,
+        mut direct: Option<surface_pass::SurfacePass<'_>>,
     ) -> bool {
         let max = device.limits().max_storage_buffer_binding_size as usize;
         let size = u64::from(scene.capture_words()) * u64::from(PIXEL_BYTES);
@@ -271,43 +295,48 @@ impl Canvas {
                         u64::from(source.pixels.words()) * u64::from(PIXEL_BYTES),
                     );
                 }
+                let entries = [
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: self.pixels.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: draws.binding(&buffers),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: data.binding(&buffers),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: bins.binding(&buffers),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 4,
+                        resource: uniform.binding(&buffers),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 5,
+                        resource: captures.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 6,
+                        resource: self.atlas.pixels.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 7,
+                        resource: wallpaper.as_entire_binding(),
+                    },
+                ];
+                if let Some(pass) = direct.take() {
+                    pass.encode(device, encoder, &entries[1..]);
+                    continue;
+                }
                 let bindings = device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("CPUI raster resources"),
                     layout: &self.compute.get_bind_group_layout(0),
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: self.pixels.as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: draws.binding(&buffers),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 2,
-                            resource: data.binding(&buffers),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 3,
-                            resource: bins.binding(&buffers),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 4,
-                            resource: uniform.binding(&buffers),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 5,
-                            resource: captures.as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 6,
-                            resource: self.atlas.pixels.as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 7,
-                            resource: wallpaper.as_entire_binding(),
-                        },
-                    ],
+                    entries: &entries,
                 });
                 {
                     let mut pass =

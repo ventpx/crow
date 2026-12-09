@@ -27,8 +27,9 @@ struct Frame {
 @group(0) @binding(3) var<storage, read> bins: array<u32>;
 @group(0) @binding(4) var<uniform> frame: Frame;
 @group(0) @binding(5) var<storage, read> captures: array<u32>;
-@group(0) @binding(6) var<storage, read_write> atlas: array<u32>;
+@group(0) @binding(6) var<storage, read> atlas: array<u32>;
 @group(0) @binding(7) var<storage, read> wallpaper_pixels: array<u32>;
+@group(0) @binding(8) var<storage, read_write> atlas_write: array<u32>;
 @group(0) @binding(7) var<storage, read> glyph_jobs: array<GlyphJob>;
 
 fn contains(rect: vec4<i32>, p: vec2<i32>) -> bool {
@@ -359,26 +360,21 @@ fn cache_glyph(@builtin(global_invocation_id) gid: vec3<u32>) {
     let position = vec2<f32>(job.draw.area.xy) + vec2<f32>(gid.xy);
     let coverage = glyph_coverage(job.draw, position);
     let pixel = job.destination.x + gid.y * width + gid.x;
-    atlas[pixel] = coverage.x | (coverage.y << 8u) | (coverage.z << 16u);
+    atlas_write[pixel] = coverage.x | (coverage.y << 8u) | (coverage.z << 16u);
 }
 
-@compute @workgroup_size(8, 8)
-fn raster(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if any(gid.xy >= frame.region.zw) {
-        return;
-    }
-    let position = gid.xy + frame.region.xy;
-    let p = vec2<i32>(position);
+fn tile_index(position: vec2<u32>) -> u32 {
     let tile_at = position / vec2<u32>(16u) - frame.region.xy / vec2<u32>(16u);
-    let tile = tile_at.y * frame.tiles_x + tile_at.x;
-    let index = position.y * frame.width + position.x;
-    let tile_base = bins[frame.tiles_x * frame.tiles_y + 1u + tile];
-    var color = rgba(frame.base);
-    if tile_base != 0u {
-        color = rgba(tile_base);
-    } else if frame.options.y != 0u {
-        color = rgba(pixels[index]);
-    }
+    return tile_at.y * frame.tiles_x + tile_at.x;
+}
+
+fn tile_color(tile: u32) -> u32 {
+    return bins[frame.tiles_x * frame.tiles_y + 1u + tile];
+}
+
+fn shade(position: vec2<u32>, tile: u32, base: u32) -> u32 {
+    let p = vec2<i32>(position);
+    var color = rgba(base);
     for (var k = bins[tile]; k < bins[tile + 1u]; k++) {
         let draw = draws[bins[k]];
         if !contains(draw.area, p) || !contains(draw.clip, p) {
@@ -408,8 +404,7 @@ fn raster(@builtin(global_invocation_id) gid: vec3<u32>) {
                     }
                 }
                 if frame.options.z != 0u {
-                    pixels[index] = argb;
-                    return;
+                    return argb;
                 }
             }
             case 3u: {
@@ -475,6 +470,38 @@ fn raster(@builtin(global_invocation_id) gid: vec3<u32>) {
         color = (vec4<u32>(rgb(argb), 255u) * alpha
             + color * (vec4<u32>(255u) - alpha) + vec4<u32>(127u)) / 255u;
     }
-    pixels[index] =
-        (color.w << 24u) | (color.x << 16u) | (color.y << 8u) | color.z;
+    return pack_rgba(color);
+}
+
+@compute @workgroup_size(8, 8)
+fn raster(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if any(gid.xy >= frame.region.zw) {
+        return;
+    }
+    let position = gid.xy + frame.region.xy;
+    let index = position.y * frame.width + position.x;
+    let tile = tile_index(position);
+    var base = tile_color(tile);
+    if base == 0u {
+        base = frame.base;
+        if frame.options.y != 0u {
+            base = pixels[index];
+        }
+    }
+    pixels[index] = shade(position, tile, base);
+}
+
+@vertex
+fn direct_vertex(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
+    let corners = array(vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
+    return vec4(corners[index], 0.0, 1.0);
+}
+
+@fragment
+fn direct_fragment(@builtin(position) fragment: vec4<f32>) -> @location(0) vec4<f32> {
+    let position = vec2<u32>(fragment.xy);
+    let tile = tile_index(position);
+    let tile_base = tile_color(tile);
+    let backdrop = select(frame.base, tile_base, tile_base != 0u);
+    return vec4<f32>(rgba(shade(position, tile, backdrop))) / 255.0;
 }
