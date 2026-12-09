@@ -541,6 +541,13 @@ impl Renderer {
     ) -> Result<Renderer, Error> {
         let presenter = winc_gpu_platform::Presenter::new(window.clone())
             .map_err(|e| Error::Surface(e.to_string()))?;
+        if std::env::var_os("WINC_FRAME_LOG").is_some() {
+            let adapter = presenter.adapter_info();
+            eprintln!(
+                "winc: GPU surface uses {:?} ({})",
+                adapter.backend, adapter.name
+            );
+        }
         Ok(Self::with_gpu_font_system(
             window, background, fonts, presenter,
         ))

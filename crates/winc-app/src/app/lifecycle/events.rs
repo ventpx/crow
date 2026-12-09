@@ -189,23 +189,11 @@ impl ApplicationHandler<UserEvent> for App {
         .collect();
 
         #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
-        let renderer = winc_gpu_platform::Presenter::new(window.clone())
-            .map_err(|error| error.to_string())
-            .map(|presenter| {
-                if std::env::var_os("WINC_FRAME_LOG").is_some() {
-                    let adapter = presenter.adapter_info();
-                    eprintln!(
-                        "winc: GPU surface uses {:?} ({})",
-                        adapter.backend, adapter.name
-                    );
-                }
-                Renderer::with_gpu_font_system(
-                    window.clone(),
-                    self.palette.frame_bg,
-                    self.frame.fonts.clone(),
-                    presenter,
-                )
-            });
+        let renderer = Renderer::with_font_system(
+            window.clone(),
+            self.palette.frame_bg,
+            self.frame.fonts.clone(),
+        );
         #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
         let renderer = Err::<Renderer, _>("GPU presentation is unsupported on this platform");
         let renderer = match renderer {

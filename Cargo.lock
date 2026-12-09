@@ -3678,7 +3678,6 @@ dependencies = [
  "winc-core",
  "winc-editor",
  "winc-emoji",
- "winc-gpu-platform",
  "winc-i18n",
  "winc-lsp",
  "winc-preview",
