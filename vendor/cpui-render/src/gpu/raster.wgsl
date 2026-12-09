@@ -127,35 +127,40 @@ fn wallpaper_color(draw: Draw, p: vec2<i32>) -> u32 {
     return draw.operation.w + pixel;
 }
 
-fn winding(draw: Draw, point: vec2<f32>) -> bool {
-    var net = 0i;
-    let offset = draw.operation.z;
+// Integral of clamp(x(y), 0, 1) across the part of each directed edge
+// in the sample row. Summed edge areas give signed coverage of the pixel.
+fn sample_outline(draw: Draw, pixel: vec2<f32>, size: vec2<f32>) -> u32 {
+    var coverage = 0.0;
     for (var i = 0u; i < draw.operation.w; i++) {
-        let edge = offset + i * 4u;
-        let a = bitcast<vec2<f32>>(vec2<u32>(data[edge], data[edge + 1u]));
-        let b = bitcast<vec2<f32>>(vec2<u32>(data[edge + 2u], data[edge + 3u]));
-        let rising = a.y <= point.y && b.y > point.y;
-        let falling = b.y <= point.y && a.y > point.y;
-        if rising || falling {
-            let x = a.x + (point.y - a.y) * (b.x - a.x) / (b.y - a.y);
-            if x > point.x {
-                net += select(-1i, 1i, rising);
+        let edge = draw.operation.z + i * 4u;
+        let a = (bitcast<vec2<f32>>(vec2<u32>(data[edge], data[edge + 1u])) - pixel) / size;
+        let b = (bitcast<vec2<f32>>(vec2<u32>(data[edge + 2u], data[edge + 3u])) - pixel) / size;
+        let y0 = clamp(a.y, 0.0, 1.0);
+        let y1 = clamp(b.y, 0.0, 1.0);
+        if y0 == y1 { continue; }
+        let slope = (b.x - a.x) / (b.y - a.y);
+        let x0 = a.x + (y0 - a.y) * slope;
+        let x1 = a.x + (y1 - a.y) * slope;
+        let lo = min(x0,x1);
+        let hi = max(x0,x1);
+        if hi <= 0.0 { continue; }
+        var width = 1.0;
+        if lo < 1.0 {
+            let low = clamp(lo, 0.0, 1.0);
+            let high = clamp(hi, 0.0, 1.0);
+            if lo >= 0.0 && hi <= 1.0 {
+                width = 0.5 * (lo + hi);
+            } else {
+                width = (0.5 * (high + low) * (high - low) + max(hi - 1.0, 0.0)) / (hi - lo);
             }
         }
+        coverage += (y1 - y0) * width;
     }
-    return select(net != 0i, (net & 1i) != 0i, draw.operation.y == 1u && draw.settings.x != 0.0);
-}
-
-fn sample_outline(draw: Draw, pixel: vec2<f32>, size: vec2<f32>) -> u32 {
-    // Edges supplied by CPU geometry. Winding, inside tests and coverage run on the GPU.
-    var covered = 0u;
-    for (var y = 0u; y < 4u; y++) {
-        for (var x = 0u; x < 4u; x++) {
-            let sample_point = pixel + (vec2<f32>(f32(x), f32(y)) + 0.5) * 0.25 * size;
-            covered += select(0u, 1u, winding(draw, sample_point));
-        }
+    var area = abs(coverage);
+    if draw.operation.y == 1u && draw.settings.x != 0.0 {
+        area = 1.0 - abs(1.0 - (area - 2.0 * floor(area * 0.5)));
     }
-    return (covered * 255u + 8u) / 16u;
+    return u32(min(255.0, floor(min(area, 1.0) * 256.0)));
 }
 
 fn outline(draw: Draw, pixel: vec2<f32>) -> u32 {
@@ -174,7 +179,7 @@ fn glyph_coverage(draw: Draw, pixel: vec2<f32>) -> vec3<u32> {
         return vec3<u32>(data[gamma + covered]);
     }
     let order = (mode - 2u) % 4u;
-    let filter = (mode - 2u) / 4u;
+    let filter_index = (mode - 2u) / 4u;
     let weights = array(
         array(8u, 77u, 86u, 77u, 8u),
         array(0u, 85u, 86u, 85u, 0u),
@@ -188,7 +193,7 @@ fn glyph_coverage(draw: Draw, pixel: vec2<f32>) -> vec3<u32> {
         let stripe = select(channel, 2u - channel, (order & 1u) != 0u);
         var filtered = 0u;
         for (var tap = 0u; tap < 5u; tap++) {
-            let weight = weights[filter][tap];
+            let weight = weights[filter_index][tap];
             if weight != 0u {
                 let position = local + step * f32(i32(stripe + tap) - 2i);
                 filtered += weight * sample_outline(draw, position, size);
