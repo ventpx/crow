@@ -96,7 +96,7 @@ fn settings_keyboard_walks_every_item_and_adjusts() {
         if matches!(
             setting,
             Setting::Sponsor | Setting::Community | Setting::Website
-        ) && crate::layout::settings::about_link(setting).is_none()
+        ) && crate::layout::about_link(setting).is_none()
         {
             continue;
         }
