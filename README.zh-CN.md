@@ -137,7 +137,7 @@ cargo xtask bench                   # 测启动、内存、滚动，对照性能
 
 在 Windows 上，运行 `cargo test --workspace --locked --no-fail-fast` 测试整个 workspace。
 
-界面由 Rust 编写，窗口用 winit，渲染由 [CPUI](https://github.com/DEEIX-AI/cpui) 的渲染层 `cpui-render` 在 CPU 上完成。
+窗口由 winit 管理，绘制和合成由仓库内的 GPU 渲染器执行。运行编辑器和渲染测试需要硬件 GPU，macOS 使用 Metal，Windows 使用 Direct3D 12，Linux 使用 Vulkan。见 [渲染设计与验证规范](design/winc-gpu-rendering.md)。
 
 代码按 crate 分层：
 

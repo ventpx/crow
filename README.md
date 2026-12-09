@@ -137,7 +137,7 @@ cargo xtask bench                   # measure startup, memory, and scrolling aga
 
 On Windows, use `cargo test --workspace --locked --no-fail-fast` to test the whole workspace.
 
-The interface is written in Rust. Windows come from winit, and rendering is done on the CPU by [CPUI](https://github.com/DEEIX-AI/cpui)'s renderer, `cpui-render`. On macOS, frames are written directly to an IOSurface.
+Winc uses winit for native windows and a project-local GPU renderer for drawing and compositing. Running the editor and its rendering tests requires a hardware GPU with Metal on macOS, Direct3D 12 on Windows, or Vulkan on Linux. See the [renderer design and verification guide](design/winc-gpu-rendering.md).
 
 The workspace is split into crates by responsibility:
 

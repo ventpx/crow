@@ -31,15 +31,16 @@
 
 现有行为测试可用 `cargo test --locked -p winc-app --lib app::snapshot`。截图可用 `WINC_SNAPSHOT_DIR` 指定导出位置，运行 `cargo test --locked -p winc-app --lib app::snapshot::shots -- --ignored`。见 [离屏测试](../crates/winc-app/src/app/snapshot/mod.rs)。
 
-## 历史验证点（提交 5d5c887c）
+## 当前实现与复测入口
 
-macOS 可用 `WINC_RENDERER=metal cargo run --release -- --new-instance` 显式启用 Metal 字形混合。首次成功提交会输出 `winc: Metal completed its first glyph composition batch`。源码保留了 CPUI 0.1.4 的许可、度量及字形掩码生成，Metal 以原顺序混合覆盖率、次像素和 RGBA 字形，并沿用 CPUI 的整数舍入。参见 [Metal 批次](../vendor/cpui-render/src/draw/frame/metal.rs) 和 [计算内核](../vendor/cpui-render/src/draw/frame/glyph_masks.metal)。
+`view::draw` 将窗口的逻辑几何、样式和文字记录为有序的绘制命令。CPU 准备字形轮廓、路径边和分块索引，WGSL 着色器计算像素覆盖度、采样图像并按绘制顺序合成。字形覆盖度缓存在有大小上限的 GPU 图集中。动画捕获和恢复使用设备上的缓冲区。窗口呈现直接读取设备端的帧结果；生成截图或导出图像时才读取像素。见 [场景与着色器](../vendor/cpui-render/src/gpu)、[原生窗口与设备](../vendor/winc-gpu-platform/src) 和 [离屏入口](../vendor/cpui-render/src/renderer/gpu_image.rs)。
 
-该提交的范围是 macOS 不透明画布上的字形批次。其他图元、窗口呈现、透明画布和设备不可用时的绘制走 CPU。混合批次含区域复制和同步回写，保留 CPU 默认路径，以便对照和性能测量。该提交仅供迁移过程中核对字形合成结果。
+SVG 的形状、渐变、图案、蒙版与滤镜也在 GPU 上执行。位图文件解码、字体整形、文档解析和原生 PDF 页面提取仍由各自的输入模块负责。预览层把生成的资源交给绘制层。见 [SVG](../crates/winc-preview/src/svg)、[位图解码](../crates/winc-preview/src/image.rs) 和 [PDF](../crates/winc-preview/src/pdf)。
 
-### 字形阶段的验证
+像素回归使用独立编译的上游 `3263a7cb` 应用测试程序。两个版本须使用相同的平台、字体、主题和缩放。以下命令验证硬件绘制标记并严格比较导出的 PNG，差异会令命令返回失败。
 
-- macOS arm64 上，原版 CPU、候选 CPU 及候选 Metal 导出的 32 张 PNG 逐字节相同。场景含开始页、状态栏、编辑器置顶滚动、设置和缩放，含浅色及深色。Metal 运行日志确认完成了真实批次。
-- CPU 和 Metal 模式各有 1121 项应用离屏测试通过，35 项忽略。原生窗口启动也同时观测到首次呈现和 Metal 成功标记。
-- 同机调试版使用同一个 33,000 行 Rust 样本，每个后端运行 3 次、每次 300 帧，三次的滚动 p95 中位数为 CPU 0.70 ms、Metal 7.11 ms。区域复制和同步等待位于绘制热路径。默认启用前应先验证常驻 GPU 渲染目标，再执行发布版基准。
-- 复测可对相同夹具分别运行 `WINC_RENDERER=cpu` 和 `WINC_RENDERER=metal`，用不同的 `WINC_SNAPSHOT_DIR` 导出并比较 PNG。两次运行使用相同字体、窗口参数、区域设置和构建配置，Metal 日志必须出现成功标记。像素对照覆盖本次测试场景，系统 IME、其他平台及发布模式性能仍需各自验证。
+```sh
+python3 xtask/scripts/check-renderer-parity.py --reference-binary /path/to/original/winc_app_test
+```
+
+回滚按 Git 提交进行。保留原版工作树或原版测试程序可重复生成参照图。

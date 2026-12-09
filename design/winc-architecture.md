@@ -1,6 +1,6 @@
 # Winc 架构分析
 
-分析基线为 `dev` 的 [`582dcfd8`](https://github.com/DEEIX-AI/Winc/tree/582dcfd895fad86b38fa121b14ef4d1bbfa3e4e2)，仓库版本 `0.2.441`。本文记录当前实现及关键设计取舍。后续改造的行为、接口和验收约定见 [Winc 重构规范](winc-refactor-spec.md)。
+分析基线为 `dev` 的 [`582dcfd8`](https://github.com/DEEIX-AI/Winc/tree/582dcfd895fad86b38fa121b14ef4d1bbfa3e4e2)，仓库版本 `0.2.441`。本文记录该上游版本的实现及关键设计取舍。本分支的硬件 GPU 后端、预览资源和验收入口见 [当前渲染架构](winc-gpu-rendering.md)。后续改造的行为、接口和验收约定见 [Winc 重构规范](winc-refactor-spec.md)。
 
 ## 1. 设计取舍
 
