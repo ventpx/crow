@@ -693,27 +693,43 @@ fn push_arc(
 }
 
 /// Converts [`Stroke`] primitives (icons, checkmarks, focus outlines) into `zeno` verbs/points.
-pub(crate) fn write_strokes(shapes: &[Stroke], verbs: &mut Vec<Verb>, points: &mut Vec<Point>) {
+pub(crate) fn write_strokes(
+    shapes: &[Stroke],
+    scale: f32,
+    verbs: &mut Vec<Verb>,
+    points: &mut Vec<Point>,
+) -> (i32, i32) {
     verbs.clear();
     points.clear();
+    let Some(&first) = shapes.first() else {
+        return (0, 0);
+    };
+    let (x, y) = match first {
+        Stroke::Line(x, y, ..) | Stroke::Circle(x, y, ..) | Stroke::Arc(x, y, ..) => (x, y),
+    };
+    // Expand curves and offset the stroke close to the origin to preserve the same
+    // subpixel positions for copies of an icon in different parts of the window.
+    let origin = ((x * scale).floor() as i32, (y * scale).floor() as i32);
+    let (ox, oy) = (origin.0 as f32 / scale, origin.1 as f32 / scale);
     for &shape in shapes {
         match shape {
             Stroke::Line(x0, y0, x1, y1) => {
                 verbs.push(Verb::MoveTo);
-                points.push(Point::new(x0, y0));
+                points.push(Point::new(x0 - ox, y0 - oy));
                 verbs.push(Verb::LineTo);
-                points.push(Point::new(x1, y1));
+                points.push(Point::new(x1 - ox, y1 - oy));
             }
             Stroke::Circle(cx, cy, r) => {
-                push_arc(verbs, points, (cx, cy), r, 0.0, TAU, false, true);
+                push_arc(verbs, points, (cx - ox, cy - oy), r, 0.0, TAU, false, true);
             }
             Stroke::Arc(cx, cy, r, from, to) => {
                 if to >= from {
-                    push_arc(verbs, points, (cx, cy), r, from, to, false, true);
+                    push_arc(verbs, points, (cx - ox, cy - oy), r, from, to, false, true);
                 }
             }
         }
     }
+    origin
 }
 
 /// Returns the rounded-cap/join `zeno::Stroke` used by [`Frame::stroke`](crate::Frame::stroke).
@@ -726,10 +742,6 @@ pub(crate) fn round_stroke(width: f32, scale: f32) -> zeno::Stroke<'static> {
 }
 
 /// Expands the physical stroke and flattens curves for the GPU winding test.
-#[cfg(all(
-    feature = "gpu",
-    any(target_os = "macos", target_os = "windows", target_os = "linux")
-))]
 pub(crate) fn gpu_edges(
     path: (&[Point], &[Verb]),
     style: zeno::Style<'_>,
