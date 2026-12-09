@@ -11,7 +11,8 @@ use crate::draw::canvas::{Canvas, IRect, Scratch, Wall};
 use crate::draw::frame::Pending;
 use crate::geometry::{pixel, pixel_round};
 use crate::parallel;
-use crate::present::{self, Presenter};
+mod gpu_image;
+mod gpu_wall;
 use crate::region::Region;
 use crate::text::Metrics;
 use crate::text::font::Fonts;
@@ -445,7 +446,6 @@ fn thread_count(threads: usize, pixels: usize) -> usize {
 }
 
 pub(crate) enum Target {
-    Window(Arc<Window>, Presenter),
     #[cfg(all(
         feature = "gpu",
         any(target_os = "macos", target_os = "windows", target_os = "linux")
@@ -456,6 +456,7 @@ pub(crate) enum Target {
 
 /// Offscreen images, used in turn.
 pub(crate) struct Images {
+    output: gpu_image::Output,
     images: Vec<Snapshot>,
     last: usize,
     /// Frame serial last drawn into each image; 0 means never.
@@ -571,13 +572,10 @@ impl Renderer {
         background: Color,
         fonts: FontSystem,
     ) -> Result<Renderer, Error> {
-        let presenter = Presenter::new(&window).map_err(Error::Surface)?;
-        let scale = window.scale_factor() as f32;
-        Ok(Self::with_target(
-            Target::Window(window, presenter),
-            fonts,
-            scale,
-            background,
+        let presenter = winc_gpu_platform::Presenter::new(window.clone())
+            .map_err(|e| Error::Surface(e.to_string()))?;
+        Ok(Self::with_gpu_font_system(
+            window, background, fonts, presenter,
         ))
     }
 
@@ -656,8 +654,9 @@ impl Renderer {
     ) -> Result<Renderer, Error> {
         let (w, h) = ((width * scale) as u32, (height * scale) as u32);
         let target = Target::Image(Images {
+            output: gpu_image::Output::headless(w, h)?,
             images: vec![Snapshot {
-                pixels: vec![0; (w * h) as usize],
+                pixels: vec![0; w as usize * h as usize],
                 width: w,
                 height: h,
             }],
@@ -671,7 +670,6 @@ impl Renderer {
 
     fn with_target(target: Target, fonts: FontSystem, scale: f32, background: Color) -> Renderer {
         let text_antialias = match target {
-            Target::Window(..) => TextAntialias::System,
             #[cfg(all(
                 feature = "gpu",
                 any(target_os = "macos", target_os = "windows", target_os = "linux")
@@ -731,7 +729,6 @@ impl Renderer {
     /// Returns the last completed offscreen frame, or `None` for a window.
     pub fn snapshot(&self) -> Option<&Snapshot> {
         match &self.target {
-            Target::Window(..) => None,
             #[cfg(all(
                 feature = "gpu",
                 any(target_os = "macos", target_os = "windows", target_os = "linux")
@@ -770,7 +767,6 @@ impl Renderer {
     /// ```
     pub fn set_transparent(&mut self, transparent: bool) {
         let transparent = match &mut self.target {
-            Target::Window(_, presenter) => presenter.set_transparent(transparent),
             #[cfg(all(
                 feature = "gpu",
                 any(target_os = "macos", target_os = "windows", target_os = "linux")
@@ -798,9 +794,7 @@ impl Renderer {
     /// its level, decorations or the like were set. On Windows such a change can undo what shows
     /// a transparent window, and the last frame is presented again. Does nothing elsewhere.
     pub fn window_changed(&mut self) {
-        if let Target::Window(_, presenter) = &mut self.target {
-            presenter.restore();
-        }
+        self.stale = true;
     }
 
     /// Sets the background color and the matching coverage table.
@@ -938,39 +932,20 @@ impl Renderer {
 
     /// Updates the size and scale factor; call when either changes. Does nothing offscreen.
     pub fn resize(&mut self) {
-        #[cfg(all(
-            feature = "gpu",
-            any(target_os = "macos", target_os = "windows", target_os = "linux")
-        ))]
         if let Target::Gpu(target) = &mut self.target {
-            let size = present::surface_size(&target.window);
+            let size = target.window.inner_size();
             let before = (target.platform.size(), self.scale);
             self.scale = target.window.scale_factor() as f32 * self.zoom;
             target.resize(size.width, size.height);
             self.stale |= (target.platform.size(), self.scale) != before;
-            return;
         }
-        let Target::Window(window, presenter) = &mut self.target else {
-            return;
-        };
-        let size = present::surface_size(window);
-        let scale = window.scale_factor();
-
-        let before = (presenter.size(), self.scale);
-        self.scale = scale as f32 * self.zoom;
-        // The buffer's pixel density follows the display, not the zoom.
-        presenter.resize(size.width, size.height, scale);
-        self.stale |= (presenter.size(), self.scale) != before;
     }
 
     /// Returns when to call [`Self::make_idle_purgeable`], or `None` once done or offscreen.
     ///
     /// Drawing may stop before then, so schedule a wake-up.
     pub fn purgeable_at(&self) -> Option<crate::Instant> {
-        match &self.target {
-            Target::Window(_, presenter) => presenter.purgeable_at(),
-            _ => None,
-        }
+        None
     }
 
     /// Marks all but the displayed buffer purgeable on Apple platforms, and elsewhere releases the
@@ -978,32 +953,21 @@ impl Renderer {
     ///
     /// Does nothing until enough time has passed since the last frame.
     pub fn make_idle_purgeable(&mut self) {
-        self.seam = Vec::new();
-        if let Target::Window(_, presenter) = &mut self.target {
-            presenter.make_idle_purgeable();
-        }
+        self.seam.clear();
     }
 
     /// Returns and resets the count of presentation buffers whose content the system reclaimed
     /// while purgeable; always 0 except on Apple platforms.
     pub fn take_reclaimed(&mut self) -> u32 {
-        match &mut self.target {
-            Target::Window(_, presenter) => presenter.take_reclaimed(),
-            #[cfg(all(
-                feature = "gpu",
-                any(target_os = "macos", target_os = "windows", target_os = "linux")
-            ))]
-            Target::Gpu(_) => 0,
-            Target::Image(_) => 0,
-        }
+        0
     }
 
     /// Sets whether the window is in the foreground (focused and not fully covered).
     ///
     /// On Apple platforms, going to the background marks idle buffers purgeable at once.
     pub fn set_foreground(&mut self, foreground: bool) {
-        if let Target::Window(_, presenter) = &mut self.target {
-            presenter.set_foreground(foreground);
+        if foreground {
+            self.stale = true;
         }
     }
 
@@ -1012,15 +976,14 @@ impl Renderer {
     /// Apple platforms then make the displayed buffer purgeable too. Do not draw while invisible,
     /// and redraw as soon as it is visible, as the content may be gone. Does nothing offscreen.
     pub fn set_occluded(&mut self, occluded: bool) {
-        if let Target::Window(_, presenter) = &mut self.target {
-            self.stale |= presenter.set_occluded(occluded);
+        if !occluded {
+            self.stale = true;
         }
     }
 
     /// Returns the size of the window or offscreen image in logical pixels.
     pub fn logical_size(&self) -> (f32, f32) {
         let (w, h) = match &self.target {
-            Target::Window(_, presenter) => presenter.size(),
             #[cfg(all(
                 feature = "gpu",
                 any(target_os = "macos", target_os = "windows", target_os = "linux")
@@ -1143,239 +1106,63 @@ impl Renderer {
     ///
     /// Returns `true` once drawn. Returns `false` without calling `paint` when no presentation
     /// buffer is free; retry at the next refresh, declaring damage, cover and base again.
-    pub fn draw(&mut self, mut user: impl FnMut(&mut Frame<'_>)) -> bool {
-        #[cfg(all(
-            feature = "gpu",
-            any(target_os = "macos", target_os = "windows", target_os = "linux")
-        ))]
-        if matches!(self.target, Target::Gpu(_)) {
-            return self.draw_gpu(user);
-        }
-        // Nothing changed and the image is retained: skip.
-        let retained = match &self.target {
-            Target::Window(_, presenter) => presenter.retains(),
-            #[cfg(all(
-                feature = "gpu",
-                any(target_os = "macos", target_os = "windows", target_os = "linux")
-            ))]
-            Target::Gpu(_) => unreachable!("GPU frame handled above"),
-            Target::Image(_) => true,
-        };
-        let unchanged = self.damage.as_ref().is_some_and(|r| r.area() == 0);
-        if retained && unchanged && !self.stale {
-            (self.damage, self.cover, self.moved) = (None, None, None);
-            self.base.clear();
-            return true;
-        }
-        let (w, h) = self.logical_size();
-        let bounds = Rect::new(0.0, 0.0, w, h);
-        let mut glyphs = self.fonts.0.borrow_mut();
-        glyphs.new_frame();
-        let glyphs = &mut *glyphs;
-        let (strokes, gamma, dark) = (&mut self.strokes, &self.gamma, self.dark);
-        let antialias = self.text_antialias;
-        let scratch = &mut self.scratch;
-        scratch.corners.clear();
-        let (scale, transparent) = (self.scale, self.transparent);
-        // A frame that keeps alpha has no background: what is not painted stays clear.
-        let background = if transparent { 0 } else { self.background };
-        let cover = self.cover.take().filter(|_| !transparent).map(|rect| {
-            let mut area = rect.to_pixels(scale);
-            (area.x0, area.y0, area.x1, area.y1) =
-                (area.x0 + 1, area.y0 + 1, area.x1 - 1, area.y1 - 1);
-            Covered::new(area, 0.0)
-        });
-        let declared = self.damage.take();
-        let moved = self.moved.take().filter(|_| !self.stale);
-        let requested = declared.filter(|_| !self.stale);
-        let history = &self.history;
-        let based: &[(IRect, u32)] = if transparent { &[] } else { &self.base };
-        let (pending, threads) = (&mut self.pending, self.threads);
-        let threads_for = |pixels: usize| thread_count(threads, pixels);
-        // Returns what it painted, `None` for the whole canvas.
-        let wallpaper = if transparent {
-            None
-        } else {
-            self.wallpaper.as_deref()
-        };
-        let (wall_map, wall_span) = (&mut self.wall_map, &mut self.wall_span);
-        let (wall_rects, row, seam) = (&mut self.wall_rects, &mut self.row, &mut self.seam);
-        let mut paint = |mut canvas: Canvas<'_>, age: Option<u32>| {
-            let all = IRect::new(0, 0, canvas.width as i32, canvas.height as i32);
-            canvas.alpha = transparent;
-            if let Some(wallpaper) = wallpaper {
-                let size = (canvas.width, canvas.height);
-                if (wall_map.0.len(), wall_map.1.len()) != size || wall_span.1 != scale {
-                    *wall_span = (wallpaper.map(size, scale, wall_map), scale);
-                }
+    pub fn draw(&mut self, user: impl FnMut(&mut Frame<'_>)) -> bool {
+        let (size, drawable, mut scene) = match &mut self.target {
+            Target::Gpu(target) => {
+                let Ok(drawable) = target.platform.acquire() else {
+                    return false;
+                };
+                (
+                    target.platform.size(),
+                    Some(drawable),
+                    std::mem::take(&mut target.scene),
+                )
             }
-            let wall = wallpaper.map(|wallpaper| Wall {
-                px: &wallpaper.px,
-                width: wallpaper.width,
-                xmap: &wall_map.0,
-                ymap: &wall_map.1,
-                span: wall_span.0,
-                keep: wallpaper.keep(),
-            });
-            // The image shows through the background and the base layer.
-            let tinted = |argb: u32| wall.map(|wall| wall.tinted(Color::hex(argb & 0x00ff_ffff)));
-            // An `age`-frames-old buffer needs the later changes; unknown or too old redraws all.
-            let total = i64::from(all.x1) * i64::from(all.y1);
-            let plan = requested
-                .and_then(|damage| plan(damage, moved, age, wall.is_some(), all, history))
-                .filter(|(r, _)| r.area() * 10 < total * PARTIAL_LIMIT);
-            if let Some((region, moved)) = plan {
-                let mut painted = Region::EMPTY;
-                if let Some((rect, by)) = moved {
-                    canvas.threads = threads_for(rect.pixels());
-                    canvas.move_rect(rect, by, seam);
-                    painted.add(rect);
-                }
-                for &rect in region.iter() {
-                    let rect = rect.intersect(all);
-                    if rect.is_empty() {
-                        continue;
-                    }
-                    painted.add(rect);
-                    let mut canvas = canvas.limited(rect);
-                    canvas.threads = threads_for(rect.pixels());
-                    if transparent {
-                        // Clearing the pixels, not blending the background into them.
-                        canvas.clear(rect);
-                    } else {
-                        let fill = tinted(background);
-                        canvas.rect(rect, background | 0xff00_0000, rect, cover, fill);
-                    }
-                    for &(area, color) in based {
-                        canvas.rect(area, color, rect, None, tinted(color));
-                    }
-                    let mut frame = Frame {
-                        #[cfg(all(
-                            feature = "gpu",
-                            any(target_os = "macos", target_os = "windows", target_os = "linux")
-                        ))]
-                        gpu: None,
-                        pending: Pending::enabled(&canvas).then_some(&mut *pending),
-                        canvas,
-                        glyphs: &mut *glyphs,
-                        strokes: &mut *strokes,
-                        scratch: &mut *scratch,
-                        gamma,
-                        dark,
-                        antialias,
-                        opaque: !transparent,
-                        scale,
-                        bounds,
-                        limit: all,
-                        shift: (0, 0),
-                        opacity: 1.0,
-                        background,
-                        based,
-                        toward: None,
-                        wall,
-                    };
-                    user(&mut frame);
-                    frame.flush();
-                }
-                return Some(painted);
-            }
-
-            canvas.threads = threads_for(all.pixels());
-            // With the image, the buffer is still written once.
-            if let Some(fill) = tinted(background) {
-                let (wall, k) = (fill.wall, fill.k);
-                wall_rects.clear();
-                wall_rects.extend(based.iter().filter_map(|&(r, c)| Some((r, tinted(c)?.k))));
-                if based.is_empty() && cover.is_some() {
-                    canvas.rect(all, k, all, cover, Some(fill));
-                } else {
-                    // Where the image does not reach, fill as without it first.
-                    if wall.span != all {
-                        canvas.fill_layered(background, based);
-                    }
-                    canvas.wall_layered(wall, k, wall_rects, row);
-                }
-            } else if based.is_empty() {
-                canvas.fill_except(background, cover);
-            } else {
-                canvas.fill_layered(background, based);
-            }
-            let mut frame = Frame {
-                #[cfg(all(
-                    feature = "gpu",
-                    any(target_os = "macos", target_os = "windows", target_os = "linux")
-                ))]
-                gpu: None,
-                pending: Pending::enabled(&canvas).then_some(pending),
-                canvas,
-                glyphs,
-                strokes,
-                scratch,
-                gamma,
-                dark,
-                antialias,
-                opaque: !transparent,
-                scale,
-                bounds,
-                limit: all,
-                shift: (0, 0),
-                opacity: 1.0,
-                background,
-                based,
-                toward: None,
-                wall,
-            };
-            user(&mut frame);
-            frame.flush();
-            None
-        };
-
-        let drawn = match &mut self.target {
-            Target::Window(window, presenter) => presenter.frame(|canvas, age| {
-                let painted = paint(canvas, age);
-                window.pre_present_notify();
-                painted
-            }),
-            #[cfg(all(
-                feature = "gpu",
-                any(target_os = "macos", target_os = "windows", target_os = "linux")
-            ))]
-            Target::Gpu(_) => unreachable!("GPU frame handled above"),
             Target::Image(images) => {
-                let k = (images.last + 1) % images.images.len();
-                let drawn = images.drawn[k];
-                let age = (drawn != 0).then(|| (images.serial + 1 - drawn) as u32);
-                let image = &mut images.images[k];
-                let (w, h) = (image.width as usize, image.height as usize);
-                let _ = paint(Canvas::new(&mut image.pixels, w, h, w), age);
+                let frame = &images.images[0];
+                (
+                    (frame.width, frame.height),
+                    None,
+                    crate::gpu::Scene::default(),
+                )
+            }
+        };
+        self.record_scene(&mut scene, size, self.transparent, false, user);
+        self.base.clear();
+        (self.damage, self.cover, self.moved) = (None, None, None);
+        let drawn = match &mut self.target {
+            Target::Gpu(target) => {
+                target.scene = scene;
+                target.draw(drawable.expect("window drawable acquired before recording"))
+            }
+            Target::Image(images) => {
+                let next = (images.last + 1) % images.images.len();
+                if !images
+                    .output
+                    .render(&scene, &mut images.images[next].pixels)
+                {
+                    return false;
+                }
+                images.last = next;
                 images.serial += 1;
-                (images.drawn[k], images.last) = (images.serial, k);
+                images.drawn[next] = images.serial;
                 true
             }
         };
-        self.base.clear();
         if drawn {
-            self.history.rotate_right(1);
-            self.history[0] = requested.map(|damage| Change { damage, moved });
             self.stale = false;
         }
         drawn
     }
-}
 
-#[cfg(all(
-    feature = "gpu",
-    any(target_os = "macos", target_os = "windows", target_os = "linux")
-))]
-impl Renderer {
-    fn draw_gpu(&mut self, mut user: impl FnMut(&mut Frame<'_>)) -> bool {
-        let Target::Gpu(target) = &mut self.target else {
-            return false;
-        };
-        let Ok(drawable) = target.platform.acquire() else {
-            return false;
-        };
-        let (width, height) = target.platform.size();
+    fn record_scene(
+        &mut self,
+        scene: &mut crate::gpu::Scene,
+        (width, height): (u32, u32),
+        transparent: bool,
+        isolated: bool,
+        mut user: impl FnMut(&mut Frame<'_>),
+    ) {
         let all = IRect::new(0, 0, width as i32, height as i32);
         let bounds = Rect::new(
             0.0,
@@ -1388,37 +1175,43 @@ impl Renderer {
         glyphs.new_frame();
         self.scratch.corners.clear();
 
-        let wall = self.wallpaper.as_deref().map(|wallpaper| {
-            let size = (width as usize, height as usize);
-            if (self.wall_map.0.len(), self.wall_map.1.len()) != size
-                || self.wall_span.1 != self.scale
-            {
-                self.wall_span = (
-                    wallpaper.map(size, self.scale, &mut self.wall_map),
-                    self.scale,
-                );
-            }
-            Wall {
-                px: &wallpaper.px,
-                width: wallpaper.width,
-                xmap: &self.wall_map.0,
-                ymap: &self.wall_map.1,
-                span: self.wall_span.0,
-                keep: wallpaper.keep(),
-            }
-        });
+        let wall = self
+            .wallpaper
+            .as_deref()
+            .filter(|_| !transparent)
+            .map(|wallpaper| {
+                let size = (width as usize, height as usize);
+                if (self.wall_map.0.len(), self.wall_map.1.len()) != size
+                    || self.wall_span.1 != self.scale
+                {
+                    self.wall_span = (
+                        wallpaper.map(size, self.scale, &mut self.wall_map),
+                        self.scale,
+                    );
+                }
+                Wall {
+                    px: &wallpaper.px,
+                    width: wallpaper.width,
+                    xmap: &self.wall_map.0,
+                    ymap: &self.wall_map.1,
+                    span: self.wall_span.0,
+                    keep: wallpaper.keep(),
+                }
+            });
 
-        // The native frame is recorded once. The GPU canvas has its own resident pixels.
-        target.scene.clear(self.background);
-        target.scene.set_target((width, height));
-        let clip = [all.x0, all.y0, all.x1, all.y1];
-        for &(area, color) in &self.base {
-            target
-                .scene
-                .rect([area.x0, area.y0, area.x1, area.y1], clip, color, [0.0; 4]);
+        scene.set_target((width, height));
+        let based = if transparent || isolated {
+            &[][..]
+        } else {
+            self.base.as_slice()
+        };
+        if transparent {
+            scene.clear_transparent();
+        } else {
+            gpu_wall::record_wallpaper(scene, wall, self.background, based, all);
         }
         let mut frame = Frame {
-            gpu: Some(&mut target.scene),
+            gpu: Some(scene),
             pending: None,
             canvas: Canvas::new(&mut [], width as usize, height as usize, width as usize),
             glyphs: &mut glyphs,
@@ -1427,25 +1220,18 @@ impl Renderer {
             gamma: &self.gamma,
             dark: self.dark,
             antialias: self.text_antialias,
-            opaque: true,
+            opaque: !transparent,
             scale: self.scale,
             bounds,
             limit: all,
             shift: (0, 0),
             opacity: 1.0,
             background: self.background,
-            based: &self.base,
+            based,
             toward: None,
             wall,
         };
         user(&mut frame);
-        self.base.clear();
-        (self.damage, self.cover, self.moved) = (None, None, None);
-        let presented = target.draw(drawable);
-        if presented {
-            self.stale = false;
-        }
-        presented
     }
 }
 
@@ -1479,43 +1265,19 @@ impl Renderer {
             (width * self.scale).round().max(0.0) as usize,
             (height * self.scale).round().max(0.0) as usize,
         );
-        // Clear, and drawn once: the canvas keeps alpha.
+        let (device, queue) = match &self.target {
+            Target::Gpu(target) => (target.platform.device(), target.platform.queue()),
+            Target::Image(images) => (&images.output.device, &images.output.queue),
+        };
+        let output = gpu_image::Output::new(device, queue, w as u32, h as u32)
+            .expect("GPU target required for transparent image");
         let mut pixels = vec![0; w * h];
-        let mut glyphs = self.fonts.0.borrow_mut();
-        glyphs.new_frame();
-        let bounds = Rect::new(0.0, 0.0, width, height);
-        {
-            let mut canvas = Canvas::new(&mut pixels, w, h, w);
-            canvas.alpha = true;
-            canvas.threads = thread_count(self.threads, w * h);
-            let mut frame = Frame {
-                #[cfg(all(
-                    feature = "gpu",
-                    any(target_os = "macos", target_os = "windows", target_os = "linux")
-                ))]
-                gpu: None,
-                pending: Pending::enabled(&canvas).then_some(&mut self.pending),
-                canvas,
-                glyphs: &mut glyphs,
-                strokes: &mut self.strokes,
-                scratch: &mut self.scratch,
-                gamma: &self.gamma,
-                dark: self.dark,
-                antialias: self.text_antialias,
-                opaque: false,
-                scale: self.scale,
-                bounds,
-                limit: IRect::new(0, 0, w as i32, h as i32),
-                shift: (0, 0),
-                opacity: 1.0,
-                background: 0,
-                based: &[],
-                toward: None,
-                wall: None,
-            };
-            paint(&mut frame);
-            frame.flush();
-        }
+        let mut scene = crate::gpu::Scene::default();
+        self.record_scene(&mut scene, (w as u32, h as u32), true, true, &mut paint);
+        assert!(
+            output.render(&scene, &mut pixels),
+            "GPU transparent image export failed"
+        );
         Snapshot {
             pixels,
             width: w as u32,

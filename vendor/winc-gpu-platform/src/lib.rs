@@ -220,3 +220,23 @@ fn color_format(formats: &[wgpu::TextureFormat]) -> Option<wgpu::TextureFormat> 
         .into_iter()
         .find(|format| formats.contains(format))
 }
+
+/// Creates a device for GPU image export and window-independent rendering.
+///
+/// # Errors
+///
+/// Returns an error when a physical device is unavailable.
+pub fn offscreen_device() -> Result<(wgpu::Device, wgpu::Queue), InitError> {
+    let instance = wgpu::Instance::default();
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default()))
+        .map_err(InitError::Adapter)?;
+    let info = adapter.get_info();
+    if info.device_type == wgpu::DeviceType::Cpu {
+        return Err(InitError::SoftwareAdapter(info));
+    }
+    pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        label: Some("Winc offscreen GPU"),
+        ..Default::default()
+    }))
+    .map_err(InitError::Device)
+}
