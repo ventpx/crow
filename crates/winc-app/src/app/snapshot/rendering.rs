@@ -59,3 +59,22 @@ fn transparent_rendering_preserves_premultiplied_color() {
     });
     assert_eq!(image.pixels, [0, 0x8080_0000, 0xc040_8000]);
 }
+
+#[test]
+fn rounded_clipping_restores_the_previous_gpu_pixels() {
+    let mut renderer = Renderer::offscreen(8.0, 8.0, 1.0, Color::hex(0x0000ff)).unwrap();
+    assert!(renderer.draw(|frame| {
+        frame.within_rounded(
+            Rect::new(1.0, 1.0, 6.0, 6.0),
+            3.0,
+            (0, 0),
+            (0, 0, 8, 8),
+            |inside| inside.rect(inside.bounds(), Color::hex(0xff0000)),
+        );
+    }));
+    let pixels = &renderer.snapshot().unwrap().pixels;
+    assert_eq!(pixels[0], 0xff00_00ff);
+    assert_eq!(pixels[9], 0xff00_00ff);
+    assert_eq!(pixels[27], 0xffff_0000);
+    assert_eq!(pixels[54], 0xff00_00ff);
+}
