@@ -8,8 +8,8 @@ edition = "2024"
 rust-version = "1.89"
 publish = false
 license = "GPL-3.0-or-later"
-repository = "https://github.com/ventpx/Winc"
-homepage = "https://github.com/ventpx/Winc"
+repository = "https://github.com/ventpx/crow"
+homepage = "https://github.com/ventpx/crow"
 
 [workspace.dependencies]
 crow-config = { path = "crates/crow-config" }

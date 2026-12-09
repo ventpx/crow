@@ -47,7 +47,7 @@ Section: editors
 Priority: optional
 Architecture: $deb_arch
 Maintainer: $CROW_DEB_MAINTAINER
-Homepage: https://github.com/ventpx/Winc
+Homepage: https://github.com/ventpx/crow
 Depends: libc6 (>= $GLIBC_FLOOR), libgcc-s1, fontconfig, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libx11-xcb1, libxcb1, libxcursor1, libxi6, libxrandr2, libwayland-client0
 Recommends: fonts-dejavu-core, poppler-utils
 Description: A lighter, faster desktop code editor

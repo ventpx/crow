@@ -5,7 +5,7 @@ Version:        %{crow_version}
 Release:        1
 Summary:        A lighter, faster desktop code editor
 License:        GPL-3.0-or-later
-URL:            https://github.com/ventpx/Winc
+URL:            https://github.com/ventpx/crow
 ExclusiveArch:  x86_64 aarch64
 
 # Libraries linked at build time (glibc and its symbol versions, libgcc) are found by rpmbuild. The
