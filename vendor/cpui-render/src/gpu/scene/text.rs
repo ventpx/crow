@@ -1,12 +1,13 @@
 //! Records selected font outline geometry and desktop text-antialias settings.
 
-use super::{Draw, PixelRect, Scene};
+use super::{Draw, GlyphId, Identity, PixelRect, Scene};
 use crate::text::antialias::{LcdFilter, Raster, SubpixelOrder};
 
 impl Scene {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn glyph(
         &mut self,
+        id: Identity,
         mut area: PixelRect,
         clip: PixelRect,
         argb: u32,
@@ -43,18 +44,42 @@ impl Scene {
                 2 + order + filter * 4
             }
         };
-        let offset = self.data.len() as u32;
-        self.data.extend(
-            edges
-                .iter()
-                .flatten()
-                .map(|coordinate| coordinate.to_bits()),
-        );
-        self.draws.push(Draw {
-            area,
-            clip,
-            operation: [argb, 5, offset, edges.len() as u32],
-            settings: [gamma as f32, mode as f32, origin.0 as f32, origin.1 as f32],
-        });
+        let glyph = if let Some(&glyph) = self.glyph_lookup.get(&id) {
+            glyph
+        } else {
+            let offset = self.data.len() as u32;
+            self.data.extend(
+                edges
+                    .iter()
+                    .flatten()
+                    .map(|coordinate| coordinate.to_bits()),
+            );
+            let bounds = [
+                area[0] - origin.0,
+                area[1] - origin.1,
+                area[2] - origin.0,
+                area[3] - origin.1,
+            ];
+            let glyph = self.glyphs.len();
+            self.glyphs.push(GlyphId {
+                id,
+                draw: Draw {
+                    area: bounds,
+                    clip: bounds,
+                    operation: [argb, 5, offset, edges.len() as u32],
+                    settings: [gamma as f32, mode as f32, 0.0, 0.0],
+                },
+            });
+            self.glyph_lookup.insert(id, glyph);
+            glyph
+        };
+        let mut draw = self.glyphs[glyph].draw;
+        draw.operation[0] = argb;
+        draw.area = area;
+        draw.clip = clip;
+        draw.settings[2] = origin.0 as f32;
+        draw.settings[3] = origin.1 as f32;
+        self.glyph_draws.push((self.draws.len(), glyph));
+        self.draws.push(draw);
     }
 }

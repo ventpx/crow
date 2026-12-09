@@ -55,7 +55,6 @@ impl Target {
 
     pub fn resize(&mut self, width: u32, height: u32) {
         if self.platform.size() != (width, height) {
-            self.canvas = None;
             self.platform.resize(width, height);
         }
     }
@@ -66,9 +65,12 @@ impl Target {
         if self.canvas.is_none() {
             self.canvas = Canvas::new(device, width, height);
         }
-        let Some(canvas) = &self.canvas else {
+        let Some(canvas) = &mut self.canvas else {
             return false;
         };
+        if !canvas.resize(device, width, height) {
+            return false;
+        }
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("CPUI frame"),
         });

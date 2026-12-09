@@ -3,11 +3,12 @@
 use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
-pub use self::scene::{PixelRect, Scene};
 pub(crate) use self::scene::CapturedPixels;
+pub use self::scene::{PixelRect, Scene};
 
-mod scene;
+pub(crate) mod atlas;
 pub(crate) mod paths;
+mod scene;
 pub(crate) mod window;
 
 const TILE: u32 = 16;
@@ -28,6 +29,7 @@ struct Params {
 pub struct Canvas {
     pixels: wgpu::Buffer,
     compute: wgpu::ComputePipeline,
+    atlas: atlas::Atlas,
     width: u32,
     height: u32,
 }
@@ -35,16 +37,7 @@ pub struct Canvas {
 impl Canvas {
     /// Creates an opaque GPU canvas within the device's storage-buffer size limit.
     pub fn new(device: &wgpu::Device, width: u32, height: u32) -> Option<Self> {
-        let bytes = width.checked_mul(height)?.checked_mul(PIXEL_BYTES)?;
-        if bytes == 0 || bytes > device.limits().max_storage_buffer_binding_size {
-            return None;
-        }
-        let pixels = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("CPUI resident pixels"),
-            size: u64::from(bytes),
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-            mapped_at_creation: false,
-        });
+        let pixels = frame_pixels(device, width, height)?;
         let module = device.create_shader_module(wgpu::include_wgsl!("raster.wgsl"));
         let compute = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("CPUI 2D raster and composition"),
@@ -54,12 +47,27 @@ impl Canvas {
             compilation_options: wgpu::PipelineCompilationOptions::default(),
             cache: None,
         });
+        let atlas = atlas::Atlas::new(device, &module);
         Some(Self {
             pixels,
             compute,
+            atlas,
             width,
             height,
         })
+    }
+
+    /// Updates only the framebuffer size, leaving resident glyph masks and pipelines in place.
+    pub(crate) fn resize(&mut self, device: &wgpu::Device, width: u32, height: u32) -> bool {
+        if (self.width, self.height) != (width, height) {
+            let Some(pixels) = frame_pixels(device, width, height) else {
+                return false;
+            };
+            self.pixels = pixels;
+            self.width = width;
+            self.height = height;
+        }
+        true
     }
 
     /// Returns the resident pixel buffer. Submitting the encoder makes the frame available.
@@ -94,21 +102,27 @@ impl Canvas {
                 let Some(bins) = Scene::bins(draws, self.width, self.height, tiles_x) else {
                     return false;
                 };
-                if std::mem::size_of_val(draws) > max || std::mem::size_of_val(bins.as_slice()) > max {
+                if std::mem::size_of_val(draws) > max
+                    || std::mem::size_of_val(bins.as_slice()) > max
+                {
                     return false;
                 }
                 Some(bins)
             } else {
                 None
             };
-            spans.push((draws, bins));
+            spans.push((start..end, bins));
             start = end;
         }
 
         for cut in scene.cuts() {
             cut.pixels.allocate(device);
         }
-        if scene.captures().iter().any(|source| source.pixels.buffer(device).is_none()) {
+        if scene
+            .captures()
+            .iter()
+            .any(|source| source.pixels.buffer(device).is_none())
+        {
             return false;
         }
         let upload = |label: &str, contents: &[u8], usage| {
@@ -123,6 +137,9 @@ impl Canvas {
             if data.is_empty() { &[0; 4] } else { data },
             wgpu::BufferUsages::STORAGE,
         );
+        let mut all_draws = scene.draws().to_vec();
+        self.atlas
+            .encode(scene, &mut all_draws, &data, device, encoder);
         let captures = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("CPUI capture sources"),
             size: size.max(u64::from(PIXEL_BYTES)),
@@ -131,8 +148,9 @@ impl Canvas {
         });
         let mut uploaded = vec![false; scene.captures().len()];
         let mut load = false;
-        for (span, (draws, bins)) in spans.into_iter().enumerate() {
+        for (span, (range, bins)) in spans.into_iter().enumerate() {
             if let Some(bins) = bins {
+                let draws = &all_draws[range];
                 for offset in draws.iter().filter_map(scene::Draw::capture_offset) {
                     let index = scene
                         .captures()
@@ -180,16 +198,39 @@ impl Canvas {
                     label: Some("CPUI raster resources"),
                     layout: &self.compute.get_bind_group_layout(0),
                     entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: self.pixels.as_entire_binding() },
-                        wgpu::BindGroupEntry { binding: 1, resource: draw.as_entire_binding() },
-                        wgpu::BindGroupEntry { binding: 2, resource: data.as_entire_binding() },
-                        wgpu::BindGroupEntry { binding: 3, resource: bins.as_entire_binding() },
-                        wgpu::BindGroupEntry { binding: 4, resource: uniform.as_entire_binding() },
-                        wgpu::BindGroupEntry { binding: 5, resource: captures.as_entire_binding() },
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: self.pixels.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: draw.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: data.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 3,
+                            resource: bins.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 4,
+                            resource: uniform.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 5,
+                            resource: captures.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 6,
+                            resource: self.atlas.pixels.as_entire_binding(),
+                        },
                     ],
                 });
                 {
-                    let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
+                    let mut pass =
+                        encoder.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
                     pass.set_pipeline(&self.compute);
                     pass.set_bind_group(0, &bindings, &[]);
                     pass.dispatch_workgroups(self.width.div_ceil(8), self.height.div_ceil(8), 1);
@@ -204,12 +245,28 @@ impl Canvas {
                 let bytes = u64::from(PIXEL_BYTES);
                 for y in top..bottom {
                     encoder.copy_buffer_to_buffer(
-                        &self.pixels, (y * stride + left) * bytes,
-                        buffer, (y - top) * columns * bytes, columns * bytes,
+                        &self.pixels,
+                        (y * stride + left) * bytes,
+                        buffer,
+                        (y - top) * columns * bytes,
+                        columns * bytes,
                     );
                 }
             }
         }
         true
     }
+}
+
+fn frame_pixels(device: &wgpu::Device, width: u32, height: u32) -> Option<wgpu::Buffer> {
+    let bytes = width.checked_mul(height)?.checked_mul(PIXEL_BYTES)?;
+    if bytes == 0 || bytes > device.limits().max_storage_buffer_binding_size {
+        return None;
+    }
+    Some(device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("CPUI resident pixels"),
+        size: u64::from(bytes),
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        mapped_at_creation: false,
+    }))
 }

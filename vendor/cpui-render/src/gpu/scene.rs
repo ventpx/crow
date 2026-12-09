@@ -1,6 +1,9 @@
 //! CPU geometry recording and ordered tile bins. Nothing here rasterizes coverage.
 
 use bytemuck::{Pod, Zeroable};
+use std::collections::HashMap;
+
+use super::atlas::Identity;
 
 use super::TILE;
 
@@ -8,8 +11,8 @@ mod effects;
 mod primitives;
 mod text;
 mod wallpaper;
-pub(super) use effects::{CaptureCut, CaptureSource};
 pub(crate) use effects::CapturedPixels;
+pub(super) use effects::{CaptureCut, CaptureSource};
 
 /// Half-open physical coordinates: left, top, right, bottom.
 pub type PixelRect = [i32; 4];
@@ -26,9 +29,26 @@ pub(super) struct Draw {
 }
 
 impl Draw {
+    pub(super) fn size(&self) -> (u32, u32) {
+        (
+            (self.area[2] - self.area[0]).max(0) as u32,
+            (self.area[3] - self.area[1]).max(0) as u32,
+        )
+    }
+
+    pub(super) fn cached_glyph(&mut self, offset: u32) {
+        self.operation[1] = 6;
+        self.operation[2] = offset;
+    }
+
     pub(super) fn capture_offset(&self) -> Option<u32> {
         matches!(self.operation[1], 9 | 10 | 12).then_some(self.operation[2])
     }
+}
+
+pub(super) struct GlyphId {
+    pub id: Identity,
+    pub draw: Draw,
 }
 
 /// A display list in physical pixels. Insertion order controls visible stacking.
@@ -38,6 +58,9 @@ pub struct Scene {
     data: Vec<u32>,
     base: u32,
     gamma_offset: Option<u32>,
+    glyph_lookup: HashMap<Identity, usize>,
+    glyphs: Vec<GlyphId>,
+    glyph_draws: Vec<(usize, usize)>,
     alpha: bool,
     target: (u32, u32),
     cuts: Vec<CaptureCut>,
@@ -61,6 +84,9 @@ impl Scene {
         self.draws.clear();
         self.data.clear();
         self.gamma_offset = None;
+        self.glyph_lookup.clear();
+        self.glyphs.clear();
+        self.glyph_draws.clear();
         self.cuts.clear();
         self.captures.clear();
         self.capture_words = 0;
@@ -96,6 +122,14 @@ impl Scene {
 
     pub(super) fn draws(&self) -> &[Draw] {
         &self.draws
+    }
+
+    pub(super) fn glyphs(&self) -> &[GlyphId] {
+        &self.glyphs
+    }
+
+    pub(super) fn glyph_draws(&self) -> &[(usize, usize)] {
+        &self.glyph_draws
     }
 
     pub(super) fn data(&self) -> &[u32] {
@@ -161,7 +195,8 @@ impl Scene {
         }
         let offset = self.data.len() as u32;
         self.data.extend(
-            rgba[..width as usize * height as usize * 4].chunks_exact(4)
+            rgba[..width as usize * height as usize * 4]
+                .chunks_exact(4)
                 .map(|texel| u32::from_be_bytes([texel[3], texel[0], texel[1], texel[2]])),
         );
         self.draws.push(Draw {

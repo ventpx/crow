@@ -7,6 +7,11 @@ struct Draw {
     settings: vec4<f32>,
 }
 
+struct GlyphJob {
+    draw: Draw,
+    destination: vec4<u32>,
+}
+
 struct Frame {
     width: u32,
     height: u32,
@@ -21,6 +26,8 @@ struct Frame {
 @group(0) @binding(3) var<storage, read> bins: array<u32>;
 @group(0) @binding(4) var<uniform> frame: Frame;
 @group(0) @binding(5) var<storage, read> captures: array<u32>;
+@group(0) @binding(6) var<storage, read_write> atlas: array<u32>;
+@group(0) @binding(7) var<storage, read> glyph_jobs: array<GlyphJob>;
 
 fn contains(rect: vec4<i32>, p: vec2<i32>) -> bool {
     return all(p >= rect.xy) && all(p < rect.zw);
@@ -205,6 +212,20 @@ fn glyph_coverage(draw: Draw, pixel: vec2<f32>) -> vec3<u32> {
 }
 
 @compute @workgroup_size(8, 8)
+fn cache_glyph(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let job = glyph_jobs[gid.z];
+    let width = job.destination.y;
+    let height = job.destination.z;
+    if gid.x >= width || gid.y >= height {
+        return;
+    }
+    let position = vec2<f32>(job.draw.area.xy) + vec2<f32>(gid.xy);
+    let coverage = glyph_coverage(job.draw, position);
+    let pixel = job.destination.x + gid.y * width + gid.x;
+    atlas[pixel] = coverage.x | (coverage.y << 8u) | (coverage.z << 16u);
+}
+
+@compute @workgroup_size(8, 8)
 fn raster(@builtin(global_invocation_id) gid: vec3<u32>) {
     if gid.x >= frame.width || gid.y >= frame.height {
         return;
@@ -254,6 +275,12 @@ fn raster(@builtin(global_invocation_id) gid: vec3<u32>) {
             case 5u: {
                 text_coverage = glyph_coverage(draw, vec2<f32>(p));
             }
+            case 6u: {
+                let at = vec2<u32>(p - draw.area.xy);
+                let width = u32(draw.area.z - draw.area.x);
+                let coverage = atlas[draw.operation.z + at.y * width + at.x];
+                text_coverage = (vec3<u32>(coverage) >> vec3<u32>(0u, 8u, 16u)) & vec3<u32>(255u);
+            }
             case 8u: {
                 let cell = vec2<u32>(p - draw.area.xy) / draw.operation.w;
                 argb = select(argb, draw.operation.z, ((cell.x + cell.y) & 1u) != 0u);
@@ -290,7 +317,7 @@ fn raster(@builtin(global_invocation_id) gid: vec3<u32>) {
             }
             default: {}
         }
-        let channel_coverage = select(vec3<u32>(coverage), text_coverage, draw.operation.y == 5u);
+        let channel_coverage = select(vec3<u32>(coverage), text_coverage, (draw.operation.y == 5u || draw.operation.y == 6u));
         let effective_coverage = vec4<u32>(channel_coverage, channel_coverage.x);
         let alpha = ((argb >> 24u) * effective_coverage + vec4<u32>(127u)) / 255u;
         color = (vec4<u32>(rgb(argb), 255u) * alpha

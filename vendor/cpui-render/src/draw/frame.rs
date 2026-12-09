@@ -624,7 +624,8 @@ impl Frame<'_> {
 
         let (clip, shift) = (self.clip(clip), self.shift);
         let (mut points, mut verbs) = (Vec::new(), Vec::new());
-        crate::vector::write_strokes(shapes, &mut verbs, &mut points);
+        let origin = crate::vector::write_strokes(shapes, self.scale, &mut verbs, &mut points);
+        let shift = (shift.0.saturating_add(origin.0), shift.1.saturating_add(origin.1));
         let transform = zeno::Transform::scale(self.scale, self.scale);
         let style = zeno::Style::Stroke(crate::vector::round_stroke(width, self.scale));
         let (edges, even_odd) =
@@ -1350,20 +1351,23 @@ impl Frame<'_> {
             hinted,
         };
         use crate::gpu::paths::GlyphLayer;
+        let revision = self.glyphs.revision;
+        let optical = self.glyphs.optical(slot, optical_size);
         let Some(glyph) = self.glyphs.gpu_glyph(key, size_px, optical_size) else {
             return;
         };
         let pen = (pixel(snapped) + self.shift.0, baseline_px + self.shift.1);
         let [x0, y0, x1, y1] = glyph.bounds;
         let area = [x0 + pen.0, y0 + pen.1, x1 + pen.0, y1 + pen.1];
-        for layer in &glyph.layers {
-            match layer {
+        for (layer, geometry) in glyph.layers.iter().enumerate() {
+            match geometry {
                 GlyphLayer::Outline { edges, color: ink } => {
                     let argb = ink.map_or(color.argb(), |ink| {
                         let alpha = ((ink >> 24) as f32 * color.a).round() as u32;
                         (ink & 0x00ff_ffff) | (alpha << 24)
                     });
                     self.gpu.glyph(
+                        crate::gpu::atlas::Identity { revision, key, optical, layer },
                         area,
                         gpu_rect(clip),
                         argb,
