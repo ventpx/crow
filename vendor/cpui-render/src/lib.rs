@@ -1,8 +1,8 @@
-//! The rendering layer: shapes text, rasterizes glyphs and composes frames on the CPU.
+//! The rendering layer: shapes text, records drawing commands and composes Winc frames on the GPU.
 //!
 //! [`Renderer`] loads fonts and presents frames, drawn through [`Frame`]. Coordinates are logical
 //! pixels, scaled by [`Renderer::scale`]. Colors are non-premultiplied sRGB, packed as
-//! `0xAARRGGBB`. Apple platforms present through `IOSurface`, others through a software buffer.
+//! `0xAARRGGBB`. Desktop frames are presented through a wgpu surface.
 
 mod cache;
 mod color;
@@ -11,10 +11,12 @@ pub mod doctest;
 mod draw;
 mod error;
 mod geometry;
+#[cfg(all(feature = "gpu", any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+#[doc(hidden)]
+pub mod gpu;
 mod parallel;
 #[doc(hidden)]
 pub mod png;
-mod present;
 mod region;
 mod renderer;
 mod scale;

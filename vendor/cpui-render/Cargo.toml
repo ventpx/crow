@@ -18,21 +18,21 @@ authors = [
     "Chenyme",
     "DEEIX AI",
 ]
-build = "build.rs"
+build = false
 publish = true
 autolib = false
 autobins = false
 autoexamples = false
 autotests = false
 autobenches = false
-description = "The rendering layer of CPUI: text shaping, glyph rasterization and CPU compositing into the window surface."
+description = "CPUI text shaping and GPU rendering for Winc."
 homepage = "https://cpui.io"
 readme = "README.md"
 keywords = [
     "cpui",
     "rendering",
     "text",
-    "software-rendering",
+    "gpu",
 ]
 categories = [
     "gui",
@@ -78,28 +78,8 @@ features = ["android-native-activity"]
 [dependencies.zeno]
 version = "0.3.3"
 
-[target.'cfg(not(any(target_vendor = "apple", target_os = "android", target_arch = "wasm32")))'.dependencies.softbuffer]
-version = "0.4"
-
-[target.'cfg(target_arch = "wasm32")'.dependencies.wasm-bindgen]
-version = "0.2"
-
-[target.'cfg(target_arch = "wasm32")'.dependencies.web-sys]
-version = "0.3"
-features = [
-    "CanvasRenderingContext2d",
-    "CssStyleDeclaration",
-    "HtmlCanvasElement",
-    "ImageData",
-    "Window",
-]
-
 [target.'cfg(target_arch = "wasm32")'.dependencies.web-time]
 version = "1"
-
-[target.'cfg(target_os = "android")'.dependencies.ndk]
-version = "0.9"
-default-features = false
 
 [target.'cfg(target_os = "linux")'.dependencies.fontconfig]
 version = "0.11"
@@ -149,38 +129,8 @@ features = [
 ]
 default-features = false
 
-[target.'cfg(target_vendor = "apple")'.dependencies.objc2-io-surface]
-version = "0.3"
-features = [
-    "std",
-    "IOSurface",
-    "IOSurfaceRef",
-    "IOSurfaceTypes",
-    "libc",
-    "objc2",
-    "objc2-core-foundation",
-]
-default-features = false
-
-[target.'cfg(target_vendor = "apple")'.dependencies.objc2-quartz-core]
-version = "0.3"
-features = [
-    "std",
-    "CALayer",
-    "CATransaction",
-    "objc2-core-foundation",
-]
-default-features = false
-
 [target."cfg(unix)".dependencies.libc]
 version = "0.2"
-
-[target."cfg(windows)".dependencies.windows-sys]
-version = "0.59"
-features = [
-    "Win32_Graphics_Gdi",
-    "Win32_UI_WindowsAndMessaging",
-]
 
 [lints.clippy]
 dbg_macro = "warn"
@@ -199,5 +149,21 @@ unsafe_code = "deny"
 broken_intra_doc_links = "warn"
 private_intra_doc_links = "warn"
 
-[build-dependencies.cc]
+[features]
+gpu = ["dep:wgpu", "dep:bytemuck", "dep:winc-gpu-platform"]
+
+[target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies.wgpu]
+version = "~27.0.1"
+default-features = false
+features = ["std", "wgsl"]
+optional = true
+
+[target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies.bytemuck]
 version = "1"
+features = ["derive"]
+optional = true
+
+[target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies.winc-gpu-platform]
+version = "0.1.0"
+path = "../winc-gpu-platform"
+optional = true
