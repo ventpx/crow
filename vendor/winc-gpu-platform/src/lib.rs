@@ -7,6 +7,9 @@ use winit::window::Window;
 #[cfg(target_os = "macos")]
 mod macos;
 
+mod path_geometry;
+
+pub use path_geometry::path_edges;
 pub use wgpu;
 
 /// Errors establishing a device and a swap chain suitable for Winc.
@@ -237,6 +240,18 @@ fn color_format(formats: &[wgpu::TextureFormat]) -> Option<wgpu::TextureFormat> 
 ///
 /// Returns an error when a physical device is unavailable.
 pub fn offscreen_device() -> Result<(wgpu::Device, wgpu::Queue), InitError> {
+    static DEVICE: std::sync::Mutex<Option<(wgpu::Device, wgpu::Queue)>> =
+        std::sync::Mutex::new(None);
+    let mut shared = DEVICE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(pair) = &*shared {
+        return Ok(pair.clone());
+    }
+    let pair = create_offscreen_device()?;
+    *shared = Some(pair.clone());
+    Ok(pair)
+}
+
+fn create_offscreen_device() -> Result<(wgpu::Device, wgpu::Queue), InitError> {
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default()))
         .map_err(InitError::Adapter)?;

@@ -10,6 +10,7 @@ repository.workspace = true
 [dependencies]
 pollster = "0.4"
 winit.workspace = true
+zeno.workspace = true
 wgpu = { version = "~27.0.1", default-features = false, features = ["std", "wgsl"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
