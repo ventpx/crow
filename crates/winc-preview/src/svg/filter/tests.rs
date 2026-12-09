@@ -1,59 +1,67 @@
-//! 滤镜原语的测试：膨胀与腐蚀的结果必须与逐像素扫描窗口的朴素实现相同。
-
+//! Compare the two separable GPU morphology passes with the definition on a small image.
 use super::*;
-
-/// 逐像素扫描窗口的朴素实现，结果必须与 [`morphology`] 相同。
-fn naive(img: &Image, dilate: bool, rx: usize, ry: usize) -> Image {
-    let mut out = img.clone();
-    for (r, horizontal) in [(rx, true), (ry, false)] {
-        if r == 0 {
-            continue;
-        }
-        let src = out.clone();
-        for y in 0..img.h {
-            for x in 0..img.w {
-                let mut acc = if dilate { [0.0f32; 4] } else { [1.0f32; 4] };
-                for k in 0..=2 * r {
-                    let (sx, sy) = if horizontal {
-                        (x as isize + k as isize - r as isize, y as isize)
-                    } else {
-                        (x as isize, y as isize + k as isize - r as isize)
-                    };
-                    let outside = sx < 0 || sy < 0 || sx >= img.w as isize || sy >= img.h as isize;
-                    let p = if outside {
-                        [0.0; 4]
-                    } else {
-                        src.px[sy as usize * img.w + sx as usize]
-                    };
-                    for c in 0..4 {
-                        acc[c] = if dilate {
-                            acc[c].max(p[c])
-                        } else {
-                            acc[c].min(p[c])
-                        };
-                    }
-                }
-                out.px[y * img.w + x] = acc;
-            }
-        }
-    }
-    out
-}
+use crate::svg::gpu::GpuSvg;
 
 #[test]
 fn morphology_matches_scanning_every_window() {
-    // 13 × 7 的伪随机图像：宽和高互质，取模 17 后各通道覆盖多个取值，便于暴露窗口边界错误。
-    let (w, h) = (13, 7);
-    let mut img = Image::empty(w, h, false);
-    for (i, p) in img.px.iter_mut().enumerate() {
-        let v = |k: usize| ((i * 37 + k * 11) % 17) as f32 / 16.0;
-        *p = [v(0), v(1), v(2), v(3)];
-    }
+    let (width, height) = (13usize, 7usize);
+    let input: Vec<[u8; 4]> = (0..width * height)
+        .map(|i| {
+            let channel = |k| ((i * 37 + k * 11usize) % 251) as u8;
+            [channel(0), channel(1), channel(2), 255]
+        })
+        .collect();
     for dilate in [false, true] {
         for (rx, ry) in [(0, 0), (1, 0), (0, 2), (2, 3), (5, 1), (6, 6), (12, 20)] {
-            let fast = morphology(&img, dilate, rx, ry);
-            let slow = naive(&img, dilate, rx.min(w), ry.min(h));
-            assert!(fast.px == slow.px, "dilate={dilate} r=({rx}, {ry})");
+            let mut ctx = GpuSvg::new();
+            let mut layer = ctx.layer(width, height);
+            layer.touched = layer.full();
+            ctx.queue
+                .write_buffer(&layer.buffer, 0, bytemuck::cast_slice(&input));
+            let filter = Filter {
+                region: [0.0, 0.0, width as f32, height as f32],
+                ctm: Affine::IDENTITY,
+                primitives: vec![Primitive {
+                    kind: Kind::Morphology {
+                        dilate,
+                        radius: (rx as f32, ry as f32),
+                    },
+                    inputs: [Input::Source, Input::Empty],
+                    result: None,
+                    linear: false,
+                    subregion: None,
+                }],
+            };
+            let output = filter.apply_gpu(layer, Affine::IDENTITY, &mut ctx);
+            let pixels = ctx.rgba(output);
+            for y in 0..height {
+                for x in 0..width {
+                    let border = x < rx || y < ry || x + rx >= width || y + ry >= height;
+                    let mut wanted = if dilate { [0; 4] } else { [255; 4] };
+                    if !dilate && border {
+                        wanted = [0; 4];
+                    } else {
+                        for sy in y.saturating_sub(ry)..=(y + ry).min(height - 1) {
+                            for sx in x.saturating_sub(rx)..=(x + rx).min(width - 1) {
+                                let sample = input[sy * width + sx];
+                                for c in 0..4 {
+                                    wanted[c] = if dilate {
+                                        wanted[c].max(sample[c])
+                                    } else {
+                                        wanted[c].min(sample[c])
+                                    };
+                                }
+                            }
+                        }
+                    }
+                    let i = (y * width + x) * 4;
+                    assert_eq!(
+                        pixels[i..i + 4],
+                        wanted,
+                        "dilate={dilate}, ({rx}, {ry}), ({x}, {y})"
+                    );
+                }
+            }
         }
     }
 }
