@@ -21,6 +21,9 @@ use crate::{Color, FillRule, Font, FontKind, Path, Rect, StrokeStyle, TextAntial
 
 mod cells;
 mod effects;
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+mod metal;
 
 pub use effects::Capture;
 
@@ -44,6 +47,16 @@ pub(crate) struct Pending {
     /// Bounds of the visible parts.
     bounds: Option<IRect>,
     pixels: usize,
+}
+
+impl Pending {
+    pub(crate) fn enabled(canvas: &Canvas<'_>) -> bool {
+        #[cfg(target_os = "macos")]
+        if !canvas.alpha && metal::enabled() {
+            return true;
+        }
+        canvas.threads > 1
+    }
 }
 
 /// The drawing context of one frame: canvas, glyph cache, coverage tables and clip.
@@ -112,6 +125,12 @@ impl Frame<'_> {
         let Some(bounds) = pending.bounds.take() else {
             return;
         };
+        #[cfg(target_os = "macos")]
+        if metal::enabled() && metal::draw(&mut self.canvas, bounds, &pending.ops) {
+            pending.ops.clear();
+            pending.pixels = 0;
+            return;
+        }
         let (shape, stride, threads) =
             (self.canvas.shape(), self.canvas.stride, self.canvas.threads);
         let (ops, work) = (&pending.ops, pending.pixels * BLEND_COST);

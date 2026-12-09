@@ -1168,7 +1168,7 @@ impl Renderer {
                         canvas.rect(area, color, rect, None, tinted(color));
                     }
                     let mut frame = Frame {
-                        pending: (canvas.threads > 1).then_some(&mut *pending),
+                        pending: Pending::enabled(&canvas).then_some(&mut *pending),
                         canvas,
                         glyphs: &mut *glyphs,
                         strokes: &mut *strokes,
@@ -1214,7 +1214,7 @@ impl Renderer {
                 canvas.fill_layered(background, based);
             }
             let mut frame = Frame {
-                pending: (canvas.threads > 1).then_some(pending),
+                pending: Pending::enabled(&canvas).then_some(pending),
                 canvas,
                 glyphs,
                 strokes,
@@ -1306,7 +1306,7 @@ impl Renderer {
             canvas.alpha = true;
             canvas.threads = thread_count(self.threads, w * h);
             let mut frame = Frame {
-                pending: (canvas.threads > 1).then_some(&mut self.pending),
+                pending: Pending::enabled(&canvas).then_some(&mut self.pending),
                 canvas,
                 glyphs: &mut glyphs,
                 strokes: &mut self.strokes,

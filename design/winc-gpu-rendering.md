@@ -30,3 +30,9 @@
 5. **确认启用范围。** 后端启用范围对应测试与覆盖结果。实际走 GPU 的图元、继续走 CPU 的路径、设备回退和可验证的入口都应随变更记录。
 
 现有行为测试可用 `cargo test --locked -p winc-app --lib app::snapshot`。截图可用 `WINC_SNAPSHOT_DIR` 指定导出位置，运行 `cargo test --locked -p winc-app --lib app::snapshot::shots -- --ignored`。见 [离屏测试](../crates/winc-app/src/app/snapshot/mod.rs)。
+
+## 当前实现
+
+macOS 可用 `WINC_RENDERER=metal cargo run --release -- --new-instance` 显式启用 Metal 字形混合。首次成功提交会输出 `winc: Metal completed its first glyph composition batch`。源码保留了 CPUI 0.1.4 的许可、度量及字形掩码生成，Metal 以原顺序混合覆盖率、次像素和 RGBA 字形，并沿用 CPUI 的整数舍入。参见 [Metal 批次](../vendor/cpui-render/src/draw/frame/metal.rs) 和 [计算内核](../vendor/cpui-render/src/draw/frame/glyph_masks.metal)。
+
+目前的阶段范围是 macOS 不透明画布上的字形批次。其他图元、窗口呈现、透明画布和设备不可用时的绘制走 CPU。混合批次含区域复制和同步回写，保留 CPU 默认路径，以便对照和性能测量。下一阶段要将常驻合成目标、更多图元、捕获和呈现迁入 GPU，再按平台评估默认启用。

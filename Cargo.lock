@@ -534,6 +534,7 @@ checksum = "fcf1f2b1813495e3b59b2f0a92f5004bd5a9e072d6591eb5b36a5039ff3cd671"
 name = "cpui-render"
 version = "0.1.4"
 dependencies = [
+ "cc",
  "fontconfig",
  "harfrust",
  "libc",
