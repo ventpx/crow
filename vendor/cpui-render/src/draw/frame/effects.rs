@@ -24,6 +24,11 @@ use crate::{Color, Frame, Rect};
 pub struct Capture {
     area: IRect,
     px: Vec<u32>,
+    #[cfg(all(
+        feature = "gpu",
+        any(target_os = "macos", target_os = "windows", target_os = "linux")
+    ))]
+    gpu: Option<crate::gpu::CapturedPixels>,
     /// Scale factor when captured; a capture is unusable after the scale changes.
     scale: f32,
 }
@@ -34,6 +39,11 @@ impl Default for Capture {
         Capture {
             area: IRect::new(0, 0, 0, 0),
             px: Vec::new(),
+            #[cfg(all(
+                feature = "gpu",
+                any(target_os = "macos", target_os = "windows", target_os = "linux")
+            ))]
+            gpu: None,
             scale: 0.0,
         }
     }
@@ -142,8 +152,25 @@ impl Frame<'_> {
     /// ```
     pub fn capture_into(&mut self, rect: Rect, capture: &mut Capture) {
         self.flush();
-        capture.area = self.canvas.copy_into(self.area(rect), &mut capture.px);
+        let area = self.area(rect);
         capture.scale = self.scale;
+        #[cfg(all(
+            feature = "gpu",
+            any(target_os = "macos", target_os = "windows", target_os = "linux")
+        ))]
+        {
+            if let Some(scene) = self.gpu.as_deref_mut() {
+                let recorded = scene.capture([area.x0, area.y0, area.x1, area.y1]);
+                let ([x0, y0, x1, y1], gpu) =
+                    recorded.map_or(([0; 4], None), |(area, pixels)| (area, Some(pixels)));
+                capture.area = IRect { x0, y0, x1, y1 };
+                capture.gpu = gpu;
+                capture.px.clear();
+                return;
+            }
+            capture.gpu = None;
+        }
+        capture.area = self.canvas.copy_into(area, &mut capture.px);
     }
 
     /// Draws `capture` back where it was taken with `tint` (times the opacity) laid over it, in
@@ -166,6 +193,16 @@ impl Frame<'_> {
         if capture.scale == self.scale {
             let tint = self.faded(tint);
             self.settle(capture.area);
+            #[cfg(all(
+                feature = "gpu",
+                any(target_os = "macos", target_os = "windows", target_os = "linux")
+            ))]
+            if let Some(scene) = self.gpu.as_deref_mut() {
+                if let Some(gpu) = &capture.gpu {
+                    scene.restore(gpu, tint.argb());
+                }
+                return;
+            }
             (self.canvas).paste_tinted(capture.area, &capture.px, tint.argb());
         }
     }
@@ -193,6 +230,16 @@ impl Frame<'_> {
         if capture.scale == self.scale {
             let radius = radius * self.scale;
             self.settle(capture.area);
+            #[cfg(all(
+                feature = "gpu",
+                any(target_os = "macos", target_os = "windows", target_os = "linux")
+            ))]
+            if let Some(scene) = self.gpu.as_deref_mut() {
+                if let Some(gpu) = &capture.gpu {
+                    scene.blend(gpu, opacity, scale, radius);
+                }
+                return;
+            }
             let buffers = &mut self.scratch.layer;
             (self.canvas).blend_layer(capture.area, &capture.px, opacity, scale, radius, buffers);
         }
@@ -221,6 +268,19 @@ impl Frame<'_> {
             let cell = (cell * self.scale).round().max(1.0) as usize;
             let clip = self.clip(clip);
             self.settle(area.intersect(clip));
+            #[cfg(all(
+                feature = "gpu",
+                any(target_os = "macos", target_os = "windows", target_os = "linux")
+            ))]
+            if let Some(scene) = self.gpu.as_deref_mut() {
+                scene.checker(
+                    [area.x0, area.y0, area.x1, area.y1],
+                    [clip.x0, clip.y0, clip.x1, clip.y1],
+                    cell.min(u32::MAX as usize) as u32,
+                    [first.argb(), second.argb()],
+                );
+                return;
+            }
             (self.canvas).checker(area, cell, (first.argb(), second.argb()), clip);
             return;
         }
