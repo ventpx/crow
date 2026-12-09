@@ -245,13 +245,17 @@ impl Occurrences {
 
         // 只读取光标两侧的标识符，不读取整行（行可能很长）：该逻辑每帧执行。
         let (line, col) = text.pos_to_line_col(selection.head);
-        let content = text.line_content(line);
+        let limit = OCCURRENCE_MAX + 1;
+        let end = col
+            .min(MAX_LINE_CHARS)
+            .saturating_add(limit)
+            .min(MAX_LINE_CHARS);
+        let content = text.line_prefix(line, end * 4);
         let slice = content.slice();
         let col = col.min(slice.len_chars()).min(MAX_LINE_CHARS);
         // 与选中文字相同，最多取 `OCCURRENCE_MAX` 个字符：光标位于数 MB 长、无分隔的字符串中时，
         // 每个可见行都需要逐处比较；计数超过上限即停止，不遍历整串。
         let word = |c: &char| is_word_char(*c);
-        let limit = OCCURRENCE_MAX + 1;
         let before = (slice.chars_at(col).reversed())
             .take(limit)
             .take_while(word)
@@ -296,12 +300,15 @@ impl Occurrences {
                 chars.clear();
                 chars.extend(content.chars().take(MAX_LINE_CHARS));
                 count += self.find(&chars).take(2).count();
-                if count >= 2 {
+                if count >= 2 || line + 1 >= range.end {
                     ControlFlow::Break(())
                 } else {
                     ControlFlow::Continue(())
                 }
             });
+            if count >= 2 {
+                return 2;
+            }
         }
         count
     }
