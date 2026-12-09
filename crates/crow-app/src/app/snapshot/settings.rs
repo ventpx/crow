@@ -82,8 +82,25 @@ fn settings_keyboard_walks_every_item_and_adjusts() {
     );
     assert_eq!(app.settings.selected, Setting::License);
     assert_eq!(app.settings_layout().page, SettingsPage::About);
-    // 往回走过关于页的八行（版本、更新、更新日志和五个链接），回到快捷键页的搜索框。
-    for _ in 0..8 {
+    // 逐行走回快捷键页的搜索框。官网、社区和赞助链接仅在发行时配置后出现。
+    for setting in [
+        Setting::License,
+        Setting::Sponsor,
+        Setting::Community,
+        Setting::Repository,
+        Setting::Website,
+        Setting::ReleaseNotes,
+        Setting::Updates,
+        Setting::Version,
+    ] {
+        if matches!(
+            setting,
+            Setting::Sponsor | Setting::Community | Setting::Website
+        ) && crate::layout::settings::about_link(setting).is_none()
+        {
+            continue;
+        }
+        assert_eq!(app.settings.selected, setting);
         app.settings_move(false);
     }
     assert_eq!(app.settings.selected, Setting::KeySearch);
