@@ -14,7 +14,7 @@ struct GlyphJob {
 
 struct Frame {
     width: u32,
-    height: u32,
+    tiles_y: u32,
     tiles_x: u32,
     base: u32,
     options: vec4<u32>,
@@ -372,8 +372,11 @@ fn raster(@builtin(global_invocation_id) gid: vec3<u32>) {
     let tile_at = position / vec2<u32>(16u) - frame.region.xy / vec2<u32>(16u);
     let tile = tile_at.y * frame.tiles_x + tile_at.x;
     let index = position.y * frame.width + position.x;
+    let tile_base = bins[frame.tiles_x * frame.tiles_y + 1u + tile];
     var color = rgba(frame.base);
-    if frame.options.y != 0u {
+    if tile_base != 0u {
+        color = rgba(tile_base);
+    } else if frame.options.y != 0u {
         color = rgba(pixels[index]);
     }
     for (var k = bins[tile]; k < bins[tile + 1u]; k++) {

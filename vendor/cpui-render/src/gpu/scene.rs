@@ -54,6 +54,13 @@ impl Draw {
         self.operation[2] = offset;
     }
 
+    fn opaque_rect(&self) -> Option<u32> {
+        (self.operation[1] == 0
+            && self.operation[0] >> 24 == 255
+            && self.settings.iter().all(|&radius| radius <= 0.5))
+        .then_some(self.operation[0])
+    }
+
     fn visible(&self, width: u32, height: u32) -> [u32; 4] {
         [
             self.area[0].max(self.clip[0]).clamp(0, width as i32) as u32,
@@ -305,25 +312,47 @@ impl Scene {
         let row = top / TILE;
         let tiles_x = right.div_ceil(TILE) - column;
         let tiles_y = bottom.div_ceil(TILE) - row;
-        let len = (tiles_x * tiles_y + 1) as usize;
-        let mut bins = vec![0u32; len];
+        let tile_count = (tiles_x * tiles_y) as usize;
+        let offsets = tile_count + 1;
+        let header = offsets + tile_count;
+        let mut bins = vec![0u32; header];
+        let mut first = vec![0u32; tile_count];
         let mut count = 0usize;
-        let tiles = |draw: &Draw| {
-            let [x0, y0, right, bottom] = draw.visible(right, bottom);
-            let left = x0.max(left);
-            let top = y0.max(top);
-            let rows = if left < right && top < bottom {
-                top / TILE..bottom.div_ceil(TILE)
+        let bounds = |draw: &Draw| {
+            let [x0, y0, x1, y1] = draw.visible(right, bottom);
+            [x0.max(left), y0.max(top), x1, y1]
+        };
+        let tiles = |[x0, y0, x1, y1]: [u32; 4]| {
+            let rows = if x0 < x1 && y0 < y1 {
+                y0 / TILE..y1.div_ceil(TILE)
             } else {
                 0..0
             };
             rows.flat_map(move |y| {
-                (left / TILE..right.div_ceil(TILE))
-                    .map(move |x| ((y - row) * tiles_x + x - column) as usize)
+                (x0 / TILE..x1.div_ceil(TILE))
+                    .map(move |x| (x, y, ((y - row) * tiles_x + x - column) as usize))
             })
         };
-        for draw in draws {
-            for tile in tiles(draw) {
+        // A fully covered tile has a known base color after the latest opaque rectangle.
+        // Earlier commands in that span cannot contribute to the tile's output.
+        for (index, draw) in draws.iter().enumerate().rev() {
+            let area = bounds(draw);
+            let [x0, y0, x1, y1] = area;
+            let solid = draw.opaque_rect();
+            for (x, y, tile) in tiles(area) {
+                if first[tile] != 0 {
+                    continue;
+                }
+                if let Some(argb) = solid
+                    && x0 <= (x * TILE).max(left)
+                    && y0 <= (y * TILE).max(top)
+                    && x1 >= ((x + 1) * TILE).min(right)
+                    && y1 >= ((y + 1) * TILE).min(bottom)
+                {
+                    first[tile] = (index + 1) as u32;
+                    bins[offsets + tile] = argb;
+                    continue;
+                }
                 count += 1;
                 if count > MAX_REFERENCES {
                     return None;
@@ -331,16 +360,19 @@ impl Scene {
                 bins[tile + 1] += 1;
             }
         }
-        bins[0] = len as u32;
-        for i in 1..len {
+        bins[0] = header as u32;
+        for i in 1..offsets {
             bins[i] += bins[i - 1];
         }
-        let mut positions = bins.clone();
-        bins.resize(len + count, 0);
+        let mut positions = bins[..tile_count].to_vec();
+        bins.resize(header + count, 0);
         for (index, draw) in draws.iter().enumerate() {
-            for tile in tiles(draw) {
-                bins[positions[tile] as usize] = index as u32;
-                positions[tile] += 1;
+            let index = index as u32;
+            for (_, _, tile) in tiles(bounds(draw)) {
+                if index >= first[tile] {
+                    bins[positions[tile] as usize] = index;
+                    positions[tile] += 1;
+                }
             }
         }
         Some((tiles_x, bins))

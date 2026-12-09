@@ -169,3 +169,22 @@ fn the_warm_atlas_omits_outline_bytes_without_changing_pixels() {
             .collect::<Vec<_>>()
     );
 }
+
+#[test]
+fn tile_occlusion_requires_a_solid_rect_covering_the_complete_clip() {
+    let all = [0, 0, 32, 16];
+    let left = [0, 0, 16, 16];
+    let partial_right = [16, 0, 31, 16];
+    let mut scene = Scene::default();
+    scene.rect(all, all, 0xff11_1111, [0.0; 4]);
+    scene.rect(all, left, 0xff22_2222, [0.0; 4]);
+    scene.rect(all, partial_right, 0xff33_3333, [0.0; 4]);
+    scene.rect(all, all, 0xff44_4444, [6.0; 4]);
+    scene.rect(all, all, 0x8855_5555, [0.0; 4]);
+
+    let (width, bins) = Scene::bins(scene.draws(), [0, 0, 32, 16]).unwrap();
+    assert_eq!(width, 2);
+    assert_eq!(&bins[..5], &[5, 7, 10, 0xff22_2222, 0xff11_1111]);
+    assert_eq!(&bins[5..7], &[3, 4]);
+    assert_eq!(&bins[7..], &[2, 3, 4]);
+}

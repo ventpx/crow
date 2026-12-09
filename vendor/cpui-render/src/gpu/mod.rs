@@ -23,7 +23,7 @@ const PIXEL_BYTES: u32 = 4;
 #[derive(Copy, Clone, Pod, Zeroable)]
 struct Params {
     width: u32,
-    height: u32,
+    tiles_y: u32,
     tiles_x: u32,
     base: u32,
     options: [u32; 4],
@@ -209,7 +209,7 @@ impl Canvas {
                 pass.map(|(bins, tiles_x, region)| {
                     let params = Params {
                         width: self.width,
-                        height: self.height,
+                        tiles_y: (region[1] + region[3]).div_ceil(TILE) - region[1] / TILE,
                         tiles_x,
                         base: scene.base(),
                         region,
