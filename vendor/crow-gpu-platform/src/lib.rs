@@ -9,6 +9,8 @@ mod macos;
 
 mod path_geometry;
 
+#[cfg(target_os = "macos")]
+pub use macos::MetalFrameTiming;
 pub use path_geometry::path_edges;
 pub use wgpu;
 
@@ -137,7 +139,8 @@ impl Presenter {
         };
         let timestamp_features =
             wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
-        let required_features = if std::env::var_os("CROW_GPU_TIMING").is_some()
+        let required_features = if !cfg!(target_os = "macos")
+            && std::env::var_os("CROW_GPU_TIMING").is_some()
             && adapter.features().contains(timestamp_features)
         {
             timestamp_features
