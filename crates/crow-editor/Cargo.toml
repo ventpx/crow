@@ -19,6 +19,7 @@ crow-preview.workspace = true
 crow-i18n.workspace = true
 ropey.workspace = true
 memchr.workspace = true
+memmap2 = "0.9"
 regex.workspace = true
 fancy-regex.workspace = true
 ignore.workspace = true
@@ -29,6 +30,10 @@ png.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
+
+[target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+tempfile = "3"
 
 [dev-dependencies]
 crow-backend = { workspace = true, features = ["test-support"] }

@@ -114,6 +114,14 @@ impl Read for Sequential<'_> {
 pub struct Handle(Source);
 
 impl Handle {
+    /// 本机原文件的只读句柄，用于创建写时复制快照；虚拟路径没有本机句柄。
+    pub fn local_file(&self) -> Option<&std::fs::File> {
+        match &self.0 {
+            Source::Local(file) => Some(file),
+            Source::Remote(..) => None,
+        }
+    }
+
     /// 返回句柄指向的文件此刻的信息。本机的句柄不经过路径，文件改名后仍是同一个文件。
     ///
     /// # Errors

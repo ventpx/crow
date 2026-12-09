@@ -693,3 +693,27 @@ fn measure_large_file_open() {
         size >> 10
     );
 }
+
+#[test]
+fn indexed_prefix_and_appended_tail_share_character_positions() {
+    use std::io::Write as _;
+    let mut input = String::from("\u{feff}");
+    let row = format!("{}\r\n", "文".repeat(1024));
+    for _ in 0..3000 {
+        input.push_str(&row);
+    }
+    input.push('甲');
+    let (mut doc, path) = open("mapped-append", input.as_bytes());
+    assert_eq!(doc.line_content(2999).slice().len_chars(), 1024);
+    let start = doc.line_start(3000);
+    File::options()
+        .append(true)
+        .open(&path)
+        .unwrap()
+        .write_all("乙\n尾".as_bytes())
+        .unwrap();
+    assert_eq!(doc.grow(), Some(3));
+    assert_eq!(doc.substring(start, doc.end_pos()), "甲乙\n尾");
+    assert_eq!(doc.line_content(3000).slice(), "甲乙");
+    std::fs::remove_file(path).unwrap();
+}

@@ -5,6 +5,7 @@
 //! 存在超长行时只读打开。
 
 mod lines;
+mod mapping;
 mod original;
 mod utf8;
 
@@ -331,7 +332,7 @@ impl LargeText {
             byte: line_byte,
             char: line_char,
         };
-        let mut segment = scan_segment(&o.file, o.base, line_byte, new_len, None).ok()?;
+        let mut segment = scan_segment(&o.file, None, o.base, line_byte, new_len, None).ok()?;
         if !segment.utf8 || segment.end < new_len {
             return None;
         }

@@ -3727,15 +3727,6 @@ name = "crow-editor"
 version = "0.0.0"
 dependencies = [
  "chardetng",
- "encoding_rs",
- "fancy-regex",
- "ignore",
- "libc",
- "memchr",
- "notify",
- "png",
- "regex",
- "ropey",
  "crow-backend",
  "crow-config",
  "crow-core",
@@ -3744,6 +3735,18 @@ dependencies = [
  "crow-preview",
  "crow-search",
  "crow-syntax",
+ "encoding_rs",
+ "fancy-regex",
+ "ignore",
+ "libc",
+ "memchr",
+ "memmap2",
+ "notify",
+ "png",
+ "regex",
+ "ropey",
+ "rustix 1.1.5",
+ "tempfile",
 ]
 
 [[package]]

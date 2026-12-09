@@ -60,6 +60,7 @@ impl Mirror {
 /// 磁盘上的原文件及其行索引。
 pub(super) struct Original {
     pub(super) file: Handle,
+    mapping: Option<Arc<memmap2::Mmap>>,
     /// 原文在远端时，本机副本与远端文件的对应；`file` 指向副本。
     pub(super) mirror: Option<Mirror>,
     /// 文件开头是否有 UTF-8 BOM。
@@ -128,6 +129,7 @@ impl Original {
     pub(super) fn try_clone(&self) -> io::Result<Self> {
         Ok(Self {
             file: self.file.try_clone()?,
+            mapping: self.mapping.clone(),
             mirror: self.mirror.as_ref().map(Mirror::try_clone).transpose()?,
             checkpoints: self.checkpoints.clone(),
             marks: self.marks.clone(),
@@ -169,11 +171,14 @@ impl Original {
     ) -> io::Result<Self> {
         let metadata = file.metadata()?;
         let mut head = [0u8; 3];
-        let bom = file.read_full(0, &mut head)? == 3 && head == UTF8_BOM;
+        let mapping = mapping::snapshot(&file, metadata.len);
+        let bytes = mapping.as_deref().map(AsRef::as_ref);
+        let bom = chunk(&file, bytes, 0, &mut head)? == UTF8_BOM;
         let base = if bom { 3 } else { 0 };
 
         let mut original = Original {
             file,
+            mapping,
             mirror: None,
             bom,
             base,
@@ -196,7 +201,14 @@ impl Original {
 
     /// 把内容切成约 `count` 段并行扫描，再按顺序合并各段的检查点。
     fn index(&mut self, count: u64, progress: Option<&ReadProgress>) -> io::Result<()> {
-        let bounds = segment_bounds(&self.file, self.base, self.len, count)?;
+        let mapping = self.mapping.clone();
+        let bounds = segment_bounds(
+            &self.file,
+            mapping.as_deref().map(AsRef::as_ref),
+            self.base,
+            self.len,
+            count,
+        )?;
 
         // 每段使用一个后台线程；线程不能借用 `self.file`，因此克隆文件句柄后以 `Arc` 共享。
         let file = Arc::new(self.file.try_clone()?);
@@ -204,7 +216,14 @@ impl Original {
         let bounds: Arc<[u64]> = bounds.into();
         let progress = progress.cloned();
         let segments = crate::background::split(parts, parts, move |i| {
-            scan_segment(&file, base, bounds[i], bounds[i + 1], progress.as_ref())
+            scan_segment(
+                &file,
+                mapping.as_deref().map(AsRef::as_ref),
+                base,
+                bounds[i],
+                bounds[i + 1],
+                progress.as_ref(),
+            )
         })
         .into_iter()
         .collect::<io::Result<Vec<_>>>()?;
@@ -233,11 +252,7 @@ impl Original {
         // 记录内容末尾的最多 4 KiB，供 `grow` 与文件当前的末尾比较。
         let check = self.len.min(4 << 10) as usize;
         let mut tail = vec![0; check];
-        if self
-            .file
-            .read_full(self.base + self.len - check as u64, &mut tail)
-            .is_ok()
-        {
+        if self.read(self.len - check as u64, &mut tail) == check {
             self.tail = tail;
         }
         self.newlines = line;
@@ -250,20 +265,43 @@ impl Original {
     /// 读取出错时按已到达末尾处理，返回 0。
     pub(super) fn read(&self, offset: u64, buf: &mut [u8]) -> usize {
         let available = self.len.saturating_sub(offset).min(buf.len() as u64) as usize;
-        self.file
-            .read_full(self.base + offset, &mut buf[..available])
-            .unwrap_or(0)
+        let at = self.base + offset;
+        let saved = self
+            .mapping
+            .as_ref()
+            .and_then(|map| map.get(usize::try_from(at).ok()?..))
+            .unwrap_or_default();
+        let copied = saved.len().min(available);
+        buf[..copied].copy_from_slice(&saved[..copied]);
+        copied
+            + self
+                .file
+                .read_full(at + copied as u64, &mut buf[copied..available])
+                .unwrap_or(0)
     }
 
     /// 从 `offset` 读取一块，末尾被截断的多字节字符不计入返回的切片；到达末尾时返回空切片。
-    pub(super) fn read_aligned<'b>(&self, offset: u64, buf: &'b mut [u8]) -> &'b [u8] {
-        let n = self.read(offset, buf);
-        let take = if n < buf.len() {
+    pub(super) fn read_aligned<'b>(&'b self, offset: u64, buf: &'b mut [u8]) -> &'b [u8] {
+        let length = buf.len();
+        let bytes = self.mapping.as_ref().and_then(|map| {
+            let at = usize::try_from(self.base.checked_add(offset)?).ok()?;
+            let want = self.len.saturating_sub(offset).min(length as u64) as usize;
+            map.get(at..at.checked_add(want)?)
+        });
+        let bytes = match bytes {
+            Some(bytes) => bytes,
+            None => {
+                let n = self.read(offset, buf);
+                &buf[..n]
+            }
+        };
+        let n = bytes.len();
+        let take = if n < length || n == 0 {
             n
         } else {
-            complete_prefix(&buf[..n]).max(1)
+            complete_prefix(bytes).max(1)
         };
-        &buf[..take]
+        &bytes[..take]
     }
 
     /// 返回满足 `before` 的最后一个检查点；没有满足条件的检查点时返回第一个检查点。
@@ -364,10 +402,33 @@ pub(super) fn tail_intact(file: &Handle, base: u64, len: u64, tail: &[u8]) -> bo
         .is_ok_and(|n| n == now.len() && now == tail)
 }
 
+/// 映射命中时直接借用页中的字节；其余文件按偏移读取。
+fn chunk<'a>(
+    file: &Handle,
+    mapping: Option<&'a [u8]>,
+    offset: u64,
+    buf: &'a mut [u8],
+) -> io::Result<&'a [u8]> {
+    if let Some(bytes) = mapping {
+        let start = usize::try_from(offset)
+            .unwrap_or(usize::MAX)
+            .min(bytes.len());
+        return Ok(&bytes[start..start.saturating_add(buf.len()).min(bytes.len())]);
+    }
+    let n = file.read_full(offset, buf)?;
+    Ok(&buf[..n])
+}
+
 /// 返回各段的分界字节偏移（含起点 0 和终点 `len`）。
 ///
 /// 分界点从等分点后移到下一个换行之后，使每段都从行首开始；无法后移的分界点被舍弃。
-fn segment_bounds(file: &Handle, base: u64, len: u64, count: u64) -> io::Result<Vec<u64>> {
+fn segment_bounds(
+    file: &Handle,
+    mapping: Option<&[u8]>,
+    base: u64,
+    len: u64,
+    count: u64,
+) -> io::Result<Vec<u64>> {
     let mut bounds = vec![0];
     let mut buf = [0u8; PROBE];
 
@@ -376,14 +437,20 @@ fn segment_bounds(file: &Handle, base: u64, len: u64, count: u64) -> io::Result<
         let mut at = (len * k / count).max(last);
 
         while at < len {
-            let n = file.read_full(base + at, &mut buf[..(len - at).min(PROBE as u64) as usize])?;
+            let bytes = chunk(
+                file,
+                mapping,
+                base + at,
+                &mut buf[..(len - at).min(PROBE as u64) as usize],
+            )?;
+            let n = bytes.len();
 
             if n == 0 {
                 at = len;
                 break;
             }
 
-            if let Some(i) = memchr::memchr(b'\n', &buf[..n]) {
+            if let Some(i) = memchr::memchr(b'\n', bytes) {
                 at += i as u64 + 1;
                 break;
             }
@@ -405,6 +472,7 @@ fn segment_bounds(file: &Handle, base: u64, len: u64, count: u64) -> io::Result<
 /// `from` 必须是行首。
 pub(super) fn scan_segment(
     file: &Handle,
+    mapping: Option<&[u8]>,
     base: u64,
     from: u64,
     to: u64,
@@ -434,7 +502,8 @@ pub(super) fn scan_segment(
 
     while segment.end < to {
         let want = ((to - segment.end) as usize).min(SCAN_CHUNK);
-        let n = file.read_full(base + segment.end, &mut buf[..want])?;
+        let block = chunk(file, mapping, base + segment.end, &mut buf[..want])?;
+        let n = block.len();
 
         if n == 0 {
             break;
@@ -448,14 +517,14 @@ pub(super) fn scan_segment(
             let take = if n < SCAN_CHUNK && done + size == n {
                 size
             } else {
-                complete_prefix(&buf[done..done + size])
+                complete_prefix(&block[done..done + size])
             };
             // 读满的内容末尾只剩不完整的字符：留给下一次读取。
             if take == 0 && done > 0 {
                 break;
             }
             let take = take.max(1);
-            let chunk = &buf[done..done + take];
+            let chunk = &block[done..done + take];
             done += take;
             // 全是 ASCII 的块字符数等于字节数，不必逐字节数。
             let ascii = chunk.is_ascii();
