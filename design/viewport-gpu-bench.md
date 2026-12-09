@@ -47,6 +47,20 @@
 先运行 `cargo xtask samples`。两次构建可以交替运行，普通应用耗时使用关闭 GPU 诊断的运行，分别执行启动和滚动。查看 CPU 分段与上传启用 `CROW_GPU_TIMING`。macOS 可用 `caffeinate -du -t 180` 在测量期间保持显示器唤醒。
 
 ```sh
+python3 - <<'PY'
+from pathlib import Path
+
+sample_dir = Path("target/samples")
+block = b"fn a() {}\nfn ba() {}\n" * 50_000
+for name, blocks in (("hundred-thousand.rs", 1), ("ten-million.rs", 100)):
+    with (sample_dir / name).open("wb") as output:
+        for _ in range(blocks):
+            output.write(block)
+PY
+wc -lc target/samples/hundred-thousand.rs target/samples/ten-million.rs
+```
+
+```sh
 CROW_BENCH=startup target/release/crow --new-instance target/samples/huge.rs
 CROW_BENCH=scroll target/release/crow --new-instance target/samples/huge.rs
 CROW_BENCH=scroll CROW_GPU_TIMING=1 target/release/crow --new-instance target/samples/huge.rs
