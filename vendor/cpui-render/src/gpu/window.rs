@@ -160,10 +160,9 @@ impl Target {
             pass.set_bind_group(0, resources, &[]);
             pass.draw(0..3, 0..1);
         }
-        let capture = self
-            .timing
-            .as_ref()
-            .and_then(|timing| timing.finish(sample, &mut encoder));
+        if let Some((slot, timing)) = sample.zip(self.timing.as_ref()) {
+            timing.resolve(slot, &mut encoder);
+        }
         let frame_commands = encoder.finish();
         let after_encode = encode_started.map(|start| (start.elapsed(), Instant::now()));
         queue.submit([frame_commands]);
@@ -174,7 +173,7 @@ impl Target {
             (self.timing.as_mut(), cpu_timing, after_submit)
         {
             timing.submitted(
-                capture,
+                sample,
                 FrameTiming {
                     size,
                     acquire,

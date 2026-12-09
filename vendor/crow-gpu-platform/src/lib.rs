@@ -9,8 +9,6 @@ mod macos;
 
 mod path_geometry;
 
-#[cfg(target_os = "macos")]
-pub use macos::MetalFrameTiming;
 pub use path_geometry::path_edges;
 pub use wgpu;
 

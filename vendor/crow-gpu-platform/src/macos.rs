@@ -10,47 +10,6 @@ use objc2_core_graphics::{CGColorSpace, kCGColorSpaceSRGB};
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::Window;
 
-/// Nonblocking timing of one native Metal command buffer.
-pub struct MetalFrameTiming(Retained<AnyObject>);
-
-impl MetalFrameTiming {
-    /// Retains the Metal command buffer wgpu will submit from this encoder.
-    pub fn attach(encoder: &mut wgpu::CommandEncoder) -> Option<Self> {
-        // SAFETY: We only retain the existing Metal object. wgpu keeps ownership of
-        // command recording, finalization and submission.
-        unsafe {
-            encoder.as_hal_mut::<wgpu::hal::api::Metal, _, _>(|raw| {
-                let buffer = raw?.raw_command_buffer()?;
-                let object = std::ptr::from_ref(&**buffer).cast::<AnyObject>();
-                Retained::retain(object.cast_mut()).map(Self)
-            })
-        }
-    }
-
-    /// Returns the device execution time in microseconds after successful completion.
-    /// The outer option is empty while the command buffer is still in flight.
-    pub fn elapsed_us(&self) -> Option<Option<f64>> {
-        const COMPLETED: usize = 4;
-        // SAFETY: The retained object is an MTLCommandBuffer. These properties may
-        // be queried without waiting or modifying the command buffer.
-        let status: usize = unsafe { msg_send![&*self.0, status] };
-        if status < COMPLETED {
-            return None;
-        }
-        if status != COMPLETED {
-            return Some(None);
-        }
-        // SAFETY: Metal defines these properties as CFTimeInterval after completion.
-        let (start, end): (f64, f64) = unsafe {
-            (
-                msg_send![&*self.0, GPUStartTime],
-                msg_send![&*self.0, GPUEndTime],
-            )
-        };
-        Some((start > 0.0 && end.is_finite() && end > start).then_some((end - start) * 1_000_000.0))
-    }
-}
-
 pub(super) fn tag_srgb(window: &Window) -> Option<()> {
     let _main = MainThreadMarker::new()?;
     let RawWindowHandle::AppKit(handle) = window.window_handle().ok()?.as_raw() else {
@@ -84,32 +43,4 @@ pub(super) fn tag_srgb(window: &Window) -> Option<()> {
     // the named CGColorSpace passed to its colorspace setter.
     let _: () = unsafe { msg_send![&*layer, setColorspace: &*space] };
     Some(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn metal_command_buffer_reports_hardware_execution_time() {
-        let instance = wgpu::Instance::default();
-        let adapter = pollster::block_on(instance.request_adapter(&Default::default()))
-            .expect("hardware Metal adapter");
-        assert_ne!(adapter.get_info().device_type, wgpu::DeviceType::Cpu);
-        let (device, queue) = pollster::block_on(adapter.request_device(&Default::default()))
-            .expect("hardware Metal device");
-        let output = device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: 1024 * 1024,
-            usage: wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let mut encoder = device.create_command_encoder(&Default::default());
-        encoder.clear_buffer(&output, 0, None);
-        let timing = MetalFrameTiming::attach(&mut encoder).expect("native Metal command buffer");
-        assert_eq!(timing.elapsed_us(), None);
-        queue.submit([encoder.finish()]);
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        assert!(timing.elapsed_us().flatten().is_some_and(|time| time > 0.0));
-    }
 }

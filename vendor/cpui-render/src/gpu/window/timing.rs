@@ -23,14 +23,14 @@ pub(super) struct FrameTiming {
 }
 
 impl FrameTiming {
-    fn log(&self, serial: u64, status: &str, source: &str, whole: f64, gpu: Option<(f64, f64)>) {
+    fn log(&self, serial: u64, status: &str, gpu: Option<(f64, f64)>) {
         let us = |duration: Duration| duration.as_secs_f64() * 1_000_000.0;
         let (raster, blit) = gpu.unwrap_or((f64::NAN, f64::NAN));
         eprintln!(
-            "CROW gpu_frame={serial} size={}x{} gpu_status={status} gpu_source={source} \
+            "CROW gpu_frame={serial} size={}x{} gpu_status={status} \
              acquire_us={:.3} record_us={:.3} encode_us={:.3} submit_us={:.3} present_us={:.3} \
              upload_bytes={} \
-             raster_gpu_us={raster:.3} blit_gpu_us={blit:.3} frame_gpu_us={whole:.3}",
+             raster_gpu_us={raster:.3} blit_gpu_us={blit:.3} frame_gpu_us={:.3}",
             self.size.0,
             self.size.1,
             us(self.acquire),
@@ -39,6 +39,7 @@ impl FrameTiming {
             us(self.submit),
             us(self.present),
             self.upload_bytes,
+            raster + blit,
         );
     }
 }
@@ -59,14 +60,6 @@ struct Queries {
 pub(super) struct Timing {
     serial: u64,
     queries: Option<Queries>,
-    #[cfg(target_os = "macos")]
-    metal: Vec<(crow_gpu_platform::MetalFrameTiming, u64, FrameTiming)>,
-}
-
-pub(super) enum Capture {
-    Queries(usize),
-    #[cfg(target_os = "macos")]
-    Metal(crow_gpu_platform::MetalFrameTiming),
 }
 
 impl Timing {
@@ -108,30 +101,10 @@ impl Timing {
                     ns_per_tick,
                 }
             });
-        Some(Self {
-            serial: 0,
-            queries,
-            #[cfg(target_os = "macos")]
-            metal: Vec::with_capacity(READBACK_SLOTS),
-        })
+        Some(Self { serial: 0, queries })
     }
 
     pub fn poll(&mut self, device: &wgpu::Device) {
-        #[cfg(target_os = "macos")]
-        self.metal.retain(|(buffer, serial, frame)| {
-            let Some(elapsed) = buffer.elapsed_us() else {
-                return true;
-            };
-            let status = if elapsed.is_some() { "ok" } else { "invalid" };
-            frame.log(
-                *serial,
-                status,
-                "metal_command_buffer",
-                elapsed.unwrap_or(f64::NAN),
-                None,
-            );
-            false
-        });
         let Some(queries) = self.queries.as_mut() else {
             return;
         };
@@ -156,9 +129,7 @@ impl Timing {
             } else {
                 None
             };
-            let status = if gpu.is_some() { "ok" } else { "invalid" };
-            let elapsed = gpu.map_or(f64::NAN, |(raster, blit)| raster + blit);
-            frame.log(serial, status, "query", elapsed, gpu);
+            frame.log(serial, if gpu.is_some() { "ok" } else { "invalid" }, gpu);
         }
     }
 
@@ -181,18 +152,7 @@ impl Timing {
         }
     }
 
-    pub fn finish(
-        &self,
-        slot: Option<usize>,
-        encoder: &mut wgpu::CommandEncoder,
-    ) -> Option<Capture> {
-        #[cfg(target_os = "macos")]
-        if self.metal.len() < READBACK_SLOTS {
-            // M6 Metal drivers can advertise wgpu timestamps but return zero for
-            // the actual sampling stages. The Metal command buffer times its own work.
-            return crow_gpu_platform::MetalFrameTiming::attach(encoder).map(Capture::Metal);
-        }
-        let slot = slot?;
+    pub fn resolve(&self, slot: usize, encoder: &mut wgpu::CommandEncoder) {
         let queries = self.queries.as_ref().expect("timestamp slot reserved");
         encoder.resolve_query_set(&queries.timestamps, 0..3, &queries.resolve, 0);
         encoder.copy_buffer_to_buffer(
@@ -202,28 +162,19 @@ impl Timing {
             0,
             QUERY_BYTES,
         );
-        Some(Capture::Queries(slot))
     }
 
-    pub fn submitted(&mut self, capture: Option<Capture>, frame: FrameTiming) {
+    pub fn submitted(&mut self, slot: Option<usize>, frame: FrameTiming) {
         self.serial += 1;
-        let slot = match capture {
-            Some(Capture::Queries(slot)) => slot,
-            #[cfg(target_os = "macos")]
-            Some(Capture::Metal(buffer)) => {
-                self.metal.push((buffer, self.serial, frame));
-                return;
-            }
-            None => {
-                let busy = self.queries.is_some();
-                #[cfg(target_os = "macos")]
-                let busy = busy || self.metal.len() == READBACK_SLOTS;
-                let status = if busy { "busy" } else { "unsupported" };
-                frame.log(self.serial, status, "none", f64::NAN, None);
-                return;
-            }
+        let (Some(queries), Some(slot)) = (&mut self.queries, slot) else {
+            let status = if self.queries.is_some() {
+                "busy"
+            } else {
+                "unsupported"
+            };
+            frame.log(self.serial, status, None);
+            return;
         };
-        let queries = self.queries.as_mut().expect("timestamp slot reserved");
         let slot = &mut queries.slots[slot];
         let state = slot.state.clone();
         state.store(PENDING, Ordering::Release);
