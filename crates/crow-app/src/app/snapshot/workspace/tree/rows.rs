@@ -359,7 +359,7 @@ fn excluded_files_follow_the_setting_and_the_project_config() {
     // 打开过的配置文件仍作为最近打开的文件列出。
     let (rows, files) = listed(&mut app);
     assert_eq!(rows, [".git"]);
-    assert_eq!(files, [".git/HEAD", ".crow/config.json"]);
+    assert_eq!(files, [".crow/config.json", ".git/HEAD"]);
 
     app.settings_reset(Setting::FilesExclude);
     assert_eq!(app.config.files_exclude, None);
