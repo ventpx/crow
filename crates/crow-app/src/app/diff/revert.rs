@@ -73,7 +73,7 @@ impl App {
             left: h.old.clone(),
             right: h.new.start..h.new.start + h.old.len(),
             kind: HunkKind::of(&h),
-            clock: super::animation::Clock::new(REPLACE_FADE),
+            clock: Clock::new(REPLACE_FADE),
         };
         match self.diff_source(&path, false) {
             Some(source) => {
