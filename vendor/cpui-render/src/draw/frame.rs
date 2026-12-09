@@ -21,9 +21,6 @@ use crate::{Color, FillRule, Font, FontKind, Path, Rect, StrokeStyle, TextAntial
 
 mod cells;
 mod effects;
-#[cfg(target_os = "macos")]
-#[allow(unsafe_code)]
-mod metal;
 
 pub use effects::Capture;
 
@@ -51,10 +48,6 @@ pub(crate) struct Pending {
 
 impl Pending {
     pub(crate) fn enabled(canvas: &Canvas<'_>) -> bool {
-        #[cfg(target_os = "macos")]
-        if !canvas.alpha && metal::enabled() {
-            return true;
-        }
         canvas.threads > 1
     }
 }
@@ -76,6 +69,8 @@ impl Pending {
 /// ```
 pub struct Frame<'a> {
     pub(crate) canvas: Canvas<'a>,
+    #[cfg(feature = "gpu")]
+    pub(crate) gpu: Option<&'a mut crate::gpu::Scene>,
     /// Caches, buffers and tables borrowed from [`Renderer`](crate::Renderer).
     pub(crate) glyphs: &'a mut GlyphCache,
     pub(crate) strokes: &'a mut StrokeCache,
@@ -125,12 +120,6 @@ impl Frame<'_> {
         let Some(bounds) = pending.bounds.take() else {
             return;
         };
-        #[cfg(target_os = "macos")]
-        if metal::enabled() && metal::draw(&mut self.canvas, bounds, &pending.ops) {
-            pending.ops.clear();
-            pending.pixels = 0;
-            return;
-        }
         let (shape, stride, threads) =
             (self.canvas.shape(), self.canvas.stride, self.canvas.threads);
         let (ops, work) = (&pending.ops, pending.pixels * BLEND_COST);
@@ -262,6 +251,20 @@ impl Frame<'_> {
             .to_pixels(self.scale)
             .translate((self.shift.0 + shift.0, self.shift.1 + shift.1));
         let clip = outer.intersect(IRect { x0, y0, x1, y1 }).intersect(area);
+        #[cfg(feature = "gpu")]
+        if let Some(gpu) = self.gpu.as_deref_mut() {
+            let saved = corner_tiles(area, radius * self.scale)
+                .and_then(|(r, _)| gpu.capture(gpu_rect(clip)).map(|(_, capture)| (r, capture)));
+            self.limit = clip;
+            let result = paint(self);
+            self.limit = outer;
+            if let Some((r, saved)) = saved
+                && let Some(gpu) = self.gpu.as_deref_mut()
+            {
+                gpu.restore_corners(&saved, gpu_rect(area), gpu_rect(clip), r);
+            }
+            return result;
+        }
         // The corners as they are before `paint`, to be put back outside the arcs after it.
         let corners = corner_tiles(area, radius * self.scale).map(|(r, tiles)| {
             let none = IRect::new(0, 0, 0, 0);
@@ -374,6 +377,11 @@ impl Frame<'_> {
             height as i32,
         );
         let clip = self.clip(clip);
+        #[cfg(feature = "gpu")]
+        if let Some(gpu) = self.gpu.as_deref_mut() {
+            gpu.image(gpu_rect(area), gpu_rect(clip), (width,height), rgba, opacity as u8);
+            return;
+        }
         self.settle(area.intersect(clip));
         self.canvas.rgba(area, rgba, opacity, clip);
     }
@@ -402,6 +410,11 @@ impl Frame<'_> {
         }
         let area = self.area(rect);
         let clip = self.clip(clip);
+        #[cfg(feature = "gpu")]
+        if let Some(gpu) = self.gpu.as_deref_mut() {
+            gpu.image(gpu_rect(area), gpu_rect(clip), (width,height), rgba, opacity as u8);
+            return;
+        }
         self.settle(area.intersect(clip));
         self.canvas.rgba_scaled(area, size, rgba, opacity, clip);
     }
@@ -437,6 +450,22 @@ impl Frame<'_> {
                 area == rect.to_pixels(scale) && argb == color.argb()
             });
         if painted {
+            return;
+        }
+        #[cfg(feature = "gpu")]
+        if let Some(gpu) = self.gpu.as_deref_mut() {
+            gpu.clear(self.background);
+            if let Some(wall) = self.wall {
+                gpu.wallpaper(&wall);
+                let all = gpu_rect(self.limit);
+                gpu.surface_rect(all, all, Color::hex(self.background & 0x00ff_ffff), [0.0; 4]);
+            }
+            for &(rect, color) in rects {
+                if rect.w > 0.0 && rect.h > 0.0 {
+                    let area = rect.to_pixels(self.scale).translate(self.shift);
+                    gpu.surface_rect(gpu_rect(area), gpu_rect(self.limit), color, [0.0; 4]);
+                }
+            }
             return;
         }
         self.flush();
@@ -573,6 +602,16 @@ impl Frame<'_> {
 
         let area = self.area(rect);
         let clip = clip.map_or(self.limit, |c| self.clip(c));
+        #[cfg(feature = "gpu")]
+        if let Some(gpu) = self.gpu.as_deref_mut() {
+            let radii = radii.map(|r| r * self.scale);
+            if surface {
+                gpu.surface_rect(gpu_rect(area), gpu_rect(clip), color, radii);
+            } else {
+                gpu.rect(gpu_rect(area), gpu_rect(clip), color.argb(), radii);
+            }
+            return;
+        }
         self.settle(area.intersect(clip));
 
         let tint = surface.then(|| self.tinted(color)).flatten();
@@ -624,6 +663,12 @@ impl Frame<'_> {
         let area = self.area(rect);
         let clip = self.limit;
         let radii = [radius * self.scale; 4];
+        #[cfg(feature = "gpu")]
+        if let Some(gpu) = self.gpu.as_deref_mut() {
+            // The caller promises this portion is fully covered by a later opaque draw.
+            gpu.rect(gpu_rect(area), gpu_rect(clip), color.argb(), radii);
+            return;
+        }
         self.settle(area.intersect(clip));
         (self.canvas).rounded_rect(area, radii, color.argb(), clip, Some(covered), None);
     }
@@ -671,6 +716,15 @@ impl Frame<'_> {
         }
         let area = self.area(rect);
         let clip = self.limit;
+        #[cfg(feature = "gpu")]
+        if let Some(gpu) = self.gpu.as_deref_mut() {
+            if surface {
+                gpu.trim_surface(gpu_rect(area), gpu_rect(clip), color, radius * self.scale);
+            } else {
+                gpu.trim(gpu_rect(area), gpu_rect(clip), color.argb(), radius * self.scale);
+            }
+            return;
+        }
         self.settle(area.intersect(clip));
         let tint = surface.then(|| self.tinted(color)).flatten();
         (self.canvas).round_corners(area, radius * self.scale, color.argb(), clip, tint);
@@ -705,6 +759,16 @@ impl Frame<'_> {
         let (clip, shift) = (self.clip(clip), self.shift);
         let bounds = stroke_area(shapes, width, self.scale)
             .map_or(clip, |area| area.translate(shift).intersect(clip));
+        #[cfg(feature = "gpu")]
+        if let Some(gpu) = self.gpu.as_deref_mut() {
+            let (mut points, mut verbs) = (Vec::new(), Vec::new());
+            crate::vector::write_strokes(shapes, &mut verbs, &mut points);
+            let transform = zeno::Transform::scale(self.scale, self.scale);
+            let style = zeno::Style::Stroke(crate::vector::round_stroke(width, self.scale));
+            let (edges, even_odd) = crate::vector::gpu_edges((&points, &verbs), style, transform, shift);
+            gpu.outline(gpu_path_bounds(&edges), gpu_rect(clip), color.argb(), &edges, even_odd);
+            return;
+        }
         self.settle(bounds);
         match self.strokes.get(shapes, width, self.scale, &mut self.scratch.vector) {
             // Stroke coverage is linear: no text gamma.
@@ -772,6 +836,13 @@ impl Frame<'_> {
         let transform = zeno::Transform::new(s, 0.0, 0.0, s, offset.0 * s, offset.1 * s);
         let vector = &mut self.scratch.vector;
         let style = paint.to_zeno(s, &mut vector.dashes, data.0);
+        #[cfg(feature = "gpu")]
+        if let Some(gpu) = self.gpu.as_deref_mut() {
+            let (edges, even_odd) = crate::vector::gpu_edges(data, style, transform, shift);
+            let bounds = gpu_path_bounds(&edges);
+            gpu.outline(bounds, gpu_rect(clip_px), color.argb(), &edges, even_odd);
+            return;
+        }
         let Some(bounds) = raster_bounds(data, style, transform, &mut vector.zeno) else {
             return;
         };
@@ -808,8 +879,18 @@ impl Frame<'_> {
         }
         let s = self.scale;
         let clip = self.clip(clip);
-        self.settle(clip);
         let shift = self.shift;
+        #[cfg(feature = "gpu")]
+        if let Some(gpu) = self.gpu.as_deref_mut() {
+            let mut points = points.iter().copied().map(|(x, y)| [x * s + shift.0 as f32, y * s + shift.1 as f32]).peekable();
+            if let Some(&first) = points.peek() {
+                let source = points.chain(std::iter::once(first)).collect::<Vec<_>>();
+                let edges = source.windows(2).map(|p| [p[0][0], p[0][1], p[1][0], p[1][1]]).collect::<Vec<_>>();
+                gpu.outline(gpu_path_bounds(&edges), gpu_rect(clip), color.argb(), &edges, false);
+            }
+            return;
+        }
+        self.settle(clip);
         let Scratch {
             points: scaled,
             cover,
@@ -857,6 +938,11 @@ impl Frame<'_> {
             x1: area.x1 + reach,
             y1: area.y1 + reach,
         };
+        #[cfg(feature = "gpu")]
+        if let Some(gpu) = self.gpu.as_deref_mut() {
+            gpu.shadow(gpu_rect(spread), gpu_rect(clip), gpu_rect(area), color.argb(), radius * self.scale, blur * self.scale);
+            return;
+        }
         self.settle(spread.intersect(clip));
         self.canvas.shadow(
             area,
@@ -1431,6 +1517,30 @@ impl Frame<'_> {
             raster,
             hinted,
         };
+        #[cfg(feature = "gpu")]
+        if let Some(gpu) = self.gpu.as_deref_mut() {
+            use crate::gpu::paths::GlyphLayer;
+            if let Some(glyph) = self.glyphs.gpu_glyph(key, size_px, optical_size) {
+                let pen = (pixel(snapped) + self.shift.0, baseline_px + self.shift.1);
+                let [x0, y0, x1, y1] = glyph.bounds;
+                let area = [x0 + pen.0, y0 + pen.1, x1 + pen.0, y1 + pen.1];
+                for layer in &glyph.layers {
+                    match layer {
+                        GlyphLayer::Outline { edges, color: ink } => {
+                            let argb = ink.map_or(color.argb(), |ink| {
+                                let alpha = ((ink >> 24) as f32 * color.a).round() as u32;
+                                (ink & 0x00ff_ffff) | (alpha << 24)
+                            });
+                            gpu.glyph(area, gpu_rect(clip), argb, edges, pen, key.raster, self.gamma);
+                        }
+                        GlyphLayer::Bitmap { size, rgba } => {
+                            gpu.image(area, gpu_rect(clip), *size, rgba, (color.a * 255.0) as u8);
+                        }
+                    }
+                }
+            }
+            return;
+        }
         let Some(glyph) = self.glyphs.get(key, size_px, optical_size, self.gamma) else {
             return;
         };
@@ -1468,6 +1578,23 @@ impl Frame<'_> {
             self.flush();
         }
     }
+}
+
+#[cfg(feature = "gpu")]
+fn gpu_rect(rect: IRect) -> crate::gpu::PixelRect {
+    [rect.x0, rect.y0, rect.x1, rect.y1]
+}
+
+#[cfg(feature = "gpu")]
+fn gpu_path_bounds(edges: &[[f32; 4]]) -> crate::gpu::PixelRect {
+    let (mut left, mut top, mut right, mut bottom) = (f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
+    for &[x0, y0, x1, y1] in edges {
+        left = left.min(x0).min(x1);
+        top = top.min(y0).min(y1);
+        right = right.max(x0).max(x1);
+        bottom = bottom.max(y0).max(y1);
+    }
+    [left.floor() as i32, top.floor() as i32, right.ceil() as i32, bottom.ceil() as i32]
 }
 
 /// East Asian wide characters snap to whole pixels, so thousands of ideographs are not cached
