@@ -1,7 +1,6 @@
 # cpui-render
 
-The rendering layer of [CPUI](https://github.com/DEEIX-AI/cpui): text shaping, glyph
-rasterization and CPU composition into a window or an offscreen image. No GPU context is created.
+Winc adapts the rendering layer of [CPUI](https://github.com/DEEIX-AI/cpui). Text shaping and outline preparation feed a hardware GPU for glyph coverage, image sampling and composition. Windows and offscreen images use the same drawing primitives.
 
 Applications use the [`cpui`](https://crates.io/crates/cpui) crate, which re-exports the types
 needed for custom drawing. Depend on this crate directly only to draw without the widget layer.
