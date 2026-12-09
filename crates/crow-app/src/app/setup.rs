@@ -1,6 +1,6 @@
 //! 首次设置：第一次运行时开始页只显示语言、外观、主题和模块几项，点击「继续」后是快捷键一页
 //! （选用键位方案，或从本机的其他编辑器导入），点击「完成」后换回开始操作和最近目录。页面出现
-//! 之前播放一段启动动画：应用图标在窗口中央逐层出现（底板、丝带、圆点），停留片刻后淡出，
+//! 之前播放一段启动动画：应用图标在窗口中央逐层出现（底板、翼部、头部），停留片刻后淡出，
 //! 之后标题和各行逐个淡入。
 
 use std::time::Duration;
@@ -41,14 +41,18 @@ pub(in crate::app) const OUTRO: Duration = Duration::from_millis(380);
 /// 应用图标，与各平台安装包的图标同一份。
 pub(crate) const ICON: &str = include_str!("../../assets/icon.svg");
 
-/// 图标中底板、丝带和圆点三层各自开始的位置（SVG 源码中的标记）。
-const LAYERS: [&str; 3] = ["<!-- 四周透明 -->", "<!-- 丝带轮廓与折面 -->", "<circle"];
+/// SVG 中依次绘制的底板、翼部与头部。
+const LAYERS: [&str; 3] = [
+    r#"<rect id="tile""#,
+    r#"<path id="wing""#,
+    r#"<path id="crown""#,
+];
 
-/// 丝带从左到右显露时，裁剪矩形右边缘的起点和终点（SVG 用户单位）：略宽于丝带的左右两端。
-const RIBBON_SPAN: (f32, f32) = (150.0, 860.0);
+/// 翼部从左到右显露时裁剪矩形右边缘的起止位置（SVG 用户单位）。
+const WING_SPAN: (f32, f32) = (150.0, 782.0);
 
-/// 圆点落下之前在最终位置上方的距离（SVG 用户单位），约为圆点直径。
-const DOT_DROP: f32 = 120.0;
+/// 头部显露前距离终点的距离（SVG 用户单位）。
+const CROWN_DROP: f32 = 64.0;
 
 /// 「首次设置」中快捷键一页的状态。
 #[derive(Debug, Default)]
@@ -202,11 +206,14 @@ pub(crate) fn splash(t: f32) -> Option<Splash> {
 
 /// 返回逐层出现进行到 `build`（0 到 1）时应用图标的 RGBA 像素，边长 `size`（物理像素）。
 ///
-/// 三层依次出现：底板淡入并从略小回弹到原大，丝带从左到右显露，圆点从上方落下并回弹。`build`
+/// 三层依次出现：底板淡入并从略小回弹到原大，翼部从左到右显露，头部从上方落下并回弹。`build`
 /// 为 1 时与应用图标相同。图标的源码中找不到三层的标记时始终返回完整的图标。
 pub(crate) fn logo_frame(size: u32, build: f32) -> Vec<u8> {
-    let svg = posed(build).unwrap_or_else(|| ICON.to_owned());
-    crow_preview::svg::Drawing::parse(&svg, None, None)
+    if build <= 0.0 {
+        return vec![0; 4 * size as usize * size as usize];
+    }
+    let posed = if build < 1.0 { posed(build) } else { None };
+    crow_preview::svg::Drawing::parse(posed.as_deref().unwrap_or(ICON), None, None)
         .map(|drawing| drawing.render(size, size).rgba)
         .unwrap_or_default()
 }
@@ -216,16 +223,16 @@ pub(crate) fn logo_frame(size: u32, build: f32) -> Vec<u8> {
 fn posed(build: f32) -> Option<String> {
     use std::fmt::Write as _;
     let tile_at = ICON.find(LAYERS[0])?;
-    let ribbon_at = tile_at + ICON[tile_at..].find(LAYERS[1])?;
-    let dot_at = ribbon_at + ICON[ribbon_at..].find(LAYERS[2])?;
-    let end = dot_at + ICON[dot_at..].find("</svg>")?;
+    let wing_at = tile_at + ICON[tile_at..].find(LAYERS[1])?;
+    let crown_at = wing_at + ICON[wing_at..].find(LAYERS[2])?;
+    let end = crown_at + ICON[crown_at..].find("</svg>")?;
 
     let tile_opacity = stage(build, 0.0, 0.26);
     let tile_scale = 0.82 + 0.18 * overshoot(span(build, 0.0, 0.42));
     let reveal = stage(build, 0.28, 0.82);
-    let right = RIBBON_SPAN.0 + (RIBBON_SPAN.1 - RIBBON_SPAN.0) * reveal;
-    let dot_opacity = stage(build, 0.70, 0.84);
-    let dot_rise = DOT_DROP * (1.0 - overshoot(span(build, 0.70, 1.0)));
+    let right = WING_SPAN.0 + (WING_SPAN.1 - WING_SPAN.0) * reveal;
+    let crown_opacity = stage(build, 0.70, 0.84);
+    let crown_rise = CROWN_DROP * (1.0 - overshoot(span(build, 0.70, 1.0)));
 
     let mut svg = String::with_capacity(ICON.len() + 512);
     svg.push_str(&ICON[..tile_at]);
@@ -235,7 +242,7 @@ fn posed(build: f32) -> Option<String> {
         svg,
         r#"<g opacity="{tile_opacity:.3}" transform="{about_center}">"#
     );
-    svg.push_str(&ICON[tile_at..ribbon_at]);
+    svg.push_str(&ICON[tile_at..wing_at]);
     svg.push_str("</g>");
     let shown = format!(r#"<rect x="0" y="0" width="{right:.1}" height="1024"/>"#);
     let _ = write!(
@@ -243,15 +250,17 @@ fn posed(build: f32) -> Option<String> {
         r#"<defs><clipPath id="introReveal">{shown}</clipPath></defs>"#
     );
     svg.push_str(r#"<g clip-path="url(#introReveal)">"#);
-    svg.push_str(&ICON[ribbon_at..dot_at]);
+    svg.push_str(&ICON[wing_at..crown_at]);
     svg.push_str("</g>");
-    let _ = write!(
-        svg,
-        r#"<g opacity="{dot_opacity:.3}" transform="translate(0,{:.1})">"#,
-        -dot_rise
-    );
-    svg.push_str(&ICON[dot_at..end]);
-    svg.push_str("</g>");
+    if crown_opacity > 0.0 {
+        let _ = write!(
+            svg,
+            r#"<g opacity="{crown_opacity:.3}" transform="translate(0,{:.1})">"#,
+            -crown_rise
+        );
+        svg.push_str(&ICON[crown_at..end]);
+        svg.push_str("</g>");
+    }
     svg.push_str(&ICON[end..]);
     Some(svg)
 }
@@ -269,4 +278,32 @@ pub(crate) fn outro_opacity(t: f32) -> (f32, f32) {
 pub(crate) fn content_opacity(t: f32, index: usize) -> f32 {
     let start = CONTENT_START + index as f32 * 0.02;
     stage(t, start, start + 0.12)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ICON, logo_frame};
+
+    #[test]
+    fn crow_logo_reveals_both_shapes_before_the_completed_frame() {
+        let size = 96u32;
+        let expected = crow_preview::svg::Drawing::parse(ICON, None, None)
+            .unwrap()
+            .render(size, size)
+            .rgba;
+        assert_eq!(logo_frame(size, 1.0), expected);
+        assert!(logo_frame(size, 0.0).iter().all(|&channel| channel == 0));
+        let white = |image: &[u8], rows: std::ops::Range<usize>| {
+            let pixels = image.as_chunks::<4>().0;
+            let width = size as usize;
+            pixels[rows.start * width..rows.end * width]
+                .iter()
+                .filter(|pixel| pixel[0] > 128 && pixel[3] > 128)
+                .count()
+        };
+        let wing = logo_frame(size, 0.68);
+        assert!(white(&wing, 45..size as usize) > 100);
+        assert_eq!(white(&wing, 0..40), 0);
+        assert!(white(&logo_frame(size, 0.92), 0..40) > 10);
+    }
 }

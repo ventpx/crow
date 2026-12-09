@@ -117,3 +117,75 @@ fn the_macos_icon_follows_the_app_icon_template() {
         assert!((98..=102).contains(&edge), "{left} {right} {top}");
     }
 }
+
+#[test]
+fn the_vector_preserves_the_approved_crow_silhouette() {
+    let icon = root().join("crates/crow-app/assets/icon.svg");
+    let svg = std::fs::read_to_string(icon).unwrap();
+    let picture = crow_preview::svg::Drawing::parse(&svg, None, None).unwrap();
+    let reference =
+        std::fs::File::open(root().join("design/brand/crow-icon-concept-v4.png")).unwrap();
+    let mut png = png::Decoder::new(std::io::BufReader::new(reference))
+        .read_info()
+        .unwrap();
+    let mut rgb = vec![0; png.output_buffer_size().unwrap()];
+    let info = png.next_frame(&mut rgb).unwrap();
+    assert_eq!(info.color_type, png::ColorType::Rgb);
+    let drawn = picture.render(info.width, info.height);
+    let mut white = 0;
+    let mut mismatch = 0;
+    for (source, actual) in rgb
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .zip(drawn.rgba.as_chunks::<4>().0)
+    {
+        assert_eq!(actual[3], 255);
+        assert_eq!(actual[0], actual[1]);
+        assert_eq!(actual[1], actual[2]);
+        let source = source[0] >= 128;
+        white += usize::from(source);
+        mismatch += usize::from(source != (actual[0] >= 128));
+    }
+    // Vector curves follow the approved raster, allowing subpixel edge differences.
+    assert!(
+        mismatch * 100 < white,
+        "{mismatch} of {white} silhouette pixels"
+    );
+}
+
+#[test]
+fn the_windows_document_icons_preserve_all_shell_icon_sizes() {
+    let directory = root().join("release/windows/icons");
+    let icons: Vec<_> = std::fs::read_dir(directory)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "ico"))
+        .collect();
+    assert_eq!(icons.len(), 17);
+    for path in icons {
+        let data = std::fs::read(&path).unwrap();
+        let contents = images(&data);
+        assert_eq!(
+            contents.iter().map(|&(size, _)| size).collect::<Vec<_>>(),
+            [16, 20, 24, 32, 40, 48, 64, 0],
+            "{}",
+            path.display()
+        );
+        for (dimension, bytes) in contents {
+            let size = if dimension == 0 {
+                256
+            } else {
+                u32::from(dimension)
+            };
+            let mut png = png::Decoder::new(std::io::Cursor::new(bytes))
+                .read_info()
+                .unwrap();
+            let mut pixels = vec![0; png.output_buffer_size().unwrap()];
+            let info = png.next_frame(&mut pixels).unwrap();
+            assert_eq!((info.width, info.height), (size, size));
+            assert_eq!(info.color_type, png::ColorType::Rgba);
+            assert_eq!(pixels[3], 0, "{} at {size}px", path.display());
+        }
+    }
+}
