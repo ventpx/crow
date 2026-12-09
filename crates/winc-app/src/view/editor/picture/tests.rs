@@ -1,6 +1,7 @@
 //! 图片预览绘制的测试：图片位于预览区域内的部分，以及测试辅助。
 
 use super::*;
+use crate::app::preview::images::PictureCache;
 
 #[test]
 fn sizes_shrink_in_proportion_to_the_longest_edge_limit() {
