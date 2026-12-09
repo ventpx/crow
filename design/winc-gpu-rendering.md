@@ -58,3 +58,17 @@ python3 xtask/scripts/check-renderer-parity.py --reference-binary /path/to/origi
 | 跨平台 | Windows x86_64 MSVC 和 Linux x86_64 GNU 的可执行目标通过交叉编译。两平台仍需要分别在物理 GPU 上验证呈现、窗口生命周期、IME 及像素输出。 |
 
 PDF 页面资源沿用上游文档后端。macOS 在 CoreGraphics 位图上下文中绘制页面，Windows 使用 Windows.Data.Pdf，Linux 调用 Poppler；这些页面之后作为图像由 Winc 的 GPU 绘制到窗口。保留上述后端可继续阅读原支持的 PDF 类型，PDF 内容本身的光栅化仍取决于平台。见 [PDF 页面入口](../crates/winc-preview/src/pdf.rs)。
+
+### 发布构建复测
+
+在 `c2b9d70c` 的渲染实现上，macOS 工作区 3,406 项测试通过、52 项忽略，独立运行的 vendored 渲染器测试 165 项通过。另行执行 8192 × 8192 SVG 导出测试，验证了 256 MiB RGBA 输出。无滤镜的大图可以在较小的 GPU 上分块；有跨块采样的滤镜需要整层能放入设备，超限时返回错误。测试模块位置调整后，`94b348aa` 通过格式和全工作区 Clippy 检查。
+
+最终 macOS arm64 发布包的 `xtask bench 3` 实测如下。帧耗时含交换链等待。完整基准返回了预算超限。
+
+| 场景 | 实测 | 项目预算 |
+| --- | ---: | ---: |
+| 大型 Rust 文件启动，中位数 | 111.0 ms | 200 ms |
+| 大型 Rust 文件滚动，p95 | 9.4 ms | 2 ms |
+| 普通输入到出帧，p95 | 9.0 ms | 4 ms |
+| Markdown 预览滚动，p95 | 9.1 ms | 3 ms |
+| 四个文件空载物理内存 | 50–61 MB | 50 MB |
