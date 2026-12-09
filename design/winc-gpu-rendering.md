@@ -36,3 +36,9 @@
 macOS 可用 `WINC_RENDERER=metal cargo run --release -- --new-instance` 显式启用 Metal 字形混合。首次成功提交会输出 `winc: Metal completed its first glyph composition batch`。源码保留了 CPUI 0.1.4 的许可、度量及字形掩码生成，Metal 以原顺序混合覆盖率、次像素和 RGBA 字形，并沿用 CPUI 的整数舍入。参见 [Metal 批次](../vendor/cpui-render/src/draw/frame/metal.rs) 和 [计算内核](../vendor/cpui-render/src/draw/frame/glyph_masks.metal)。
 
 目前的阶段范围是 macOS 不透明画布上的字形批次。其他图元、窗口呈现、透明画布和设备不可用时的绘制走 CPU。混合批次含区域复制和同步回写，保留 CPU 默认路径，以便对照和性能测量。下一阶段要将常驻合成目标、更多图元、捕获和呈现迁入 GPU，再按平台评估默认启用。
+
+### 字形阶段的验证
+
+- macOS arm64 上，原版 CPU、候选 CPU 及候选 Metal 导出的 32 张 PNG 逐字节相同。场景含开始页、状态栏、编辑器置顶滚动、设置和缩放，含浅色及深色。Metal 运行日志确认完成了真实批次。
+- Metal 模式下，编辑、窗格与输入相关集成用例 192 项通过，2 项忽略。原生窗口启动也同时观测到首次呈现和 Metal 成功标记。
+- 复测可对相同夹具分别运行 `WINC_RENDERER=cpu` 和 `WINC_RENDERER=metal`，用不同的 `WINC_SNAPSHOT_DIR` 导出并比较 PNG。两次运行使用相同字体、窗口参数、区域设置和构建配置，Metal 日志必须出现成功标记。像素对照覆盖本次测试场景，系统 IME、其他平台及发布模式性能仍需各自验证。
