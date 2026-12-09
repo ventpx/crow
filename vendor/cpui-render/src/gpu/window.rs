@@ -1,11 +1,15 @@
 //! Presents GPU raster output directly to a winit surface without a framebuffer readback.
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use wgpu::util::DeviceExt;
 use winit::window::Window;
 
 use super::{Canvas, Scene};
+use timing::{FrameTiming, Timing};
+
+mod timing;
 
 pub(crate) struct Target {
     pub window: Arc<Window>,
@@ -13,6 +17,7 @@ pub(crate) struct Target {
     pub scene: Scene,
     canvas: Option<Canvas>,
     blit: wgpu::RenderPipeline,
+    timing: Option<Timing>,
 }
 
 impl Target {
@@ -44,12 +49,14 @@ impl Target {
             multiview: None,
             cache: None,
         });
+        let timing = Timing::new(device, platform.queue());
         Self {
             window,
             platform,
             scene: Scene::default(),
             canvas: None,
             blit,
+            timing,
         }
     }
 
@@ -59,9 +66,21 @@ impl Target {
         }
     }
 
-    pub fn draw(&mut self, frame: wgpu::SurfaceTexture) -> bool {
+    pub fn timing_enabled(&self) -> bool {
+        self.timing.is_some()
+    }
+
+    pub fn draw(
+        &mut self,
+        frame: wgpu::SurfaceTexture,
+        cpu_timing: Option<(Duration, Duration)>,
+    ) -> bool {
         let (width, height) = self.platform.size();
         let device = self.platform.device();
+        if let Some(timing) = self.timing.as_mut() {
+            timing.poll(device);
+        }
+        let encode_started = cpu_timing.map(|_| Instant::now());
         if self.canvas.is_none() {
             self.canvas = Canvas::new(device, width, height);
         }
@@ -74,11 +93,15 @@ impl Target {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("CPUI frame"),
         });
+        let sample = self
+            .timing
+            .as_ref()
+            .and_then(|timing| timing.begin(&mut encoder));
         if !canvas.encode(&self.scene, device, &mut encoder) {
             return false;
         }
         let view = self.platform.view(&frame);
-        let width = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let dimensions = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("CPUI presentation width"),
             contents: bytemuck::cast_slice(&[width, height, 0, 0]),
             usage: wgpu::BufferUsages::UNIFORM,
@@ -93,7 +116,7 @@ impl Target {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: width.as_entire_binding(),
+                    resource: dimensions.as_entire_binding(),
                 },
             ],
         });
@@ -110,15 +133,39 @@ impl Target {
                     },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes: None,
+                timestamp_writes: sample
+                    .and(self.timing.as_ref())
+                    .map(Timing::blit_timestamps),
                 occlusion_query_set: None,
             });
             pass.set_pipeline(&self.blit);
             pass.set_bind_group(0, &resources, &[]);
             pass.draw(0..3, 0..1);
         }
-        self.platform.queue().submit([encoder.finish()]);
+        if let Some((slot, timing)) = sample.zip(self.timing.as_ref()) {
+            timing.resolve(slot, &mut encoder);
+        }
+        let frame_commands = encoder.finish();
+        let after_encode = encode_started.map(|start| (start.elapsed(), Instant::now()));
+        self.platform.queue().submit([frame_commands]);
+        let after_submit =
+            after_encode.map(|(encode, start)| (encode, start.elapsed(), Instant::now()));
         self.platform.present(frame);
+        if let (Some(timing), Some((acquire, record)), Some((encode, submit, start))) =
+            (self.timing.as_mut(), cpu_timing, after_submit)
+        {
+            timing.submitted(
+                sample,
+                FrameTiming {
+                    size: (width, height),
+                    acquire,
+                    record,
+                    encode,
+                    submit,
+                    present: start.elapsed(),
+                },
+            );
+        }
         true
     }
 }

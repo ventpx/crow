@@ -135,9 +135,19 @@ impl Presenter {
                 .first()
                 .ok_or(InitError::SurfaceFormat)?
         };
+        let timestamp_features =
+            wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
+        let required_features = if std::env::var_os("CROW_GPU_TIMING").is_some()
+            && adapter.features().contains(timestamp_features)
+        {
+            timestamp_features
+        } else {
+            wgpu::Features::empty()
+        };
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("crow desktop GPU"),
             required_limits: rendering_limits(adapter.limits()),
+            required_features,
             ..Default::default()
         }))
         .map_err(InitError::Device)?;

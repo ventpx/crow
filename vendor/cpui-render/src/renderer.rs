@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Instant;
 
 use winit::window::Window;
 
@@ -1029,8 +1030,9 @@ impl Renderer {
     /// declarations are hints. A successful frame is submitted to the GPU in draw order.
     /// Returns false when a drawable or the resources needed for the frame are unavailable.
     pub fn draw(&mut self, user: impl FnMut(&mut Frame<'_>)) -> bool {
-        let (size, drawable, mut scene) = match &mut self.target {
+        let (size, drawable, mut scene, timing) = match &mut self.target {
             Target::Gpu(target) => {
+                let started = target.timing_enabled().then(Instant::now);
                 let Ok(drawable) = target.platform.acquire() else {
                     return false;
                 };
@@ -1038,6 +1040,7 @@ impl Renderer {
                     target.platform.size(),
                     Some(drawable),
                     std::mem::take(&mut target.scene),
+                    started.map(|start| (start.elapsed(), Instant::now())),
                 )
             }
             Target::Image(images) => {
@@ -1046,6 +1049,7 @@ impl Renderer {
                     (frame.width, frame.height),
                     None,
                     crate::gpu::Scene::default(),
+                    None,
                 )
             }
         };
@@ -1055,7 +1059,10 @@ impl Renderer {
         let drawn = match &mut self.target {
             Target::Gpu(target) => {
                 target.scene = scene;
-                target.draw(drawable.expect("window drawable acquired before recording"))
+                target.draw(
+                    drawable.expect("window drawable acquired before recording"),
+                    timing.map(|(acquire, start)| (acquire, start.elapsed())),
+                )
             }
             Target::Image(images) => {
                 let next = (images.last + 1) % images.images.len();
