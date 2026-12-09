@@ -222,7 +222,7 @@ impl Canvas {
         }
         let mut uploads = self.uploads.borrow_mut();
         uploads.begin(&device.limits());
-        let mut all_draws = scene.draws().to_vec();
+        let mut all_draws: Vec<_> = scene.draws().iter().map(scene::Draw::for_upload).collect();
         let (data, atlas) = self
             .atlas
             .prepare(scene, &mut all_draws, device, &mut uploads);

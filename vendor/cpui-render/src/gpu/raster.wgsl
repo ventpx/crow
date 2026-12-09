@@ -1,6 +1,9 @@
 // Packed straight ARGB colors and half-open physical coordinates.
+override STAGED: bool = true;
+
 struct Draw {
     area: vec4<i32>,
+    // Intersection of the primitive area and its clip, computed when recording the upload.
     clip: vec4<i32>,
     // color or image opacity, operation, data offset, edge count or image width.
     operation: vec4<u32>,
@@ -372,12 +375,12 @@ fn tile_color(tile: u32) -> u32 {
     return bins[frame.tiles_x * frame.tiles_y + 1u + tile];
 }
 
-fn shade(position: vec2<u32>, tile: u32, base: u32) -> u32 {
+fn shade(position: vec2<u32>, tile: u32, base: u32) -> vec4<u32> {
     let p = vec2<i32>(position);
     var color = rgba(base);
     for (var k = bins[tile]; k < bins[tile + 1u]; k++) {
         let draw = draws[bins[k]];
-        if !contains(draw.area, p) || !contains(draw.clip, p) {
+        if !contains(draw.clip, p) {
             continue;
         }
         var argb = draw.operation.x;
@@ -403,8 +406,8 @@ fn shade(position: vec2<u32>, tile: u32, base: u32) -> u32 {
                         argb = unpack_image(data[draw.operation.z + source.y * source_size.x + source.x]);
                     }
                 }
-                if frame.options.z != 0u {
-                    return argb;
+                if STAGED && frame.options.z != 0u {
+                    return rgba(argb);
                 }
             }
             case 3u: {
@@ -433,23 +436,29 @@ fn shade(position: vec2<u32>, tile: u32, base: u32) -> u32 {
                 argb = select(argb, draw.operation.z, ((cell.x + cell.y) & 1u) != 0u);
             }
             case 9u: {
-                let at = vec2<u32>(p - draw.area.xy);
-                let width = u32(draw.area.z - draw.area.x);
-                color = layer_lerp(layer_pixel(draw.operation.z, width, at),
-                    vec4<u32>(rgb(argb), 255u), (argb >> 24u) * 256u / 255u);
+                if STAGED {
+                    let at = vec2<u32>(p - draw.area.xy);
+                    let width = u32(draw.area.z - draw.area.x);
+                    color = layer_lerp(layer_pixel(draw.operation.z, width, at),
+                        vec4<u32>(rgb(argb), 255u), (argb >> 24u) * 256u / 255u);
+                }
                 continue;
             }
             case 10u: {
-                color = blend_layer(draw, vec2<u32>(p - draw.area.xy), color);
+                if STAGED {
+                    color = blend_layer(draw, vec2<u32>(p - draw.area.xy), color);
+                }
                 continue;
             }
             case 12u: {
-                let distance = rounded_distance(draw.area, draw.settings.x, vec2<f32>(p) + 0.5);
-                let coverage = u32(clamp(0.5 - distance, 0.0, 1.0) * 255.0);
-                if coverage < 255u {
-                    let at = vec2<u32>(p - vec2<i32>(draw.settings.yz));
-                    let behind = layer_pixel(draw.operation.z, draw.operation.w, at);
-                    color = (color * coverage + behind * (255u - coverage) + 127u) / 255u;
+                if STAGED {
+                    let distance = rounded_distance(draw.area, draw.settings.x, vec2<f32>(p) + 0.5);
+                    let coverage = u32(clamp(0.5 - distance, 0.0, 1.0) * 255.0);
+                    if coverage < 255u {
+                        let at = vec2<u32>(p - vec2<i32>(draw.settings.yz));
+                        let behind = layer_pixel(draw.operation.z, draw.operation.w, at);
+                        color = (color * coverage + behind * (255u - coverage) + 127u) / 255u;
+                    }
                 }
                 continue;
             }
@@ -470,7 +479,7 @@ fn shade(position: vec2<u32>, tile: u32, base: u32) -> u32 {
         color = (vec4<u32>(rgb(argb), 255u) * alpha
             + color * (vec4<u32>(255u) - alpha) + vec4<u32>(127u)) / 255u;
     }
-    return pack_rgba(color);
+    return color;
 }
 
 @compute @workgroup_size(8, 8)
@@ -488,7 +497,7 @@ fn raster(@builtin(global_invocation_id) gid: vec3<u32>) {
             base = pixels[index];
         }
     }
-    pixels[index] = shade(position, tile, base);
+    pixels[index] = pack_rgba(shade(position, tile, base));
 }
 
 @vertex
@@ -503,5 +512,5 @@ fn direct_fragment(@builtin(position) fragment: vec4<f32>) -> @location(0) vec4<
     let tile = tile_index(position);
     let tile_base = tile_color(tile);
     let backdrop = select(frame.base, tile_base, tile_base != 0u);
-    return vec4<f32>(rgba(shade(position, tile, backdrop))) / 255.0;
+    return vec4<f32>(shade(position, tile, backdrop)) / 255.0;
 }

@@ -61,13 +61,31 @@ impl Draw {
         .then_some(self.operation[0])
     }
 
-    fn visible(&self, width: u32, height: u32) -> [u32; 4] {
+    fn clipped_area(&self) -> PixelRect {
         [
-            self.area[0].max(self.clip[0]).clamp(0, width as i32) as u32,
-            self.area[1].max(self.clip[1]).clamp(0, height as i32) as u32,
-            self.area[2].min(self.clip[2]).clamp(0, width as i32) as u32,
-            self.area[3].min(self.clip[3]).clamp(0, height as i32) as u32,
+            self.area[0].max(self.clip[0]),
+            self.area[1].max(self.clip[1]),
+            self.area[2].min(self.clip[2]),
+            self.area[3].min(self.clip[3]),
         ]
+    }
+
+    fn visible(&self, width: u32, height: u32) -> [u32; 4] {
+        let [x0, y0, x1, y1] = self.clipped_area();
+        [
+            x0.clamp(0, width as i32) as u32,
+            y0.clamp(0, height as i32) as u32,
+            x1.clamp(0, width as i32) as u32,
+            y1.clamp(0, height as i32) as u32,
+        ]
+    }
+
+    pub(super) fn for_upload(&self) -> Self {
+        // Geometry retains its origin and extent for sampling even when cropped.
+        Self {
+            clip: self.clipped_area(),
+            ..*self
+        }
     }
 
     pub(super) fn set_outline_offset(&mut self, offset: u32) {

@@ -20,7 +20,10 @@ pub(super) fn pipeline(
         fragment: Some(wgpu::FragmentState {
             module,
             entry_point: Some("direct_fragment"),
-            compilation_options: Default::default(),
+            compilation_options: wgpu::PipelineCompilationOptions {
+                constants: &[("STAGED", 0.0)],
+                ..Default::default()
+            },
             targets: &[Some(wgpu::ColorTargetState {
                 format,
                 blend: None,
