@@ -38,7 +38,17 @@ impl Canvas {
     /// Creates an opaque GPU canvas within the device's storage-buffer size limit.
     pub fn new(device: &wgpu::Device, width: u32, height: u32) -> Option<Self> {
         let pixels = frame_pixels(device, width, height)?;
-        let module = device.create_shader_module(wgpu::include_wgsl!("raster.wgsl"));
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("raster.wgsl"),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(
+                    include_str!("../../../winc-gpu-platform/src/edge.wgsl"),
+                    "\n",
+                    include_str!("raster.wgsl")
+                )
+                .into(),
+            ),
+        });
         let compute = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("CPUI 2D raster and composition"),
             layout: None,

@@ -45,7 +45,17 @@ impl GpuSvg {
         let (device, queue) = winc_gpu_platform::offscreen_device()
             .expect("SVG rasterization requires the Winc GPU device");
         let pipeline = PIPELINE.get_or_init(|| {
-            let shader = device.create_shader_module(wgpu::include_wgsl!("gpu/paint.wgsl"));
+            let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("gpu/paint.wgsl"),
+                source: wgpu::ShaderSource::Wgsl(
+                    concat!(
+                        include_str!("../../../../vendor/winc-gpu-platform/src/edge.wgsl"),
+                        "\n",
+                        include_str!("gpu/paint.wgsl")
+                    )
+                    .into(),
+                ),
+            });
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some("SVG scene"),
                 layout: None,

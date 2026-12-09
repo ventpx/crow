@@ -149,26 +149,7 @@ fn sample_outline(draw: Draw, pixel: vec2<f32>, size: vec2<f32>) -> u32 {
         let edge = base + i * 4u;
         let a = (bitcast<vec2<f32>>(vec2<u32>(data[edge], data[edge + 1u])) - pixel) / size;
         let b = (bitcast<vec2<f32>>(vec2<u32>(data[edge + 2u], data[edge + 3u])) - pixel) / size;
-        let y0 = clamp(a.y, 0.0, 1.0);
-        let y1 = clamp(b.y, 0.0, 1.0);
-        if y0 == y1 { continue; }
-        let slope = (b.x - a.x) / (b.y - a.y);
-        let x0 = a.x + (y0 - a.y) * slope;
-        let x1 = a.x + (y1 - a.y) * slope;
-        let lo = min(x0,x1);
-        let hi = max(x0,x1);
-        if hi <= 0.0 { continue; }
-        var width = 1.0;
-        if lo < 1.0 {
-            let low = clamp(lo, 0.0, 1.0);
-            let high = clamp(hi, 0.0, 1.0);
-            if lo >= 0.0 && hi <= 1.0 {
-                width = 0.5 * (lo + hi);
-            } else {
-                width = (0.5 * (high + low) * (high - low) + max(hi - 1.0, 0.0)) / (hi - lo);
-            }
-        }
-        let area = (y1 - y0) * width;
+        let area = directed_edge_area(a, b);
         if i < fill_edges {
             coverage += area;
         } else {

@@ -26,32 +26,18 @@ fn affine(p: vec2<f32>) -> vec2<f32> {
         + vec2<f32>(bitcast<f32>(cfg[18]), bitcast<f32>(cfg[19]));
 }
 
-fn inside(p: vec2<f32>) -> bool {
-    var net = 0i;
-    for (var i = 0u; i < cfg[6]; i++) {
-        let base = 4u * i;
-        let start = bitcast<vec2<f32>>(vec2<u32>(input_a[base], input_a[base + 1u]));
-        let to = bitcast<vec2<f32>>(vec2<u32>(input_a[base + 2u], input_a[base + 3u]));
-        let rising = start.y <= p.y && to.y > p.y;
-        let falling = to.y <= p.y && start.y > p.y;
-        if rising || falling {
-            let cross_x = start.x + (p.y - start.y) * (to.x - start.x) / (to.y - start.y);
-            if cross_x > p.x {
-                net += select(-1i, 1i, rising);
-            }
-        }
-    }
-    return select(net != 0i, (net & 1i) != 0i, cfg[7] != 0u);
-}
-
+// Integrate directed edge area across this pixel. Fold the winding for even-odd fills.
 fn coverage(p: vec2<f32>) -> u32 {
-    var hits = 0u;
-    for (var y = 0u; y < 4u; y++) {
-        for (var x = 0u; x < 4u; x++) {
-            hits += select(0u, 1u, inside(p + (vec2<f32>(f32(x), f32(y)) + 0.5) * 0.25));
-        }
+    var area = 0.0;
+    for (var i = 0u; i < cfg[6]; i++) {
+        let edge = 4u * i;
+        let a = bitcast<vec2<f32>>(vec2<u32>(input_a[edge], input_a[edge + 1u])) - p;
+        let b = bitcast<vec2<f32>>(vec2<u32>(input_a[edge + 2u], input_a[edge + 3u])) - p;
+        area += directed_edge_area(a, b);
     }
-    return (hits * 255u + 8u) / 16u;
+    var ink = abs(area);
+    if cfg[7] != 0u { ink = 1.0 - abs(1.0 - (ink - 2.0 * floor(ink * 0.5))); }
+    return u32(clamp(floor(ink * 256.0), 0.0, 255.0));
 }
 
 fn radial(p: vec2<f32>, center: vec2<f32>, focal: vec2<f32>, radius: f32, inner: f32) -> f32 {
