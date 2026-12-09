@@ -1139,8 +1139,7 @@ fn within_rounded_nests_clips_text_images_paths_and_matches_partial_redraws() {
     for transparent in [false, true] {
         let make = || {
             let mut r = Renderer::offscreen(80.0, 60.0, 2.0, Color::hex(0xffffff))
-                .unwrap()
-                .with_threads(4);
+                .unwrap();
             r.set_transparent(transparent);
             if !transparent {
                 r.set_text_antialias(TextAntialias::Subpixel(SubpixelOrder::Rgb));

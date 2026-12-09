@@ -136,9 +136,7 @@ fn app_with(path: &Path, dark: bool) -> App {
 fn blank_app(dark: bool) -> App {
     let mut cold = None;
     let mut app = App::for_test_with(Editor::default(), Config::default(), |set| {
-        let renderer = Renderer::offscreen_with(SIZE.0, SIZE.1, SCALE, Color::hex(0), set)
-            .unwrap()
-            .with_threads(1);
+        let renderer = Renderer::offscreen_with(SIZE.0, SIZE.1, SCALE, Color::hex(0), set).unwrap();
         let fonts = renderer.font_system().clone();
         cold = Some(renderer);
         fonts
@@ -165,9 +163,7 @@ fn blank_app(dark: bool) -> App {
 /// 无法创建离屏渲染器时 panic。
 fn offscreen(app: &App, size: (f32, f32), scale: f32) -> Renderer {
     let (w, h) = size;
-    let mut renderer = Renderer::offscreen(w, h, scale, app.palette.frame_bg)
-        .unwrap()
-        .with_threads(1);
+    let mut renderer = Renderer::offscreen(w, h, scale, app.palette.frame_bg).unwrap();
     renderer.set_font_system(app.frame.fonts.clone());
     renderer
 }

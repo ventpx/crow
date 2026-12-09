@@ -699,10 +699,7 @@ impl Renderer {
     /// how text is drawn, and a [wallpaper](Self::set_wallpaper) does not show. Canvases keep
     /// alpha, so a frame is drawn once, whatever it changes.
     ///
-    /// A window shows the alpha only if it was created for it: transparent on macOS, with a
-    /// visual that has alpha, under a compositing manager, on X11, and without decorations on
-    /// Windows, where the frames cover the whole window. Where the window system cannot show
-    /// it, as on Wayland and the web, the renderer stays opaque; see [`Self::is_transparent`].
+    /// Offscreen targets retain alpha. Native Winc windows use an opaque swap chain.
     ///
     /// # Examples
     ///
@@ -859,13 +856,6 @@ impl Renderer {
         self.wallpaper.as_ref()
     }
 
-    /// Compatibility with callers that previously configured software worker threads.
-    #[doc(hidden)]
-    #[must_use]
-    pub fn with_threads(self, _threads: usize) -> Renderer {
-        self
-    }
-
     /// Hints glyph outlines or not, whatever the platform's default; call before drawing text.
     #[doc(hidden)]
     #[must_use]
@@ -897,21 +887,18 @@ impl Renderer {
         None
     }
 
-    /// Marks all but the displayed buffer purgeable on Apple platforms, and elsewhere releases the
-    /// window buffers (except Wayland) until the next frame.
-    ///
-    /// Does nothing until enough time has passed since the last frame.
+    /// Compatibility hook for callers scheduling idle buffer reclamation.
     pub fn make_idle_purgeable(&mut self) {}
 
     /// Returns and resets the count of presentation buffers whose content the system reclaimed
-    /// while purgeable; always 0 except on Apple platforms.
+    /// while purgeable. The GPU backend returns zero.
     pub fn take_reclaimed(&mut self) -> u32 {
         0
     }
 
     /// Sets whether the window is in the foreground (focused and not fully covered).
     ///
-    /// On Apple platforms, going to the background marks idle buffers purgeable at once.
+    /// Returning to the foreground invalidates the frame.
     pub fn set_foreground(&mut self, foreground: bool) {
         if foreground {
             self.stale = true;
@@ -920,8 +907,7 @@ impl Renderer {
 
     /// Sets whether the window is fully invisible (covered, minimized, or on another desktop).
     ///
-    /// Apple platforms then make the displayed buffer purgeable too. Do not draw while invisible,
-    /// and redraw as soon as it is visible, as the content may be gone. Does nothing offscreen.
+    /// Returning to visibility invalidates the frame.
     pub fn set_occluded(&mut self, occluded: bool) {
         if !occluded {
             self.stale = true;
@@ -957,8 +943,7 @@ impl Renderer {
 
     /// Declares that only `rect` (logical pixels) changes next frame; calls accumulate.
     ///
-    /// Without a declaration the whole frame is redrawn. With one, only these areas and those the
-    /// current buffer missed are redrawn.
+    /// The GPU backend currently records whole frames, including the declared region.
     pub fn damage_next_frame(&mut self, rect: Rect) {
         let area = rect.to_pixels_outer(self.scale);
         self.damage.get_or_insert(Region::EMPTY).add(area);
@@ -967,10 +952,7 @@ impl Renderer {
     /// Declares that the pixels in `area` move by `(dx, dy)` next frame, as when the content of a
     /// scroll area scrolls, so that they are copied instead of drawn again; logical pixels.
     ///
-    /// The renderer redraws what comes into view, and the pixels `area` covers only in part. Declare
-    /// whatever else changes in `area` with [`Self::damage_next_frame`]. Pixels are copied for one
-    /// area per frame, when the move is whole physical pixels; otherwise, and when a wallpaper
-    /// shows, `area` is redrawn whole.
+    /// The current GPU backend records the scrolled content from the new scene.
     ///
     /// # Examples
     ///
@@ -981,7 +963,7 @@ impl Renderer {
     /// let mut renderer = Renderer::offscreen(100.0, 100.0, 1.0, Color::hex(0xffffff))?;
     /// let item = |y| Rect::new(10.0, y, 20.0, 20.0);
     /// renderer.draw(|frame| frame.rect(item(30.0), Color::hex(0x2563eb)));
-    /// // The content scrolls up by 10: only the bottom 10 rows are drawn again.
+    /// // The content scrolls up by 10 logical pixels.
     /// renderer.scroll_next_frame(Rect::new(0.0, 0.0, 100.0, 100.0), 0.0, -10.0);
     /// renderer.draw(|frame| frame.rect(item(20.0), Color::hex(0x2563eb)));
     /// # Ok(())
@@ -1043,12 +1025,9 @@ impl Renderer {
 
     /// Draws a frame and presents it (offscreen, only into the image).
     ///
-    /// Fills the background and [`Self::base_next_frame`] rectangles, then calls `paint`. With
-    /// [`Self::damage_next_frame`], `paint` runs once per damaged rectangle, clipped to it. A
-    /// change of background, scale or size redraws the whole frame.
-    ///
-    /// Returns `true` once drawn. Returns `false` without calling `paint` when no presentation
-    /// buffer is free; retry at the next refresh, declaring damage, cover and base again.
+    /// Records the background, base rectangles and user scene for the entire target. Damage
+    /// declarations are hints. A successful frame is submitted to the GPU in draw order.
+    /// Returns false when a drawable or the resources needed for the frame are unavailable.
     pub fn draw(&mut self, user: impl FnMut(&mut Frame<'_>)) -> bool {
         let (size, drawable, mut scene) = match &mut self.target {
             Target::Gpu(target) => {
