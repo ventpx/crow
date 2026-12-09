@@ -2,12 +2,10 @@
 //!
 //! 子模块按被测功能划分；本模块提供目录样本、离屏渲染、鼠标与键盘操作、截图等辅助函数。
 
-use std::cell::RefCell;
 use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
 
-use cpui_render::{Color, Frame, Rect, Renderer, Snapshot};
+use cpui_render::{Color, Rect, Renderer, Snapshot};
 use winit::dpi::PhysicalPosition;
 use winit::event::{MouseButton, MouseScrollDelta};
 
@@ -35,6 +33,7 @@ mod pictures;
 mod preview;
 #[cfg(unix)]
 mod remote;
+mod rendering;
 mod selected;
 mod settings;
 mod shots;
@@ -148,11 +147,7 @@ fn blank_app(dark: bool) -> App {
     app.palette = Arc::clone(&app.themes.list(dark)[0].palette);
     app.frame.renderer = Some(if let Some(mut renderer) = cold {
         renderer.set_background(app.palette.frame_bg);
-        OffscreenRenderer {
-            renderer: Some(renderer),
-            pooled: true,
-            drawn: false,
-        }
+        OffscreenRenderer::unpooled(renderer)
     } else {
         offscreen(&app, SIZE, SCALE)
     });
@@ -163,49 +158,12 @@ fn blank_app(dark: bool) -> App {
     app
 }
 
-thread_local! {
-    static OFFSCREEN_POOL: RefCell<Vec<Renderer>> = const { RefCell::new(Vec::new()) };
-}
-
-/// 测试渲染器。仅通过 `offscreen` 创建的标准单缓冲渲染器可归还。
-pub(in crate::app) struct OffscreenRenderer {
-    renderer: Option<Renderer>,
-    pooled: bool,
-    drawn: bool,
-}
+/// 测试用渲染器。GPU 资源随测试正常释放，避免在线程局部析构时访问 GPU 的线程局部状态。
+pub(in crate::app) struct OffscreenRenderer(Renderer);
 
 impl OffscreenRenderer {
-    /// 包装自行创建的渲染器，保留其缓冲区设置。
     pub(in crate::app) fn unpooled(renderer: Renderer) -> Self {
-        Self {
-            renderer: Some(renderer),
-            pooled: false,
-            drawn: false,
-        }
-    }
-
-    /// 绘制帧并记录是否已替换缓冲中的旧画面。
-    pub(in crate::app) fn draw(&mut self, paint: impl FnMut(&mut Frame<'_>)) -> bool {
-        let drawn = self.deref_mut().draw(paint);
-        self.drawn |= drawn;
-        drawn
-    }
-
-    /// 返回最近一次完成的离屏画面。借出的缓冲在首次绘制前显示空画面。
-    pub(in crate::app) fn snapshot(&self) -> Option<&Snapshot> {
-        static BLANK: LazyLock<Snapshot> = LazyLock::new(|| {
-            let (width, height) = ((SIZE.0 * SCALE) as u32, (SIZE.1 * SCALE) as u32);
-            Snapshot {
-                pixels: vec![0; (width * height) as usize],
-                width,
-                height,
-            }
-        });
-        if self.pooled && !self.drawn {
-            Some(&BLANK)
-        } else {
-            self.deref().snapshot()
-        }
+        Self(renderer)
     }
 }
 
@@ -213,30 +171,13 @@ impl Deref for OffscreenRenderer {
     type Target = Renderer;
 
     fn deref(&self) -> &Renderer {
-        self.renderer.as_ref().unwrap()
+        &self.0
     }
 }
 
 impl DerefMut for OffscreenRenderer {
     fn deref_mut(&mut self) -> &mut Renderer {
-        self.renderer.as_mut().unwrap()
-    }
-}
-
-impl Drop for OffscreenRenderer {
-    fn drop(&mut self) {
-        if self.pooled && !std::thread::panicking() {
-            let mut renderer = self.renderer.take().unwrap();
-            renderer.set_zoom(1.0);
-            if renderer.scale() == SCALE && renderer.logical_size() == SIZE {
-                let _ = OFFSCREEN_POOL.try_with(|pool| {
-                    let mut pool = pool.borrow_mut();
-                    if pool.len() < 2 {
-                        pool.push(renderer);
-                    }
-                });
-            }
-        }
+        &mut self.0
     }
 }
 
@@ -247,54 +188,25 @@ impl Drop for OffscreenRenderer {
 /// 无法创建离屏渲染器时 panic。
 fn offscreen(app: &App, size: (f32, f32), scale: f32) -> OffscreenRenderer {
     let (w, h) = size;
-    let pooled = size == SIZE && scale == SCALE;
-    let cached = if pooled {
-        OFFSCREEN_POOL.with(|pool| pool.borrow_mut().pop())
-    } else {
-        None
-    };
-    let mut renderer = if let Some(mut renderer) = cached {
-        renderer.set_background(app.palette.frame_bg);
-        renderer.set_zoom(1.0);
-        renderer.set_wallpaper(None);
-        renderer.set_foreground(true);
-        renderer.set_occluded(false);
-        // 清除尚未消费的覆盖和底色声明，强制下一帧重绘整个画面。
-        renderer.cover_next_frame(Rect::new(0.0, 0.0, 0.0, 0.0));
-        renderer.base_next_frame(&[]);
-        renderer.invalidate();
-        renderer
-    } else {
-        Renderer::offscreen(w, h, scale, app.palette.frame_bg)
-            .unwrap()
-            .with_threads(1)
-    };
+    let mut renderer = Renderer::offscreen(w, h, scale, app.palette.frame_bg)
+        .unwrap()
+        .with_threads(1);
     renderer.set_font_system(app.frame.fonts.clone());
-    OffscreenRenderer {
-        renderer: Some(renderer),
-        pooled,
-        drawn: false,
-    }
+    OffscreenRenderer::unpooled(renderer)
 }
 
 #[test]
-fn an_offscreen_buffer_starts_empty_when_reused() {
+fn an_offscreen_buffer_starts_empty_and_can_be_reused_for_the_next_frame() {
     let app = App::for_test(Editor::default(), Config::default());
-    let mut first = offscreen(&app, SIZE, SCALE);
-    first.set_background(Color::hex(0x0055aa));
-    first.draw(|_| {});
-    let buffer = first.snapshot().unwrap().pixels.as_ptr();
-    first.set_zoom(1.25);
-    first.cover_next_frame(Rect::new(0.0, 0.0, 100.0, 100.0));
-    first.damage_next_frame(Rect::new(0.0, 0.0, 1.0, 1.0));
-    drop(first);
+    let mut renderer = offscreen(&app, SIZE, SCALE);
+    assert!(renderer.snapshot().unwrap().pixels.iter().all(|&p| p == 0));
+    renderer.set_background(Color::hex(0x0055aa));
+    assert!(renderer.draw(|_| {}));
+    let buffer = renderer.snapshot().unwrap().pixels.as_ptr();
 
-    let mut second = offscreen(&app, SIZE, SCALE);
-    assert_eq!(second.scale(), SCALE);
-    assert!(second.snapshot().unwrap().pixels.iter().all(|&p| p == 0));
-    assert_eq!(second.take_reclaimed(), 0);
-    second.draw(|_| {});
-    let frame = second.snapshot().unwrap();
+    renderer.set_background(app.palette.frame_bg);
+    assert!(renderer.draw(|_| {}));
+    let frame = renderer.snapshot().unwrap();
     assert_eq!(frame.pixels.as_ptr(), buffer);
     assert!(frame.pixels.iter().all(|&p| near(p, app.palette.frame_bg)));
 }

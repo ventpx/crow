@@ -1,0 +1,61 @@
+//! GPU-backed rendering contracts shared by the window and offscreen renderers.
+
+use cpui_render::{Capture, Color, Rect, Renderer};
+
+#[test]
+fn captures_see_prior_draws_and_survive_across_frames() {
+    let mut renderer = Renderer::offscreen(6.0, 4.0, 1.0, Color::hex(0)).unwrap();
+    let area = Rect::new(1.0, 1.0, 3.0, 2.0);
+    let mut capture = Capture::default();
+    let transparent = Color::hex(0).alpha(0.0);
+    assert!(renderer.draw(|frame| {
+        frame.rect(area, Color::hex(0xff0000));
+        frame.capture_into(area, &mut capture);
+        frame.rect(frame.bounds(), Color::hex(0x0000ff));
+        frame.restore(&capture, Color::hex(0x00ff00).alpha(0.5));
+    }));
+    assert!(capture.covers(area, 1.0));
+    let pixels = &renderer.snapshot().unwrap().pixels;
+    assert_eq!(pixels[0], 0xff00_00ff);
+    assert_eq!(pixels[7..10], [0xff7f_7f00; 3]);
+
+    assert!(renderer.draw(|frame| frame.restore(&capture, transparent)));
+    let pixels = &renderer.snapshot().unwrap().pixels;
+    assert_eq!(pixels[0], 0xff00_0000);
+    assert_eq!(pixels[7..10], [0xffff_0000; 3]);
+}
+
+#[test]
+fn checkerboard_clipping_does_not_change_the_pattern_origin() {
+    let mut renderer = Renderer::offscreen(6.0, 4.0, 1.0, Color::hex(0)).unwrap();
+    assert!(renderer.draw(|frame| {
+        frame.checker(
+            Rect::new(-1.0, 0.0, 8.0, 4.0),
+            2.0,
+            (Color::hex(0xff0000), Color::hex(0x00ff00)),
+            Rect::new(2.0, 1.0, 4.0, 2.0),
+        );
+    }));
+    let pixels = &renderer.snapshot().unwrap().pixels;
+    let (black, red, green) = (0xff00_0000, 0xffff_0000, 0xff00_ff00);
+    assert_eq!(pixels[0..6], [black; 6]);
+    assert_eq!(pixels[6..12], [black, black, green, red, red, green]);
+    assert_eq!(pixels[12..18], [black, black, red, green, green, red]);
+    assert_eq!(pixels[18..24], [black; 6]);
+}
+
+#[test]
+fn transparent_rendering_preserves_premultiplied_color() {
+    let mut renderer = Renderer::offscreen(3.0, 1.0, 1.0, Color::hex(0)).unwrap();
+    let image = renderer.draw_transparent(3.0, 1.0, |frame| {
+        frame.rect(
+            Rect::new(1.0, 0.0, 2.0, 1.0),
+            Color::hex(0xff0000).alpha(0.5),
+        );
+        frame.rect(
+            Rect::new(2.0, 0.0, 1.0, 1.0),
+            Color::hex(0x00ff00).alpha(0.5),
+        );
+    });
+    assert_eq!(image.pixels, [0, 0x8080_0000, 0xc040_8000]);
+}
