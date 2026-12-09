@@ -10,12 +10,13 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-METAL_MARKER = "Metal completed its first glyph composition batch"
+GPU_MARKER = "winc: completed GPU offscreen render"
 
 
-def capture(command, backend, output, test_filter):
+def capture(command, output, test_filter):
     output.mkdir()
-    env = dict(os.environ, WINC_RENDERER=backend, WINC_SNAPSHOT_DIR=str(output))
+    env = dict(os.environ, WINC_FRAME_LOG="1", WINC_SNAPSHOT_DIR=str(output))
+    env.pop("WINC_RENDERER", None)
     log_path = output / "run.log"
     with log_path.open("w", encoding="utf-8") as log:
         status = subprocess.run(
@@ -27,13 +28,13 @@ def capture(command, backend, output, test_filter):
             check=False,
         )
     if status.returncode:
-        raise RuntimeError(f"{backend} snapshot tests failed. See {log_path}")
+        raise RuntimeError(f"{output.name} snapshot tests failed. See {log_path}")
     images = {
         str(path.relative_to(output)): hashlib.sha256(path.read_bytes()).hexdigest()
         for path in output.rglob("*.png")
     }
     if not images:
-        raise RuntimeError(f"{backend} produced no PNGs. See {log_path}")
+        raise RuntimeError(f"{output.name} produced no PNGs. See {log_path}")
     return images, log_path.read_text(encoding="utf-8", errors="replace")
 
 
@@ -49,19 +50,13 @@ def compare(expected, actual, label):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--backend", default="metal", help="WINC_RENDERER value")
-    parser.add_argument("--marker", help="Successful GPU execution log substring")
     parser.add_argument("--test-binary", type=Path, help="Prebuilt winc-app test executable")
-    parser.add_argument("--reference-binary", type=Path, help="Optional original CPU test executable")
+    parser.add_argument(
+        "--reference-binary", type=Path, required=True, help="Original CPU winc-app test executable"
+    )
     parser.add_argument("--test-filter", default="app::snapshot::shots")
     parser.add_argument("--output", type=Path, help="New directory for snapshots and logs")
     args = parser.parse_args()
-
-    marker = args.marker or (METAL_MARKER if args.backend == "metal" else None)
-    if not marker:
-        parser.error("--marker is required for backends other than metal")
-    if args.backend == "cpu":
-        parser.error("--backend must select a GPU backend")
 
     try:
         output = args.output.resolve() if args.output else Path(tempfile.mkdtemp(prefix="winc-parity-"))
@@ -75,19 +70,13 @@ def main():
         )
         if not args.test_binary:
             command.append("--")
-        cpu, cpu_log = capture(command, "cpu", output / "cpu", args.test_filter)
-        gpu, gpu_log = capture(command, args.backend, output / "gpu", args.test_filter)
-        if marker in cpu_log or marker not in gpu_log:
+        cpu, cpu_log = capture(
+            [str(args.reference_binary.resolve(strict=True))], output / "cpu", args.test_filter
+        )
+        gpu, gpu_log = capture(command, output / "gpu", args.test_filter)
+        if GPU_MARKER in cpu_log or GPU_MARKER not in gpu_log:
             raise RuntimeError(f"GPU marker must appear only in {output / 'gpu' / 'run.log'}")
-        compare(cpu, gpu, f"CPU vs {args.backend}")
-        if args.reference_binary:
-            reference, _ = capture(
-                [str(args.reference_binary.resolve(strict=True))],
-                "cpu",
-                output / "reference",
-                args.test_filter,
-            )
-            compare(reference, cpu, "Original CPU vs current CPU")
+        compare(cpu, gpu, "CPU reference vs native GPU")
     except (OSError, RuntimeError) as error:
         print(error, file=sys.stderr)
         return 1
