@@ -293,6 +293,8 @@ impl Editor {
                 .and_then(|path| self.folds.get(path))
                 .cloned(),
             tab_width: self.tab_width,
+            highlight_line: 1,
+            measure: false,
             progress: ReadProgress::default(),
         })
     }
@@ -881,6 +883,8 @@ pub struct LoadJob {
     language: Option<&'static crow_syntax::Language>,
     saved_folds: Option<Vec<(usize, usize)>>,
     tab_width: usize,
+    highlight_line: i64,
+    measure: bool,
     progress: ReadProgress,
 }
 
@@ -895,18 +899,37 @@ impl LoadJob {
         self.progress.clone()
     }
 
+    /// 为后台读取指定第一屏的词法着色位置，并可记录读取与文档准备的耗时。
+    ///
+    /// `line` 从 1 开始，负数从末行倒数。
+    pub fn prepare_first_view(&mut self, line: i64, measure: bool) {
+        self.highlight_line = line;
+        self.measure = measure;
+    }
+
     /// 读取文件；耗时与文件大小成正比，在后台线程上调用。
     pub fn run(self) -> LoadedFile {
-        let opened = match self.hex {
+        let start = self.measure.then(std::time::Instant::now);
+        let opened = self.read(document::OPEN_LIMIT);
+        let prepared = start.map(|_| std::time::Instant::now());
+        let mut loaded = self.finish(opened);
+        loaded.timing = start
+            .zip(prepared)
+            .map(|(start, prepared)| (prepared - start, prepared.elapsed()));
+        loaded
+    }
+
+    fn read(&self, max_size: u64) -> Opened {
+        match self.hex {
             true => Document::read_hex(&self.path),
             false => Document::read(
                 &self.path,
                 self.as_text,
                 self.encoding,
                 Some(&self.progress),
+                max_size,
             ),
-        };
-        self.finish(opened)
+        }
     }
 
     fn finish(self, opened: Opened) -> LoadedFile {
@@ -921,6 +944,18 @@ impl LoadJob {
         document.keep_chosen(self.encoding);
         if let Some(language) = self.language {
             document.choose_language(language);
+        }
+        if document.is_large() {
+            use crow_core::Lines;
+            const FIRST_VIEW_LINES: usize = 96;
+            let last = document.text().line_count().saturating_sub(1);
+            let first = match usize::try_from(self.highlight_line) {
+                Ok(line) => line.saturating_sub(1).min(last),
+                Err(_) => last
+                    .saturating_sub(self.highlight_line.unsigned_abs().saturating_sub(1) as usize),
+            };
+            document.prepare_highlight(first);
+            document.prepare_highlight(first.saturating_add(FIRST_VIEW_LINES - 1).min(last));
         }
         if let Some(saved) = &self.saved_folds {
             let tab_width = document.tab_width(self.tab_width);
@@ -937,6 +972,7 @@ impl LoadJob {
             encoding: self.encoding,
             language: self.language.map(|language| language.id),
             saved_folds: self.saved_folds,
+            timing: None,
         }
     }
 }
@@ -953,9 +989,15 @@ pub struct LoadedFile {
     encoding: Option<Encoding>,
     language: Option<&'static str>,
     saved_folds: Option<Vec<(usize, usize)>>,
+    timing: Option<(std::time::Duration, std::time::Duration)>,
 }
 
 impl LoadedFile {
+    /// 后台读取（含索引）和文档准备（含首屏词法着色）的耗时。
+    pub fn timing(&self) -> Option<(std::time::Duration, std::time::Duration)> {
+        self.timing
+    }
+
     /// 读到的文件已不存在时返回它的路径：调用方据此清理别处记着的这个文件。
     pub fn missing(&self) -> Option<&Path> {
         self.missing

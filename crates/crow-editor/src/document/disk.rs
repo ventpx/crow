@@ -50,7 +50,14 @@ impl Reread {
         } = self;
         let outcome = match append.and_then(|a| a.read(&path)) {
             Some(appended) => Outcome::Appended(appended),
-            None => Outcome::Loaded(load_chosen(&path, chosen, allow_binary, encoding, None)),
+            None => Outcome::Loaded(load_chosen(
+                &path,
+                chosen,
+                allow_binary,
+                encoding,
+                None,
+                OPEN_LIMIT,
+            )),
         };
         DiskRead {
             path,
@@ -80,7 +87,7 @@ impl EncodingReread {
     /// 读取文件并按指定编码解码（耗时与文件大小成正比，在后台线程上调用）。
     pub fn read(self) -> EncodingRead {
         EncodingRead {
-            loaded: load_as(&self.path, self.encoding, None),
+            loaded: load_as(&self.path, self.encoding, None, OPEN_LIMIT),
             path: self.path,
             encoding: self.encoding,
             revision: self.revision,
@@ -119,7 +126,14 @@ impl DiskTake {
     /// 读取文件，可以逐行比较时算出改动（耗时与文件大小成正比，在后台线程上调用）。
     pub fn read(self) -> DiskTaken {
         let binary = self.encoding == Encoding::Binary;
-        let loaded = load_chosen(&self.path, self.chosen, binary, self.encoding, None);
+        let loaded = load_chosen(
+            &self.path,
+            self.chosen,
+            binary,
+            self.encoding,
+            None,
+            OPEN_LIMIT,
+        );
         let changes = match (&loaded, &self.current) {
             (Ok(fresh), Some(current))
                 if !matches!(fresh.encoding, Encoding::Lossy | Encoding::Binary) =>
@@ -177,6 +191,14 @@ impl Opened {
             return None;
         }
         loaded.text.rope()
+    }
+
+    /// 文件超过了本次读取的上限。
+    pub(crate) fn too_large(&self) -> bool {
+        matches!(
+            &self.content,
+            OpenedContent::Text(Err(OpenError::TooLarge(_)))
+        )
     }
 
     /// 文件是否已不存在（其他读取错误不算）。
@@ -852,7 +874,7 @@ impl Document {
     /// 调用）：图片、xlsx 工作簿、docx 和 PDF 只读修改时间（解码、读取另由界面交给后台），其余按
     /// 文本读；同时读适用的 `.editorconfig`。
     pub fn read_any(path: &Path) -> Opened {
-        Self::read(path, false, None, None)
+        Self::read(path, false, None, None, OPEN_LIMIT)
     }
 
     /// 打开文件 `path` 的十六进制视图（会访问磁盘，在后台线程上调用）。
@@ -871,6 +893,7 @@ impl Document {
         as_text: bool,
         encoding: Option<Encoding>,
         progress: Option<&ReadProgress>,
+        max_size: u64,
     ) -> Opened {
         let mtime = || {
             crow_backend::fs::metadata(path)
@@ -889,7 +912,8 @@ impl Document {
             } else if !as_text && crow_preview::pdf::is_pdf(path) {
                 OpenedContent::Pdf(mtime())
             } else {
-                let loaded = load_chosen(path, encoding, as_text, Encoding::Utf8, progress);
+                let loaded =
+                    load_chosen(path, encoding, as_text, Encoding::Utf8, progress, max_size);
                 OpenedContent::Text(loaded)
             }
         };
@@ -997,10 +1021,11 @@ fn load_as(
     path: &Path,
     encoding: Encoding,
     progress: Option<&ReadProgress>,
+    max_size: u64,
 ) -> Result<Loaded, OpenError> {
     let mut opened = crow_backend::fs::open(path, 0)?;
     let mtime = opened.metadata.modified;
-    if opened.metadata.len > OPEN_LIMIT {
+    if opened.metadata.len > max_size {
         return Err(OpenError::TooLarge(opened.metadata.len));
     }
     if opened.metadata.len > LARGE_FILE {
@@ -1057,17 +1082,18 @@ fn load_chosen(
     allow_binary: bool,
     encoding: Encoding,
     progress: Option<&ReadProgress>,
+    max_size: u64,
 ) -> Result<Loaded, OpenError> {
     match chosen {
-        Some(chosen) => load_as(path, chosen, progress),
-        None => load_auto(path, allow_binary, encoding, progress),
+        Some(chosen) => load_as(path, chosen, progress, max_size),
+        None => load_auto(path, allow_binary, encoding, progress, max_size),
     }
 }
 
 /// 读入文件；开头 `BINARY_SNIFF` 字节内含 NUL 时视为二进制文件，`allow_binary` 为 `true` 时
 /// 仍然读入，编码记为 `Binary`。
 pub(super) fn load(path: &Path, allow_binary: bool) -> Result<Loaded, OpenError> {
-    load_auto(path, allow_binary, Encoding::Utf8, None)
+    load_auto(path, allow_binary, Encoding::Utf8, None, OPEN_LIMIT)
 }
 
 /// 读出磁盘上文件 `path` 的内容（按编码 `encoding` 解码，换行统一为 `\n`），用于和编辑器中的
@@ -1078,11 +1104,11 @@ pub(super) fn load(path: &Path, allow_binary: bool) -> Result<Loaded, OpenError>
 /// 读取失败、文件变成二进制、超过大小上限，或是按需读取的大文件时返回 [`OpenError`]。
 pub fn saved_text(path: &Path, encoding: Encoding) -> Result<String, OpenError> {
     let too_large = || io::Error::other(t!("editor-large-cannot-compare")).into();
-    // 大文件读入时要先把整个文件扫一遍建索引，无法逐行比较，因此先按大小排除。
-    if crow_backend::fs::metadata(path)?.len > LARGE_FILE {
-        return Err(too_large());
-    }
-    match load_auto(path, false, encoding, None)?.text {
+    let loaded = match load_auto(path, false, encoding, None, LARGE_FILE) {
+        Err(OpenError::TooLarge(_)) => return Err(too_large()),
+        result => result?,
+    };
+    match loaded.text {
         Content::Rope(rope) => Ok(rope.to_string()),
         Content::Large(_) => Err(too_large()),
     }
@@ -1094,6 +1120,7 @@ fn load_auto(
     allow_binary: bool,
     prefer: Encoding,
     progress: Option<&ReadProgress>,
+    max_size: u64,
 ) -> Result<Loaded, OpenError> {
     // 按 ISO-8859-1 存放的转义文件重读时直接按它解码，不再识别编码。
     let base = match prefer {
@@ -1102,7 +1129,7 @@ fn load_auto(
         }
         other => other,
     };
-    load_with(path, allow_binary, base, progress)
+    load_with(path, allow_binary, base, progress, max_size)
         .map(|loaded| unicode_escapes(loaded, path, prefer))
 }
 
@@ -1273,6 +1300,7 @@ fn load_with(
     allow_binary: bool,
     prefer: Encoding,
     progress: Option<&ReadProgress>,
+    max_size: u64,
 ) -> Result<Loaded, OpenError> {
     let mut opened = crow_backend::fs::open(path, BINARY_SNIFF)?;
     let size = opened.metadata.len;
@@ -1281,7 +1309,7 @@ fn load_with(
         progress.begin(size);
     }
 
-    if size > OPEN_LIMIT {
+    if size > max_size {
         return Err(OpenError::TooLarge(size));
     }
     let head = &opened.head;

@@ -571,3 +571,36 @@ fn backup_cursors_during_provisional_edits_point_into_the_earlier_content() {
     assert_eq!(backups.read_all()[0].selection, Selection::point(7));
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_grown_file_keeps_its_unread_tab_and_recovers_the_draft_separately() {
+    let dir = scratch("grown");
+    let file = dir.join("a.txt");
+    fs::write(&file, "one\n").unwrap();
+    let backups = Backups::new(&dir.join("backups"), None);
+    let mut editor = Editor::default();
+    editor.open(&file);
+    let doc = editor.active_mut().unwrap();
+    type_into(doc, 0, "mine ");
+    backups.snapshot(doc, "", 0).unwrap().write().unwrap();
+
+    let size = crate::LARGE_FILE + 1;
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_len(size)
+        .unwrap();
+    let saved = backups.read_all();
+    let read = saved[0].read().unwrap();
+    let mut next = Editor::default();
+    let (index, _) = next.restore_backup_with(&saved[0], read);
+    assert_eq!(next.documents.len(), 2);
+    assert!(next.documents[0].is_pending());
+    assert!(next.documents[index].path.is_none());
+    assert_eq!(next.documents[index].text().rope().unwrap(), "mine one\n");
+    assert!(next.documents[index].is_dirty());
+    assert_eq!(fs::metadata(&file).unwrap().len(), size);
+
+    let _ = fs::remove_dir_all(&dir);
+}

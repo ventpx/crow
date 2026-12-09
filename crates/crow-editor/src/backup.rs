@@ -315,8 +315,8 @@ impl Backup {
 pub struct BackupRead {
     /// 备份的正文。
     text: String,
-    /// 对应的文件规范化后的路径和现在的内容；未命名的备份、文件已不存在时为 `None`。
-    file: Option<(PathBuf, Opened)>,
+    /// 对应文件的规范化路径和已读内容。大文件不读正文，原文件留给后台打开。
+    file: Option<(PathBuf, Option<Opened>)>,
 }
 
 impl Backup {
@@ -332,8 +332,8 @@ impl Backup {
         let file = self.path.as_deref().filter(|path| path.exists());
         let file = file.map(|path| {
             let path = crate::canonical_path(path);
-            let opened = Document::read(&path, false, None, None);
-            (path, opened)
+            let opened = Document::read(&path, false, None, None, crate::LARGE_FILE);
+            (path, (!opened.too_large()).then_some(opened))
         });
         Ok(BackupRead { text, file })
     }
@@ -443,7 +443,7 @@ impl Editor {
     pub fn restore_backup_with(&mut self, backup: &Backup, read: BackupRead) -> (usize, bool) {
         let BackupRead { text, file } = read;
         let (index, has_disk_baseline) = match (&backup.path, file) {
-            (Some(path), Some((canonical, opened))) => {
+            (Some(path), Some((canonical, Some(opened)))) => {
                 let index = self.open_tab(path);
                 let doc = &self.documents[index];
                 // 读的时候按默认的方式读；标签要按别的方式读（用户选了编码等）时就地重读。
@@ -460,9 +460,19 @@ impl Editor {
                         self.finish_load(job.finish(opened));
                     }
                 }
-                // 读好之后文件换了位置（规范化的路径变了）时标签仍未读取：就地读。
-                self.load(index);
-                (Some(index), true)
+                // 规范化路径或打开方式在预读之后改变时，小文件仍可就地恢复。大文件留给后台。
+                if let Some(job) = self.begin_load(index) {
+                    let opened = job.read(crate::LARGE_FILE);
+                    if !opened.too_large() {
+                        self.finish_load(job.finish(opened));
+                    }
+                }
+                ((!self.documents[index].is_pending()).then_some(index), true)
+            }
+            (Some(path), Some((_, None))) => {
+                // 保留原文件标签，但不把旧备份改动应用到现在的大文件上。
+                self.open_tab(path);
+                (None, false)
             }
             (Some(path), None) => {
                 let id = self.allocate_id();

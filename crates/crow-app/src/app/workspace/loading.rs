@@ -45,6 +45,8 @@ pub(crate) struct Loads {
     pub(in crate::app) held: bool,
     /// 各标签正在进行的读取的进度。
     pub(in crate::app) progress: HashMap<DocumentId, ReadProgress>,
+    /// 命令行跳转指定的首屏位置。
+    highlight_line: HashMap<DocumentId, i64>,
     /// 「正在读取」的进度条。
     pub(in crate::app) bar: Option<ReadingBar>,
 }
@@ -84,6 +86,7 @@ impl Default for Loads {
             since: None,
             held: false,
             progress: HashMap::new(),
+            highlight_line: HashMap::new(),
             bar: None,
         }
     }
@@ -96,6 +99,7 @@ impl App {
         jumps: Vec<(DocumentId, crow_editor::goto::TargetPos)>,
     ) {
         for (id, pos) in jumps {
+            self.disk.loads.highlight_line.insert(id, pos.line);
             let then: Then = Box::new(move |app| app.jump_to_target(pos));
             self.disk.loads.then.push((id, then));
         }
@@ -123,9 +127,24 @@ impl App {
         if self.disk.loads.tickets.is_waiting(&id) {
             return;
         }
-        let Some(job) = self.editor.begin_load(index) else {
+        let Some(mut job) = self.editor.begin_load(index) else {
             return;
         };
+        let line = self
+            .disk
+            .loads
+            .highlight_line
+            .get(&id)
+            .copied()
+            .or_else(|| {
+                let path = doc.path.as_deref()?;
+                let (_, _, row) = self.state.place_of(path)?.text?;
+                i64::try_from(row).ok().map(|row| row.saturating_add(1))
+            });
+        job.prepare_first_view(
+            line.unwrap_or(1),
+            self.frame.bench.silent() || std::env::var_os("CROW_GPU_TIMING").is_some(),
+        );
         let ticket = self.disk.loads.tickets.issue(id);
         if self.editor.active == Some(index) {
             self.disk.loads.since = Some((id, Instant::now()));
@@ -162,6 +181,8 @@ impl App {
                 let path = path.to_path_buf();
                 self.forget_recent(&[path]);
             }
+            let timing = loaded.timing();
+            let install_start = timing.map(|_| Instant::now());
             let created = loaded.new_file();
             let Some(index) = self.editor.finish_load(loaded) else {
                 // 读取期间文件移动或换了打开方式：重新读取仍待加载的标签。
@@ -188,7 +209,26 @@ impl App {
                     self.announce_new_file();
                 }
             }
+            self.disk.loads.highlight_line.remove(&id);
+            if let (Some(start), Some((read, prepare))) = (install_start, timing)
+                && let Some(document) = self.editor.document(id)
+            {
+                let micros = |duration: Duration| duration.as_secs_f64() * 1_000_000.0;
+                eprintln!(
+                    "CROW file_load={} bytes={} large={} worker_read_us={:.3} worker_prepare_us={:.3} ui_install_us={:.3}",
+                    id.0,
+                    document.disk_stamp().1,
+                    document.is_large(),
+                    micros(read),
+                    micros(prepare),
+                    micros(start.elapsed()),
+                );
+            }
         }
+        self.disk
+            .loads
+            .highlight_line
+            .retain(|id, _| self.editor.index_of(*id).is_some());
         // 已关闭的标签不再等待读取结果。
         let editor = &self.editor;
         self.disk
