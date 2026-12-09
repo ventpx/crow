@@ -26,8 +26,10 @@ impl GlyphGeometry {
         self.layers
             .iter()
             .map(|layer| match layer {
-                GlyphLayer::Outline { edges, widened, .. } =>
-                    std::mem::size_of_val(edges.as_slice()) + std::mem::size_of_val(widened.as_slice()),
+                GlyphLayer::Outline { edges, widened, .. } => {
+                    std::mem::size_of_val(edges.as_slice())
+                        + std::mem::size_of_val(widened.as_slice())
+                }
                 GlyphLayer::Bitmap { rgba, .. } => rgba.len(),
             })
             .sum::<usize>()

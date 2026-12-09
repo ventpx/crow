@@ -49,7 +49,13 @@ impl Scene {
         } else {
             let offset = self.data.len() as u32;
             self.data.push(edges.len() as u32);
-            self.data.extend(edges.iter().chain(widened).flatten().map(|coordinate| coordinate.to_bits()));
+            self.data.extend(
+                edges
+                    .iter()
+                    .chain(widened)
+                    .flatten()
+                    .map(|coordinate| coordinate.to_bits()),
+            );
             let bounds = [
                 area[0] - origin.0,
                 area[1] - origin.1,
