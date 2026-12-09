@@ -5,6 +5,7 @@ pub(crate) struct GlyphGeometry {
     /// Bounds relative to the integer pen and baseline, in device coordinates.
     pub bounds: [i32; 4],
     pub layers: Vec<GlyphLayer>,
+    pub system_outline: bool,
 }
 
 pub(crate) enum GlyphLayer {
@@ -37,7 +38,10 @@ impl GlyphGeometry {
     }
 }
 
-pub(crate) fn outline_geometry(layers: Vec<GlyphLayer>) -> Option<GlyphGeometry> {
+pub(crate) fn outline_geometry(
+    layers: Vec<GlyphLayer>,
+    system_outline: bool,
+) -> Option<GlyphGeometry> {
     let mut low = [f32::INFINITY; 2];
     let mut high = [f32::NEG_INFINITY; 2];
     for layer in &layers {
@@ -58,5 +62,6 @@ pub(crate) fn outline_geometry(layers: Vec<GlyphLayer>) -> Option<GlyphGeometry>
             high[1].ceil() as i32,
         ],
         layers,
+        system_outline,
     })
 }

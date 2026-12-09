@@ -14,6 +14,7 @@ impl Scene {
         (edges, widened): (&[[f32; 4]], &[[f32; 4]]),
         origin: (i32, i32),
         raster: Raster,
+        system_outline: bool,
         gamma: &[u8; 256],
     ) {
         if edges.is_empty() && widened.is_empty() {
@@ -27,6 +28,7 @@ impl Scene {
         let mode = match raster {
             Raster::Grayscale => 0,
             Raster::Monochrome => 1,
+            Raster::Subpixel(..) if system_outline => 0,
             Raster::Subpixel(order, filter) => {
                 let order = match order {
                     SubpixelOrder::Rgb => 0,
@@ -44,6 +46,7 @@ impl Scene {
                 2 + order + filter * 4
             }
         };
+        let mode = mode | if system_outline { 256 } else { 0 };
         let glyph = if let Some(&glyph) = self.glyph_lookup.get(&id) {
             glyph
         } else {

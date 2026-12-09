@@ -147,6 +147,49 @@ fn wallpaper_color(draw: Draw, p: vec2<i32>) -> u32 {
     return 0xff000000u | (out_color.x << 16u) | (out_color.y << 8u) | out_color.z;
 }
 
+// The area integral is exact where the winding is 0 or 1. Native system glyph
+// contours can overlap, so subtract the excess stroke area from their coverage.
+fn overlap_area(base: u32, count: u32, pixel: vec2<f32>) -> f32 {
+    var excess = 0.0;
+    for (var row = 0u; row < 8u; row++) {
+        let y = pixel.y + (f32(row) + 0.5) / 8.0;
+        var winding = 0i;
+        var hits: array<vec2<f32>, 12>;
+        var length = 0u;
+        for (var i = 0u; i < count; i++) {
+            let edge = base + i * 4u;
+            let a = bitcast<vec2<f32>>(vec2<u32>(data[edge], data[edge + 1u]));
+            let b = bitcast<vec2<f32>>(vec2<u32>(data[edge + 2u], data[edge + 3u]));
+            if y < min(a.y, b.y) || y >= max(a.y, b.y) { continue; }
+            let x = a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y) - pixel.x;
+            let direction = select(-1i, 1i, b.y > a.y);
+            if x <= 0.0 {
+                winding += direction;
+            } else if x < 1.0 {
+                // Extremely dense crossings retain the analytic coverage.
+                if length == 12u { return 0.0; }
+                var j = length;
+                while j > 0u {
+                    if hits[j - 1u].x <= x { break; }
+                    hits[j] = hits[j - 1u];
+                    j--;
+                }
+                hits[j] = vec2<f32>(x, f32(direction));
+                length++;
+            }
+        }
+        var left = 0.0;
+        for (var i = 0u; i < length; i++) {
+            let hit = hits[i];
+            excess += f32(max(abs(winding) - 1, 0)) * (hit.x - left);
+            winding += i32(hit.y);
+            left = hit.x;
+        }
+        excess += f32(max(abs(winding) - 1, 0)) * (1.0 - left);
+    }
+    return excess / 8.0;
+}
+
 // Integral of clamp(x(y), 0, 1) across the part of each directed edge
 // in the sample row. Summed edge areas give signed coverage of the pixel.
 fn sample_outline(draw: Draw, pixel: vec2<f32>, size: vec2<f32>) -> u32 {
@@ -169,7 +212,11 @@ fn sample_outline(draw: Draw, pixel: vec2<f32>, size: vec2<f32>) -> u32 {
             widened += area;
         }
     }
-    var area = max(abs(coverage), abs(widened));
+    var fill_area = abs(coverage);
+    if glyph && u32(draw.settings.y) >= 256u && fill_area > 0.0 {
+        fill_area = max(0.0, fill_area - overlap_area(base, fill_edges, pixel));
+    }
+    var area = max(fill_area, abs(widened));
     if draw.operation.y == 1u && draw.settings.x != 0.0 {
         area = 1.0 - abs(1.0 - (area - 2.0 * floor(area * 0.5)));
     }
@@ -183,7 +230,7 @@ fn outline(draw: Draw, pixel: vec2<f32>) -> u32 {
 fn glyph_coverage(draw: Draw, pixel: vec2<f32>) -> vec3<u32> {
     let local = pixel - draw.settings.zw;
     let gamma = u32(draw.settings.x);
-    let mode = u32(draw.settings.y);
+    let mode = u32(draw.settings.y) & 255u;
     if mode < 2u {
         var covered = outline(draw, local);
         if mode == 1u {

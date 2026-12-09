@@ -788,11 +788,12 @@ impl GlyphCache {
                             }
                         })
                         .collect();
-                    return outline_geometry(layers);
+                    return outline_geometry(layers, false);
                 }
                 if let Some(strike) = crate::text::color::bitmap_strike(&font, key.glyph, size_px) {
                     return Some(GlyphGeometry {
                         bounds: strike.bounds,
+                        system_outline: false,
                         layers: vec![GlyphLayer::Bitmap {
                             size: strike.size,
                             rgba: strike.rgba,
@@ -815,11 +816,14 @@ impl GlyphCache {
             } else {
                 Vec::new()
             };
-            outline_geometry(vec![GlyphLayer::Outline {
-                edges: edges(path.data().commands()),
-                widened,
-                color: None,
-            }])
+            outline_geometry(
+                vec![GlyphLayer::Outline {
+                    edges: edges(path.data().commands()),
+                    widened,
+                    color: None,
+                }],
+                face.system.is_some(),
+            )
         };
         self.geometry
             .get_or_insert_with(

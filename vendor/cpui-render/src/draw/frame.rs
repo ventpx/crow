@@ -1406,6 +1406,7 @@ impl Frame<'_> {
                         (edges, widened),
                         pen,
                         key.raster,
+                        glyph.system_outline,
                         self.gamma,
                     );
                 }
