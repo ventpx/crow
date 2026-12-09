@@ -1,0 +1,13 @@
+# Dolphin service menu, installed to /usr/share/kio/servicemenus. Applies to a selected folder and to
+# the empty space of the folder being viewed.
+[Desktop Entry]
+Type=Service
+MimeType=inode/directory;
+Actions=openInCrow;
+X-KDE-Priority=TopLevel
+
+[Desktop Action openInCrow]
+Name=Open in Crow
+Name[zh_CN]=在 Crow 中打开
+Icon=crow
+Exec=crow %F

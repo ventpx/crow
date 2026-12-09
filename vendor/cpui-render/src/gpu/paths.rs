@@ -1,5 +1,5 @@
 //! Physical-space geometry for GPU winding and image sampling.
-pub(crate) use winc_gpu_platform::path_edges as edges;
+pub(crate) use crow_gpu_platform::path_edges as edges;
 
 pub(crate) struct GlyphGeometry {
     /// Bounds relative to the integer pen and baseline, in device coordinates.

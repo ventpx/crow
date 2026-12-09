@@ -1,0 +1,17 @@
+[Desktop Entry]
+Name=Crow
+Comment=A lighter, faster desktop code editor
+Exec=crow %F
+Icon=crow
+Type=Application
+Terminal=false
+Categories=Development;TextEditor;
+MimeType=text/plain;inode/directory;application/json;application/javascript;application/x-shellscript;application/x-yaml;application/toml;application/xml;text/xml;text/html;text/css;text/csv;text/markdown;text/javascript;text/x-csrc;text/x-chdr;text/x-c++src;text/x-c++hdr;text/rust;text/x-python;text/x-go;text/x-java;application/pdf;application/epub+zip;application/x-crow-project;
+StartupNotify=true
+StartupWMClass=crow
+Actions=new-window;
+
+[Desktop Action new-window]
+Name=New Window
+Name[zh_CN]=新建窗口
+Exec=crow

@@ -39,7 +39,7 @@ jobs:
     name: CLA signatures
     # Forks copy this workflow but not the signatures, so it runs only in this repository.
     if: >-
-      github.repository == 'DEEIX-AI/Winc'
+      github.repository == 'DEEIX-AI/Crow'
       && (github.event_name == 'schedule'
           || github.event_name == 'workflow_dispatch'
           || (github.event_name == 'pull_request_target'
@@ -79,7 +79,7 @@ jobs:
     needs: cla
     if: >-
       always()
-      && github.repository == 'DEEIX-AI/Winc'
+      && github.repository == 'DEEIX-AI/Crow'
       && (github.event_name == 'schedule'
           || github.event_name == 'workflow_dispatch'
           || (github.event_name == 'pull_request_target'

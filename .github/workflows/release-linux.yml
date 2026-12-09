@@ -48,11 +48,11 @@ jobs:
           sudo apt-get install -y build-essential pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxi-dev libxcursor-dev libxrandr-dev desktop-file-utils squashfs-tools patchelf
       - name: Configure build
         env:
-          WINC_UPDATE_PRIVATE_KEY: ${{ secrets.WINC_UPDATE_PRIVATE_KEY }}
+          CROW_UPDATE_PRIVATE_KEY: ${{ secrets.CROW_UPDATE_PRIVATE_KEY }}
         run: |
           node release/common/config.mjs --output "$RUNNER_TEMP/build-config.json"
       # The packages do not carry the remote servers. The build records their sizes and SHA-256
-      # (WINC_REMOTE_SERVERS), and the app downloads the one an SSH host needs; the remote-servers
+      # (CROW_REMOTE_SERVERS), and the app downloads the one an SSH host needs; the remote-servers
       # and windows-servers jobs build them once, and the server-assets job publishes them.
       - name: Download remote servers
         uses: actions/download-artifact@v8
@@ -65,10 +65,10 @@ jobs:
       # Compiled against the oldest supported glibc (release/linux/baseline.env), not the runner's.
       - name: Compile
         run: |
-          bash release/linux/baseline.sh cargo build --release --locked --target "$TARGET" -p winc -p winc-pty
+          bash release/linux/baseline.sh cargo build --release --locked --target "$TARGET" -p crow -p crow-pty
           bash release/linux/baseline.sh cargo xtask icons "target/$TARGET/release/bundle/icons"
       - name: Verify glibc baseline
-        run: bash release/linux/verify-baseline.sh "target/$TARGET/release/winc" "target/$TARGET/release/winc-pty"
+        run: bash release/linux/verify-baseline.sh "target/$TARGET/release/crow" "target/$TARGET/release/crow-pty"
       - name: Bundle and verify Arch package
         run: bash release/linux/arch/package.sh "$TARGET"
       - name: Bundle and verify RPM package
@@ -85,10 +85,10 @@ jobs:
       # downloaded programs and do not need it.
       - name: Sign the update feed
         env:
-          WINC_UPDATE_PRIVATE_KEY: ${{ secrets.WINC_UPDATE_PRIVATE_KEY }}
+          CROW_UPDATE_PRIVATE_KEY: ${{ secrets.CROW_UPDATE_PRIVATE_KEY }}
         run: node release/common/sign-updates.mjs --platform "$PLATFORM" --bundle "target/$TARGET/release/bundle"
       - name: Check the update feed against the packages
-        run: bash release/linux/baseline.sh cargo test --locked -p winc-app updates::tests::release_appcast_matches_packages -- --ignored
+        run: bash release/linux/baseline.sh cargo test --locked -p crow-app updates::tests::release_appcast_matches_packages -- --ignored
       - name: Show linuxdeploy log
         if: always()
         run: cat "$RUNNER_TEMP/linuxdeploy.log" 2>/dev/null || echo "(no linuxdeploy log)"
@@ -102,9 +102,9 @@ jobs:
           (cd "$workdir" && "$GITHUB_WORKSPACE/${images[0]}" --appimage-extract >/dev/null 2>&1)
           test -d "$workdir/squashfs-root/usr/lib"
           # The remote servers are downloaded when a host needs one; the app records them.
-          test ! -e "$workdir/squashfs-root/usr/lib/winc"
+          test ! -e "$workdir/squashfs-root/usr/lib/crow"
           LC_ALL=C grep -aqE 'Linux-x86_64:[0-9]+:[0-9a-f]{64}' \
-            "$workdir/squashfs-root/usr/bin/winc"
+            "$workdir/squashfs-root/usr/bin/crow"
           if find "$workdir/squashfs-root/usr/lib" -name 'libwayland*' -print -quit | grep -q .; then
             echo "::error::AppImage still bundles Wayland libraries"
             exit 1
@@ -113,10 +113,10 @@ jobs:
         run: |
           dpkg-deb --info target/"$TARGET"/release/bundle/deb/*.deb
           dpkg-deb --contents target/"$TARGET"/release/bundle/deb/*.deb | tee "$RUNNER_TEMP/deb-contents"
-          grep -q ./usr/bin/winc-pty "$RUNNER_TEMP/deb-contents"
-          grep -q ./usr/bin/winc "$RUNNER_TEMP/deb-contents"
+          grep -q ./usr/bin/crow-pty "$RUNNER_TEMP/deb-contents"
+          grep -q ./usr/bin/crow "$RUNNER_TEMP/deb-contents"
           # The remote servers are downloaded when a host needs one, as in the AppImage.
-          if grep -q ./usr/lib/winc "$RUNNER_TEMP/deb-contents"; then
+          if grep -q ./usr/lib/crow "$RUNNER_TEMP/deb-contents"; then
             echo "::error::Debian package still bundles the remote servers"
             exit 1
           fi

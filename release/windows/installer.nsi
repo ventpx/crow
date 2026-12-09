@@ -9,15 +9,15 @@ SetCompressor /SOLID lzma
 !include "Sections.nsh"
 !include "FileFunc.nsh"
 
-Name "Winc"
+Name "Crow"
 OutFile "${OUT_FILE}"
-InstallDir "$LOCALAPPDATA\Programs\winc"
-InstallDirRegKey HKCU "Software\DEEIX\winc" "InstallDir"
-Icon "${SOURCE}\winc.ico"
-UninstallIcon "${SOURCE}\winc.ico"
+InstallDir "$LOCALAPPDATA\Programs\crow"
+InstallDirRegKey HKCU "Software\DEEIX\crow" "InstallDir"
+Icon "${SOURCE}\crow.ico"
+UninstallIcon "${SOURCE}\crow.ico"
 VIProductVersion "${VIVERSION}"
-VIAddVersionKey /LANG=1033 "ProductName" "Winc"
-VIAddVersionKey /LANG=1033 "FileDescription" "Winc installer"
+VIAddVersionKey /LANG=1033 "ProductName" "Crow"
+VIAddVersionKey /LANG=1033 "FileDescription" "Crow installer"
 VIAddVersionKey /LANG=1033 "FileVersion" "${VERSION}"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "DEEIX"
 !ifdef SIGN_SCRIPT
@@ -29,7 +29,7 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "DEEIX"
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_RUN "$INSTDIR\winc.exe"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\crow.exe"
 !define MUI_FINISHPAGE_RUN_NOTCHECKED
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -37,29 +37,29 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "DEEIX"
 !insertmacro MUI_LANGUAGE "English"
 !insertmacro MUI_LANGUAGE "SimpChinese"
 
-; The optional section that lists winc under the supported file types.
+; The optional section that lists crow under the supported file types.
 LangString FileTypesSection ${LANG_ENGLISH} "Associate file types"
 LangString FileTypesSection ${LANG_SIMPCHINESE} "关联文件类型"
-LangString FileTypesText ${LANG_ENGLISH} "Lists Winc among the programs for source and text files. A type opened with Winc by default then shows its own document icon. Windows may ask once which program to use for these files."
-LangString FileTypesText ${LANG_SIMPCHINESE} "把 Winc 列为源代码和文本文件的可选程序。设为默认程序的类型会显示各自的文档图标。Windows 可能会询问一次用哪个程序打开这些文件。"
+LangString FileTypesText ${LANG_ENGLISH} "Lists Crow among the programs for source and text files. A type opened with Crow by default then shows its own document icon. Windows may ask once which program to use for these files."
+LangString FileTypesText ${LANG_SIMPCHINESE} "把 Crow 列为源代码和文本文件的可选程序。设为默认程序的类型会显示各自的文档图标。Windows 可能会询问一次用哪个程序打开这些文件。"
 
-; The optional section that adds winc to the Explorer context menu.
+; The optional section that adds crow to the Explorer context menu.
 LangString ContextMenuSection ${LANG_ENGLISH} "Explorer context menu"
 LangString ContextMenuSection ${LANG_SIMPCHINESE} "资源管理器右键菜单"
-LangString ContextMenuText ${LANG_ENGLISH} "Adds Open with Winc to the context menu of files and Open in Winc to that of folders. It can be turned off later in Winc's settings."
-LangString ContextMenuText ${LANG_SIMPCHINESE} "在文件的右键菜单中加入“通过 Winc 打开”，在文件夹的右键菜单中加入“在 Winc 中打开”。之后可以在 Winc 的设置中关闭。"
+LangString ContextMenuText ${LANG_ENGLISH} "Adds Open with Crow to the context menu of files and Open in Crow to that of folders. It can be turned off later in Crow's settings."
+LangString ContextMenuText ${LANG_SIMPCHINESE} "在文件的右键菜单中加入“通过 Crow 打开”，在文件夹的右键菜单中加入“在 Crow 中打开”。之后可以在 Crow 的设置中关闭。"
 
 ; Explorer context menu labels, in the installer's language.
-LangString OpenFileVerb ${LANG_ENGLISH} "Open with Winc"
-LangString OpenFileVerb ${LANG_SIMPCHINESE} "通过 Winc 打开"
-LangString OpenFolderVerb ${LANG_ENGLISH} "Open in Winc"
-LangString OpenFolderVerb ${LANG_SIMPCHINESE} "在 Winc 中打开"
+LangString OpenFileVerb ${LANG_ENGLISH} "Open with Crow"
+LangString OpenFileVerb ${LANG_SIMPCHINESE} "通过 Crow 打开"
+LangString OpenFolderVerb ${LANG_ENGLISH} "Open in Crow"
+LangString OpenFolderVerb ${LANG_SIMPCHINESE} "在 Crow 中打开"
 
-; Asked while Winc runs from the installation folder (see WaitForWinc).
-LangString WincRunning ${LANG_ENGLISH} "Winc is running. Close all Winc windows and try again."
-LangString WincRunning ${LANG_SIMPCHINESE} "Winc 正在运行。请关闭所有 Winc 窗口后重试。"
+; Asked while Crow runs from the installation folder (see WaitForCrow).
+LangString CrowRunning ${LANG_ENGLISH} "Crow is running. Close all Crow windows and try again."
+LangString CrowRunning ${LANG_SIMPCHINESE} "Crow 正在运行。请关闭所有 Crow 窗口后重试。"
 
-; Types winc can open, listed under Applications\winc.exe\SupportedTypes: winc appears in
+; Types crow can open, listed under Applications\crow.exe\SupportedTypes: crow appears in
 ; "Open with" > "Choose another app" for them. Nothing is written under the types themselves unless
 ; the optional file types section is selected, so Windows keeps their default program and icon and
 ; does not ask which program to use; scripts still run on double-click. Keep this list the same as
@@ -299,7 +299,7 @@ LangString WincRunning ${LANG_SIMPCHINESE} "Winc 正在运行。请关闭所有 
   !insertmacro ${Action} VUE markup
   !insertmacro ${Action} WEBMANIFEST json
   !insertmacro ${Action} WGSL code
-  !insertmacro ${Action} WINC-PROJECT project
+  !insertmacro ${Action} CROW-PROJECT project
   !insertmacro ${Action} WSDL markup
   !insertmacro ${Action} WXML markup
   !insertmacro ${Action} WXS code
@@ -326,23 +326,23 @@ LangString WincRunning ${LANG_SIMPCHINESE} "Winc 正在运行。请关闭所有 
   !insertmacro ${Action} CMD file
 !macroend
 
-; The winc.<type> ProgID is not listed under any type. Earlier versions listed it in the type's
-; OpenWithProgids, and a user who then chose winc as the default program has a choice that names
+; The crow.<type> ProgID is not listed under any type. Earlier versions listed it in the type's
+; OpenWithProgids, and a user who then chose crow as the default program has a choice that names
 ; this ProgID; keeping it keeps that choice working.
 ; The ProgID carries the type's own document icon. Explorer shows it for a type whose chosen program
-; is this ProgID; a choice made through "Open with" names winc.exe instead and shows the plain
-; document icon of Applications\winc.exe, not the program icon.
+; is this ProgID; a choice made through "Open with" names crow.exe instead and shows the plain
+; document icon of Applications\crow.exe, not the program icon.
 !macro RegisterFileType Type Icon
-  WriteRegStr HKCU "Software\Classes\Applications\winc.exe\SupportedTypes" ".${Type}" ""
-  WriteRegStr HKCU "Software\Classes\winc.${Type}" "" "${Type} File"
-  WriteRegStr HKCU "Software\Classes\winc.${Type}\DefaultIcon" "" "$INSTDIR\icons\${Icon}.ico"
-  WriteRegStr HKCU "Software\Classes\winc.${Type}\shell\open\command" "" '"$INSTDIR\winc.exe" "%1"'
+  WriteRegStr HKCU "Software\Classes\Applications\crow.exe\SupportedTypes" ".${Type}" ""
+  WriteRegStr HKCU "Software\Classes\crow.${Type}" "" "${Type} File"
+  WriteRegStr HKCU "Software\Classes\crow.${Type}\DefaultIcon" "" "$INSTDIR\icons\${Icon}.ico"
+  WriteRegStr HKCU "Software\Classes\crow.${Type}\shell\open\command" "" '"$INSTDIR\crow.exe" "%1"'
 !macroend
 
-; Earlier versions added "Open with Winc" to each type under SystemFileAssociations. The context
+; Earlier versions added "Open with Crow" to each type under SystemFileAssociations. The context
 ; menu is now one entry for all files (RegisterContextMenu), so the per-type verbs are removed.
 !macro RemoveFileTypeVerb Type Icon
-  DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.${Type}\shell\winc"
+  DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.${Type}\shell\crow"
   DeleteRegKey /ifempty HKCU "Software\Classes\SystemFileAssociations\.${Type}\shell"
   DeleteRegKey /ifempty HKCU "Software\Classes\SystemFileAssociations\.${Type}"
 !macroend
@@ -350,73 +350,73 @@ LangString WincRunning ${LANG_SIMPCHINESE} "Winc 正在运行。请关闭所有 
 ; Removes the entry earlier versions added to the type's OpenWithProgids. A new handler listed there
 ; makes Windows ask which program to use the next time such a file is opened.
 !macro UnlistFileType Type Icon
-  DeleteRegValue HKCU "Software\Classes\.${Type}\OpenWithProgids" "winc.${Type}"
+  DeleteRegValue HKCU "Software\Classes\.${Type}\OpenWithProgids" "crow.${Type}"
   DeleteRegKey /ifempty HKCU "Software\Classes\.${Type}\OpenWithProgids"
   DeleteRegKey /ifempty HKCU "Software\Classes\.${Type}"
 !macroend
 
 ; Lists the ProgID under the type, on the user's request (the optional "file types" section). The
-; type's default program is not changed; choosing winc for it then shows the type's document icon.
+; type's default program is not changed; choosing crow for it then shows the type's document icon.
 !macro ListFileType Type Icon
-  WriteRegStr HKCU "Software\Classes\.${Type}\OpenWithProgids" "winc.${Type}" ""
+  WriteRegStr HKCU "Software\Classes\.${Type}\OpenWithProgids" "crow.${Type}" ""
 !macroend
 
 !macro UnregisterFileType Type Icon
   !insertmacro RemoveFileTypeVerb ${Type} ${Icon}
   !insertmacro UnlistFileType ${Type} ${Icon}
-  DeleteRegKey HKCU "Software\Classes\winc.${Type}"
+  DeleteRegKey HKCU "Software\Classes\crow.${Type}"
 !macroend
 
-; .winc-project is Winc's own project file: the extension opens with winc by default. Nothing else
+; .crow-project is Crow's own project file: the extension opens with crow by default. Nothing else
 ; claims it, so Windows does not ask which program to use.
 !macro RegisterProjectType
-  WriteRegStr HKCU "Software\Classes\.winc-project" "" "winc.WINC-PROJECT"
+  WriteRegStr HKCU "Software\Classes\.crow-project" "" "crow.CROW-PROJECT"
 !macroend
 
-; Removes the default program only while it is still winc.
+; Removes the default program only while it is still crow.
 !macro UnregisterProjectType
-  ReadRegStr $0 HKCU "Software\Classes\.winc-project" ""
-  StrCmp $0 "winc.WINC-PROJECT" 0 +2
-    DeleteRegValue HKCU "Software\Classes\.winc-project" ""
-  DeleteRegKey /ifempty HKCU "Software\Classes\.winc-project"
+  ReadRegStr $0 HKCU "Software\Classes\.crow-project" ""
+  StrCmp $0 "crow.CROW-PROJECT" 0 +2
+    DeleteRegValue HKCU "Software\Classes\.crow-project" ""
+  DeleteRegKey /ifempty HKCU "Software\Classes\.crow-project"
 !macroend
 
-; "Open in Winc" on a folder and on the empty space inside one (also the desktop); %V is that folder.
+; "Open in Crow" on a folder and on the empty space inside one (also the desktop); %V is that folder.
 !macro RegisterFolderVerb Key
-  WriteRegStr HKCU "Software\Classes\${Key}\shell\winc" "" "$(OpenFolderVerb)"
-  WriteRegStr HKCU "Software\Classes\${Key}\shell\winc" "Icon" "$INSTDIR\winc.exe,0"
-  WriteRegStr HKCU "Software\Classes\${Key}\shell\winc\command" "" '"$INSTDIR\winc.exe" "%V"'
+  WriteRegStr HKCU "Software\Classes\${Key}\shell\crow" "" "$(OpenFolderVerb)"
+  WriteRegStr HKCU "Software\Classes\${Key}\shell\crow" "Icon" "$INSTDIR\crow.exe,0"
+  WriteRegStr HKCU "Software\Classes\${Key}\shell\crow\command" "" '"$INSTDIR\crow.exe" "%V"'
 !macroend
 
 !macro UnregisterFolderVerb Key
-  DeleteRegKey HKCU "Software\Classes\${Key}\shell\winc"
+  DeleteRegKey HKCU "Software\Classes\${Key}\shell\crow"
 !macroend
 
-; The Explorer context menu: one "Open with Winc" for every file, under the * class, which leaves
-; each type's default program alone, and "Open in Winc" on a folder and on the empty space inside
+; The Explorer context menu: one "Open with Crow" for every file, under the * class, which leaves
+; each type's default program alone, and "Open in Crow" on a folder and on the empty space inside
 ; one (also the desktop), where %V is that folder. Windows 11 shows them under "Show more options".
-; Winc's settings write the same keys, so the entries can be turned off and on there.
+; Crow's settings write the same keys, so the entries can be turned off and on there.
 !macro RegisterContextMenu
-  WriteRegStr HKCU "Software\Classes\*\shell\winc" "" "$(OpenFileVerb)"
-  WriteRegStr HKCU "Software\Classes\*\shell\winc" "Icon" "$INSTDIR\winc.exe,0"
-  WriteRegStr HKCU "Software\Classes\*\shell\winc\command" "" '"$INSTDIR\winc.exe" "%1"'
+  WriteRegStr HKCU "Software\Classes\*\shell\crow" "" "$(OpenFileVerb)"
+  WriteRegStr HKCU "Software\Classes\*\shell\crow" "Icon" "$INSTDIR\crow.exe,0"
+  WriteRegStr HKCU "Software\Classes\*\shell\crow\command" "" '"$INSTDIR\crow.exe" "%1"'
   !insertmacro RegisterFolderVerb "Directory"
   !insertmacro RegisterFolderVerb "Directory\Background"
 !macroend
 
 !macro UnregisterContextMenu
-  DeleteRegKey HKCU "Software\Classes\*\shell\winc"
+  DeleteRegKey HKCU "Software\Classes\*\shell\crow"
   !insertmacro UnregisterFolderVerb "Directory"
   !insertmacro UnregisterFolderVerb "Directory\Background"
 !macroend
 
-; The winc: URL scheme: winc://file/<absolute path>[:line[:column]] opens a file or folder in winc,
+; The crow: URL scheme: crow://file/<absolute path>[:line[:column]] opens a file or folder in crow,
 ; which receives the whole link as its argument.
 !macro RegisterUrlScheme
-  WriteRegStr HKCU "Software\Classes\winc" "" "URL:Winc"
-  WriteRegStr HKCU "Software\Classes\winc" "URL Protocol" ""
-  WriteRegStr HKCU "Software\Classes\winc\DefaultIcon" "" "$INSTDIR\winc.exe,0"
-  WriteRegStr HKCU "Software\Classes\winc\shell\open\command" "" '"$INSTDIR\winc.exe" "%1"'
+  WriteRegStr HKCU "Software\Classes\crow" "" "URL:Crow"
+  WriteRegStr HKCU "Software\Classes\crow" "URL Protocol" ""
+  WriteRegStr HKCU "Software\Classes\crow\DefaultIcon" "" "$INSTDIR\crow.exe,0"
+  WriteRegStr HKCU "Software\Classes\crow\shell\open\command" "" '"$INSTDIR\crow.exe" "%1"'
 !macroend
 
 ; SHCNE_ASSOCCHANGED: the shell refreshes its icons and "Open with" lists.
@@ -424,7 +424,7 @@ LangString WincRunning ${LANG_SIMPCHINESE} "Winc 正在运行。请关闭所有 
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 !macroend
 
-; Adds the command-line launchers to the user's Path or removes them. A failure leaves winc usable.
+; Adds the command-line launchers to the user's Path or removes them. A failure leaves crow usable.
 !macro UpdateUserPath ACTION
   InitPluginsDir
   File "/oname=$PLUGINSDIR\path.ps1" "${SOURCE}\path.ps1"
@@ -440,18 +440,18 @@ LangString WincRunning ${LANG_SIMPCHINESE} "Winc 正在运行。请关闭所有 
     FileClose $0
 !macroend
 
-; While Winc runs from the installation folder, winc.exe and winc-pty.exe stay open: File would
+; While Crow runs from the installation folder, crow.exe and crow-pty.exe stay open: File would
 ; stop on them with an error, or skip them in a silent installation and leave a mix of versions,
-; and Delete would leave them behind. The terminal helper winc-pty.exe outlives winc.exe briefly
+; and Delete would leave them behind. The terminal helper crow-pty.exe outlives crow.exe briefly
 ; while it closes the shells, so a silent run waits up to 5 s for them and then fails before
-; changing anything; an interactive one asks to close Winc.
-!macro WaitForWinc UN
-  Function ${UN}WaitForWinc
+; changing anything; an interactive one asks to close Crow.
+!macro WaitForCrow UN
+  Function ${UN}WaitForCrow
     StrCpy $1 0
     check:
       ClearErrors
-      !insertmacro CheckClosed "winc.exe"
-      !insertmacro CheckClosed "winc-pty.exe"
+      !insertmacro CheckClosed "crow.exe"
+      !insertmacro CheckClosed "crow-pty.exe"
       IfErrors 0 closed
       IfSilent 0 ask
       IntOp $1 $1 + 1
@@ -459,16 +459,16 @@ LangString WincRunning ${LANG_SIMPCHINESE} "Winc 正在运行。请关闭所有 
       Sleep 250
       Goto check
     ask:
-      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(WincRunning)" /SD IDCANCEL IDRETRY check
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(CrowRunning)" /SD IDCANCEL IDRETRY check
       Abort
     closed:
   FunctionEnd
 !macroend
-!insertmacro WaitForWinc ""
-!insertmacro WaitForWinc "un."
+!insertmacro WaitForCrow ""
+!insertmacro WaitForCrow "un."
 
-; These files belong to processes that exit shortly after winc does, so they can still be open:
-; winc-watch inside a WSL distribution, OpenConsole.exe and conpty.dll with a closing terminal.
+; These files belong to processes that exit shortly after crow does, so they can still be open:
+; crow-watch inside a WSL distribution, OpenConsole.exe and conpty.dll with a closing terminal.
 ; Waits up to 5 s; a file that stays open keeps the old copy until the next update.
 !macro InstallRetrying NAME
   !define /redef RETRY ${__COUNTER__}
@@ -499,74 +499,74 @@ LangString WincRunning ${LANG_SIMPCHINESE} "Winc 正在运行。请关闭所有 
   retry_deleted_${RETRY}:
 !macroend
 
-Section "Winc" SEC_MAIN
+Section "Crow" SEC_MAIN
   SectionIn RO
-  Call WaitForWinc
+  Call WaitForCrow
   SetShellVarContext current
   SetOutPath "$INSTDIR"
-  ; One opened after WaitForWinc fails the installation instead of being skipped.
+  ; One opened after WaitForCrow fails the installation instead of being skipped.
   AllowSkipFiles off
-  File "${SOURCE}\winc.exe"
-  File "${SOURCE}\winc-pty.exe"
+  File "${SOURCE}\crow.exe"
+  File "${SOURCE}\crow-pty.exe"
   AllowSkipFiles on
   !insertmacro InstallRetrying "OpenConsole.exe"
   !insertmacro InstallRetrying "conpty.dll"
-  !insertmacro InstallRetrying "winc-watch"
-  ; Earlier versions installed the remote servers here; winc now downloads the one a host needs.
-  Delete "$INSTDIR\winc-server-Linux-x86_64"
-  Delete "$INSTDIR\winc-server-Linux-aarch64"
-  Delete "$INSTDIR\winc-server-Darwin-arm64"
-  Delete "$INSTDIR\winc-server-Darwin-x86_64"
-  Delete "$INSTDIR\winc-server-Windows-x86_64"
-  Delete "$INSTDIR\winc-server-Windows-aarch64"
-  File "${SOURCE}\winc.ico"
+  !insertmacro InstallRetrying "crow-watch"
+  ; Earlier versions installed the remote servers here; crow now downloads the one a host needs.
+  Delete "$INSTDIR\crow-server-Linux-x86_64"
+  Delete "$INSTDIR\crow-server-Linux-aarch64"
+  Delete "$INSTDIR\crow-server-Darwin-arm64"
+  Delete "$INSTDIR\crow-server-Darwin-x86_64"
+  Delete "$INSTDIR\crow-server-Windows-x86_64"
+  Delete "$INSTDIR\crow-server-Windows-aarch64"
+  File "${SOURCE}\crow.ico"
   File "${SOURCE}\LICENSE"
   File "${SOURCE}\NOTICE"
-  File "${SOURCE}\nsis\winc-installation"
+  File "${SOURCE}\nsis\crow-installation"
   SetOutPath "$INSTDIR\bin"
-  File "${SOURCE}\bin\winc"
-  File "${SOURCE}\bin\winc.cmd"
+  File "${SOURCE}\bin\crow"
+  File "${SOURCE}\bin\crow.cmd"
   SetOutPath "$INSTDIR\icons"
   File "${SOURCE}\icons\*.ico"
   SetOutPath "$INSTDIR"
   !insertmacro UpdateUserPath "Add"
   WriteUninstaller "$INSTDIR\uninstall.exe"
-  WriteRegStr HKCU "Software\DEEIX\winc" "InstallDir" "$INSTDIR"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\winc" "DisplayName" "Winc"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\winc" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\winc" "Publisher" "DEEIX"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\winc" "DisplayIcon" "$INSTDIR\winc.ico"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\winc" "UninstallString" '$\"$INSTDIR\uninstall.exe$\"'
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\winc" "QuietUninstallString" '$\"$INSTDIR\uninstall.exe$\" /S'
-  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\winc" "NoModify" 1
-  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\winc" "NoRepair" 1
-  ; The Start menu shows a shortcut's file name, and creating Winc.lnk over an existing winc.lnk
+  WriteRegStr HKCU "Software\DEEIX\crow" "InstallDir" "$INSTDIR"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\crow" "DisplayName" "Crow"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\crow" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\crow" "Publisher" "DEEIX"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\crow" "DisplayIcon" "$INSTDIR\crow.ico"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\crow" "UninstallString" '$\"$INSTDIR\uninstall.exe$\"'
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\crow" "QuietUninstallString" '$\"$INSTDIR\uninstall.exe$\" /S'
+  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\crow" "NoModify" 1
+  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\crow" "NoRepair" 1
+  ; The Start menu shows a shortcut's file name, and creating Crow.lnk over an existing crow.lnk
   ; keeps the existing file name, so any shortcut of that name is removed first.
-  Delete "$SMPROGRAMS\winc.lnk"
-  CreateShortcut "$SMPROGRAMS\Winc.lnk" "$INSTDIR\winc.exe" "" "$INSTDIR\winc.ico"
-  WriteRegStr HKCU "Software\Classes\Applications\winc.exe" "FriendlyAppName" "Winc"
-  WriteRegStr HKCU "Software\Classes\Applications\winc.exe\DefaultIcon" "" "$INSTDIR\icons\file.ico"
-  WriteRegStr HKCU "Software\Classes\Applications\winc.exe\shell\open\command" "" '"$INSTDIR\winc.exe" "%1"'
+  Delete "$SMPROGRAMS\crow.lnk"
+  CreateShortcut "$SMPROGRAMS\Crow.lnk" "$INSTDIR\crow.exe" "" "$INSTDIR\crow.ico"
+  WriteRegStr HKCU "Software\Classes\Applications\crow.exe" "FriendlyAppName" "Crow"
+  WriteRegStr HKCU "Software\Classes\Applications\crow.exe\DefaultIcon" "" "$INSTDIR\icons\file.ico"
+  WriteRegStr HKCU "Software\Classes\Applications\crow.exe\shell\open\command" "" '"$INSTDIR\crow.exe" "%1"'
   !insertmacro ForEachRetiredFileType UnregisterFileType
   !insertmacro ForEachFileType UnlistFileType
   !insertmacro ForEachFileType RemoveFileTypeVerb
   !insertmacro ForEachFileType RegisterFileType
   !insertmacro RegisterProjectType
   !insertmacro RegisterUrlScheme
-  ; App Paths lets Explorer's address bar and the Run dialog resolve winc to winc.exe.
+  ; App Paths lets Explorer's address bar and the Run dialog resolve crow to crow.exe.
   ; Omit the Path value to preserve the launched process's PATH.
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\App Paths\winc.exe" "" "$INSTDIR\winc.exe"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\App Paths\crow.exe" "" "$INSTDIR\crow.exe"
   ; The optional sections below record the choices again when they are selected.
   !insertmacro UnregisterContextMenu
-  WriteRegDWORD HKCU "Software\DEEIX\winc" "ContextMenu" 0
-  WriteRegDWORD HKCU "Software\DEEIX\winc" "FileTypes" 0
+  WriteRegDWORD HKCU "Software\DEEIX\crow" "ContextMenu" 0
+  WriteRegDWORD HKCU "Software\DEEIX\crow" "FileTypes" 0
   !insertmacro NotifyAssociationsChanged
 SectionEnd
 
 ; Off by default in a new installation.
 Section /o "$(ContextMenuSection)" SEC_CONTEXT_MENU
   !insertmacro RegisterContextMenu
-  WriteRegDWORD HKCU "Software\DEEIX\winc" "ContextMenu" 1
+  WriteRegDWORD HKCU "Software\DEEIX\crow" "ContextMenu" 1
   !insertmacro NotifyAssociationsChanged
 SectionEnd
 
@@ -574,7 +574,7 @@ SectionEnd
 ; program to use.
 Section "$(FileTypesSection)" SEC_FILE_TYPES
   !insertmacro ForEachFileType ListFileType
-  WriteRegDWORD HKCU "Software\DEEIX\winc" "FileTypes" 1
+  WriteRegDWORD HKCU "Software\DEEIX\crow" "FileTypes" 1
   !insertmacro NotifyAssociationsChanged
 SectionEnd
 
@@ -588,10 +588,10 @@ SectionEnd
 ; installation. An installation from before the choices were recorded keeps what it had: the context
 ; menu, which was always added, and no listing under the file types.
 Function .onInit
-  ReadRegStr $3 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\winc" "DisplayName"
+  ReadRegStr $3 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\crow" "DisplayName"
   ${GetParameters} $1
 
-  ReadRegDWORD $0 HKCU "Software\DEEIX\winc" "ContextMenu"
+  ReadRegDWORD $0 HKCU "Software\DEEIX\crow" "ContextMenu"
   StrCmp $0 "" 0 context_menu_recorded
   StrCmp $3 "" context_menu_recorded
   StrCpy $0 "1"
@@ -605,7 +605,7 @@ Function .onInit
   !insertmacro SelectSection ${SEC_CONTEXT_MENU}
   context_menu_done:
 
-  ReadRegDWORD $0 HKCU "Software\DEEIX\winc" "FileTypes"
+  ReadRegDWORD $0 HKCU "Software\DEEIX\crow" "FileTypes"
   StrCmp $0 "" 0 file_types_recorded
   StrCmp $3 "" file_types_recorded
   StrCpy $0 "0"
@@ -621,34 +621,34 @@ Function .onInit
 FunctionEnd
 
 Section "Uninstall"
-  Call un.WaitForWinc
+  Call un.WaitForCrow
   SetShellVarContext current
-  Delete "$SMPROGRAMS\Winc.lnk"
-  Delete "$INSTDIR\winc.exe"
-  Delete "$INSTDIR\winc-pty.exe"
+  Delete "$SMPROGRAMS\Crow.lnk"
+  Delete "$INSTDIR\crow.exe"
+  Delete "$INSTDIR\crow-pty.exe"
   !insertmacro DeleteRetrying "OpenConsole.exe"
   !insertmacro DeleteRetrying "conpty.dll"
-  !insertmacro DeleteRetrying "winc-watch"
-  Delete "$INSTDIR\winc.ico"
-  Delete "$INSTDIR\winc-installation"
+  !insertmacro DeleteRetrying "crow-watch"
+  Delete "$INSTDIR\crow.ico"
+  Delete "$INSTDIR\crow-installation"
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\NOTICE"
   Delete "$INSTDIR\uninstall.exe"
   !insertmacro UpdateUserPath "Remove"
-  Delete "$INSTDIR\bin\winc"
-  Delete "$INSTDIR\bin\winc.cmd"
+  Delete "$INSTDIR\bin\crow"
+  Delete "$INSTDIR\bin\crow.cmd"
   RMDir "$INSTDIR\bin"
   Delete "$INSTDIR\icons\*.ico"
   RMDir "$INSTDIR\icons"
   RMDir "$INSTDIR"
-  DeleteRegKey HKCU "Software\DEEIX\winc"
-  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\winc"
+  DeleteRegKey HKCU "Software\DEEIX\crow"
+  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\crow"
   !insertmacro ForEachFileType UnregisterFileType
   !insertmacro UnregisterProjectType
   !insertmacro ForEachRetiredFileType UnregisterFileType
   !insertmacro UnregisterContextMenu
-  DeleteRegKey HKCU "Software\Classes\Applications\winc.exe"
-  DeleteRegKey HKCU "Software\Classes\winc"
-  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\App Paths\winc.exe"
+  DeleteRegKey HKCU "Software\Classes\Applications\crow.exe"
+  DeleteRegKey HKCU "Software\Classes\crow"
+  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\App Paths\crow.exe"
   !insertmacro NotifyAssociationsChanged
 SectionEnd

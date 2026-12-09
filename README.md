@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="./crates/winc-app/assets/icon.svg" alt="winc" width="128" />
+  <img src="./crates/crow-app/assets/icon.svg" alt="crow" width="128" />
 </p>
 
-<h1 align="center">Winc</h1>
+<h1 align="center">Crow</h1>
 
 <p align="center">
   A lighter, faster, more comfortable desktop editor.
@@ -13,8 +13,8 @@
 </p>
 
 <p align="center">
-  <a href="https://winc.si"><img alt="Website" src="https://img.shields.io/badge/Website-winc.si-black" /></a>
-  <a href="https://winc.si/sponsor"><img alt="Sponsor" src="https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa" /></a>
+  <a href="https://crow.si"><img alt="Website" src="https://img.shields.io/badge/Website-crow.si-black" /></a>
+  <a href="https://crow.si/sponsor"><img alt="Sponsor" src="https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa" /></a>
   <a href="./LICENSE"><img alt="License" src="https://img.shields.io/badge/License-GPL--3.0--or--later-blue" /></a>
   <a href="https://github.com/DEEIX-AI/cpui"><img alt="Built with CPUI" src="https://img.shields.io/badge/Built%20with-CPUI-6e40c9" /></a>
   <img alt="Rust" src="https://img.shields.io/badge/Rust-2024-b7410e" />
@@ -22,14 +22,14 @@
 </p>
 
 <p align="center">
-  <a href="https://winc.si/downloads"><img alt="Download Winc" src="./.github/assets/download-en.svg" /></a>
+  <a href="https://crow.si/downloads"><img alt="Download Crow" src="./.github/assets/download-en.svg" /></a>
 </p>
 
 ## Overview
 
-winc is a desktop editor built with Rust and [CPUI](https://github.com/DEEIX-AI/cpui), our own UI toolkit. It edits large files using viewport-based drawing and handles keyboard and pointer input in its native window.
+crow is a desktop editor built with Rust and [CPUI](https://github.com/DEEIX-AI/cpui), our own UI toolkit. It edits large files using viewport-based drawing and handles keyboard and pointer input in its native window.
 
-Winc is pronounced /wɪŋk/, like *wink*. 
+Crow is pronounced /wɪŋk/, like *wink*. 
 
 The upstream macOS measurements below are the reference for this renderer migration.
 
@@ -53,7 +53,7 @@ Use `cargo xtask bench` to measure the GPU build on your hardware.
 | Preview | Markdown with math and Mermaid diagrams, images, SVG, PDF and LaTeX (macOS and Windows, and PDF on Linux with poppler-utils), Word documents, and spreadsheets, with the source one click away |
 | Git | Side-by-side diffs with word-level highlights, all uncommitted changes in one tab, staging by hunk, committing selected lines, push, a commit graph, and blame |
 | Project | A file tree, quick open, and project search that follows `.gitignore`, in the sidebar or a dialog, with results as a list or a tree |
-| Terminal | An integrated terminal with split panes and tab groups that loads project Python environments automatically; save run configurations in `.winc/run.json`, or run the current Python or shell script in the terminal |
+| Terminal | An integrated terminal with split panes and tab groups that loads project Python environments automatically; save run configurations in `.crow/run.json`, or run the current Python or shell script in the terminal |
 | Remote | SSH remote: edit, search, format, use Git, and open terminals in folders on Linux, macOS and Windows hosts; on Windows, open folders in WSL distributions |
 | Interface | Sixteen built-in light and dark themes, your own themes from JSON files, and a complete interface in English and Simplified Chinese |
 | Modules | Git, the terminal, and SSH remote can each be turned off; the start page sets up appearance, theme, language, and modules on first launch |
@@ -71,59 +71,59 @@ Image, SVG, and PDF previews zoom with Ctrl (⌘ on macOS) and the wheel, a pinc
 | Linux | x86_64 or ARM64, glibc 2.28 or later, X11 or Wayland | AppImage, deb, rpm, Arch repository |
 | Windows | Windows 10 1809 or later, x86_64 or ARM64 | NSIS, MSI, portable ZIP, winget, Scoop |
 
-Download winc from [winc.si](https://winc.si/downloads); every version is on [GitHub Releases](https://github.com/DEEIX-AI/Winc/releases). winc is developed and tested mainly on macOS.
+Download crow from [crow.si](https://crow.si/downloads); every version is on [GitHub Releases](https://github.com/DEEIX-AI/Crow/releases). crow is developed and tested mainly on macOS.
 
-On macOS, winc is also available through Homebrew, and Homebrew installs update in the app.
+On macOS, crow is also available through Homebrew, and Homebrew installs update in the app.
 
 ```sh
-brew install --cask winc
+brew install --cask crow
 ```
 
-On Windows, winc is also available through winget and Scoop. winget installs update in the app; Scoop installs update with `scoop update winc`.
+On Windows, crow is also available through winget and Scoop. winget installs update in the app; Scoop installs update with `scoop update crow`.
 
 ```powershell
-winget install DEEIX-AI.Winc
-scoop bucket add extras; scoop install extras/winc
+winget install DEEIX-AI.Crow
+scoop bucket add extras; scoop install extras/crow
 ```
 
-On Arch Linux and Arch-based distributions such as CachyOS and Omarchy (x86_64), install winc from the official repository; it then updates with `sudo pacman -Syu`.
+On Arch Linux and Arch-based distributions such as CachyOS and Omarchy (x86_64), install crow from the official repository; it then updates with `sudo pacman -Syu`.
 
 ```bash
-sudo pacman -S winc
+sudo pacman -S crow
 ```
 
-To use the signed winc repository instead, which also serves Arch Linux ARM (aarch64), run this command. It adds the repository ahead of the others so that pacman installs and updates winc from it; running it again reorders an earlier setup.
+To use the signed crow repository instead, which also serves Arch Linux ARM (aarch64), run this command. It adds the repository ahead of the others so that pacman installs and updates crow from it; running it again reorders an earlier setup.
 
 ```bash
-curl --proto '=https' --tlsv1.2 -fLO https://winc.si/releases/arch/install-arch.sh && sudo bash install-arch.sh
+curl --proto '=https' --tlsv1.2 -fLO https://crow.si/releases/arch/install-arch.sh && sudo bash install-arch.sh
 ```
 
-The portable ZIP keeps settings and state in the `data` folder beside `winc.exe`. Without that folder, they are kept in the user profile.
+The portable ZIP keeps settings and state in the `data` folder beside `crow.exe`. Without that folder, they are kept in the user profile.
 
 ## Command Line
 
 ```bash
-winc .                  # open the current folder
-winc -a .               # add the current folder to the current window
-winc file.rs:12:5       # open a file at a line and column
-winc --wait file        # wait until the tab closes, for example as the Git editor
-cargo build 2>&1 | winc -   # read standard input
+crow .                  # open the current folder
+crow -a .               # add the current folder to the current window
+crow file.rs:12:5       # open a file at a line and column
+crow --wait file        # wait until the tab closes, for example as the Git editor
+cargo build 2>&1 | crow -   # read standard input
 ```
 
-Homebrew, the Windows installers, winget, Scoop, and the deb, rpm, and Arch packages put `winc` on `PATH`; the portable ZIP does not. On macOS, choose **Winc → Install winc Command…** in the menu bar or run **Shell Command: Install winc Command** from the command palette; for the AppImage, use the command palette.
+Homebrew, the Windows installers, winget, Scoop, and the deb, rpm, and Arch packages put `crow` on `PATH`; the portable ZIP does not. On macOS, choose **Crow → Install crow Command…** in the menu bar or run **Shell Command: Install crow Command** from the command palette; for the AppImage, use the command palette.
 
-On macOS the app is launched by the system and does not inherit the environment of your shell. Run `winc --new-instance` to keep it.
+On macOS the app is launched by the system and does not inherit the environment of your shell. Run `crow --new-instance` to keep it.
 
 ## Building from Source
 
-winc builds with Rust 1.99.1; `rust-toolchain.toml` selects the toolchain automatically.
+crow builds with Rust 1.99.1; `rust-toolchain.toml` selects the toolchain automatically.
 
 ```bash
 cargo run --release                 # build and run
 cargo run --release -- <path>       # open a file or folder
 ```
 
-For versioning, signing configuration and release workflows, see [Releasing winc](release/README.md).
+For versioning, signing configuration and release workflows, see [Releasing crow](release/README.md).
 
 ## Development
 
@@ -137,27 +137,27 @@ cargo xtask bench                   # measure startup, memory, and scrolling aga
 
 On Windows, use `cargo test --workspace --locked --no-fail-fast` to test the whole workspace.
 
-Winc uses winit for native windows and a project-local GPU renderer for drawing and compositing. Running the editor and its rendering tests requires a hardware GPU with Metal on macOS, Direct3D 12 on Windows, or Vulkan on Linux. See the [renderer design and verification guide](design/winc-gpu-rendering.md).
+Crow uses winit for native windows and a project-local GPU renderer for drawing and compositing. Running the editor and its rendering tests requires a hardware GPU with Metal on macOS, Direct3D 12 on Windows, or Vulkan on Linux. See the [renderer design and verification guide](design/crow-gpu-rendering.md).
 
 The workspace is split into crates by responsibility:
 
 | Crate | Responsibility |
 | --- | --- |
-| `winc-core` | Text, editing, undo, and diffing, independent of the interface |
-| `winc-syntax` | Syntax highlighting: language definitions compiled ahead of time into DFA tables |
-| `winc-editor` | Editor logic: documents, file tree, search, Git, and formatting |
-| `winc-vim` | Vim mode without the interface: key notation, the command table, parsing, and evaluation |
-| `winc-backend` | File system access for local paths and for paths on remote hosts |
-| `winc-server` | The server process that runs on a remote host and serves file operations over SSH |
-| `winc-watch` | Watches folders on the machine that holds them (WSL distributions, remote hosts) |
-| `winc-preview` | Previews for images, SVG, Markdown, PDF, Word documents, and spreadsheets |
-| `winc-typeset` | Layout for the Markdown preview |
-| `winc-pty` | Terminal emulation and the pseudo-terminal helper process |
-| `winc-config` | Configuration and state files |
-| `winc-i18n` | Interface strings (Fluent bundles) |
-| `winc-version` | The product version, read from the `VERSION` file |
-| `winc-app` | The application: windows, events, and views |
-| `winc` | The executable's entry point, which only calls into `winc-app` |
+| `crow-core` | Text, editing, undo, and diffing, independent of the interface |
+| `crow-syntax` | Syntax highlighting: language definitions compiled ahead of time into DFA tables |
+| `crow-editor` | Editor logic: documents, file tree, search, Git, and formatting |
+| `crow-vim` | Vim mode without the interface: key notation, the command table, parsing, and evaluation |
+| `crow-backend` | File system access for local paths and for paths on remote hosts |
+| `crow-server` | The server process that runs on a remote host and serves file operations over SSH |
+| `crow-watch` | Watches folders on the machine that holds them (WSL distributions, remote hosts) |
+| `crow-preview` | Previews for images, SVG, Markdown, PDF, Word documents, and spreadsheets |
+| `crow-typeset` | Layout for the Markdown preview |
+| `crow-pty` | Terminal emulation and the pseudo-terminal helper process |
+| `crow-config` | Configuration and state files |
+| `crow-i18n` | Interface strings (Fluent bundles) |
+| `crow-version` | The product version, read from the `VERSION` file |
+| `crow-app` | The application: windows, events, and views |
+| `crow` | The executable's entry point, which only calls into `crow-app` |
 | `xtask` | Development automation: tests, benchmarks, and packaging |
 
 ## Contributing
@@ -166,13 +166,13 @@ Contributions are welcome. Please read [CONTRIBUTING.md](.github/CONTRIBUTING.md
 
 ## Sponsorship
 
-Winc is free and open source. Thank you to every sponsor: your support goes into developing and maintaining Winc.
+Crow is free and open source. Thank you to every sponsor: your support goes into developing and maintaining Crow.
 
 - **Individuals:** monthly on Afdian, or once with WeChat Pay
 - **Companies:** open to sponsorship and partnerships; please say what you have in mind when you write
 - **Infrastructure:** CI runners, servers and other resources
 
-To sponsor as an individual, visit [winc.si/sponsor](https://winc.si/sponsor), or:
+To sponsor as an individual, visit [crow.si/sponsor](https://crow.si/sponsor), or:
 
 <details>
 <summary>Afdian and WeChat Pay</summary>
@@ -180,7 +180,7 @@ To sponsor as an individual, visit [winc.si/sponsor](https://winc.si/sponsor), o
 
 Afdian: [afdian.com/a/chenyme](https://afdian.com/a/chenyme)
 
-<img src="https://winc.si/sponsor/wechat.jpg" alt="WeChat Pay QR code" width="220">
+<img src="https://crow.si/sponsor/wechat.jpg" alt="WeChat Pay QR code" width="220">
 
 </details>
 
@@ -190,7 +190,7 @@ Want to be listed as a sponsor? Email [support@deeix.com](mailto:support@deeix.c
 
 ## Contact
 
-- Website: [winc.si](https://winc.si)
+- Website: [crow.si](https://crow.si)
 - Email: [support@deeix.com](mailto:support@deeix.com)
 - Telegram: [t.me/deeix_chat](https://t.me/deeix_chat)
 - QQ group: 260867503
@@ -207,4 +207,4 @@ Want to be listed as a sponsor? Email [support@deeix.com](mailto:support@deeix.c
 
 ## License
 
-winc is licensed under the [GNU General Public License, version 3](LICENSE) or (at your option) any later version. Versions before 0.2.0 were released under the Apache License, Version 2.0. See [NOTICE](NOTICE).
+crow is licensed under the [GNU General Public License, version 3](LICENSE) or (at your option) any later version. Versions before 0.2.0 were released under the Apache License, Version 2.0. See [NOTICE](NOTICE).

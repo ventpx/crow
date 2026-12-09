@@ -1,4 +1,4 @@
-//! The rendering layer: shapes text, records drawing commands and composes Winc frames on the GPU.
+//! The rendering layer: shapes text, records drawing commands and composes Crow frames on the GPU.
 //!
 //! [`Renderer`] loads fonts and presents frames, drawn through [`Frame`]. Coordinates are logical
 //! pixels, scaled by [`Renderer::scale`]. Colors are non-premultiplied sRGB, packed as

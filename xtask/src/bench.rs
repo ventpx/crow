@@ -45,7 +45,7 @@ pub fn bench(runs: usize) -> Result<bool, String> {
 
     let exe = root()
         .join("target/release")
-        .join(if cfg!(windows) { "winc.exe" } else { "winc" });
+        .join(if cfg!(windows) { "crow.exe" } else { "crow" });
     let dir = samples_dir();
     let large = dir.join("large.rs");
     let mut ok = true;
@@ -230,24 +230,24 @@ fn epoch_ms() -> f64 {
         .map_or(0.0, |d| d.as_secs_f64() * 1000.0)
 }
 
-/// 返回从 winc 的输出里取到的 `WINC <key>=<value>` 中的数值。
+/// 返回从 crow 的输出里取到的 `CROW <key>=<value>` 中的数值。
 fn field(output: &str, key: &str) -> Option<f64> {
     output
         .split_whitespace()
         .find_map(|w| w.strip_prefix(key)?.strip_prefix('=')?.parse().ok())
 }
 
-/// 返回启动被测程序的命令：测量模式为 `mode`（即 `WINC_BENCH` 的值），配置和状态放在
+/// 返回启动被测程序的命令：测量模式为 `mode`（即 `CROW_BENCH` 的值），配置和状态放在
 /// `target/samples/home` 里。
 ///
-/// 程序读取用户目录中的配置（见 `winc_config::config_path`）。预算按默认配置标定，开发者自己的
+/// 程序读取用户目录中的配置（见 `crow_config::config_path`）。预算按默认配置标定，开发者自己的
 /// 设置（例如显示换行符、平滑滚动）会改变测得的耗时，因此各平台读取用户目录的位置都指向这个目录，
 /// 不同机器上的结果才可比较。
 fn app(exe: &Path, mode: &str) -> Command {
     let home = samples_dir().join("home");
     let mut command = Command::new(exe);
     command
-        .env("WINC_BENCH", mode)
+        .env("CROW_BENCH", mode)
         .env("HOME", &home)
         .env("APPDATA", &home)
         .env("LOCALAPPDATA", &home)
@@ -269,7 +269,7 @@ fn startup_once(exe: &Path, file: &Path) -> Result<f64, String> {
         .output()
         .map_err(|e| e.to_string())?;
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let present = field(&stdout, "first_present_epoch_ms").ok_or("winc 没有输出首帧时间戳")?;
+    let present = field(&stdout, "first_present_epoch_ms").ok_or("crow 没有输出首帧时间戳")?;
     Ok(present - started)
 }
 
@@ -287,12 +287,12 @@ fn scroll_once(exe: &Path, file: &Path, mode: &str) -> Result<(f64, f64), String
         .output()
         .map_err(|e| e.to_string())?;
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let p50 = field(&stdout, "p50_ms").ok_or("winc 没有输出滚动耗时")?;
-    let p95 = field(&stdout, "p95_ms").ok_or("winc 没有输出滚动耗时")?;
+    let p50 = field(&stdout, "p50_ms").ok_or("crow 没有输出滚动耗时")?;
+    let p95 = field(&stdout, "p95_ms").ok_or("crow 没有输出滚动耗时")?;
     Ok((p50, p95))
 }
 
-/// 以滚轮测量模式打开 `file`，返回 winc 的输出（含 `WINC wheel_frames=…` 一行）。
+/// 以滚轮测量模式打开 `file`，返回 crow 的输出（含 `CROW wheel_frames=…` 一行）。
 ///
 /// # Errors
 ///
@@ -304,7 +304,7 @@ fn wheel_once(exe: &Path, file: &Path) -> Result<String, String> {
         .output()
         .map_err(|e| e.to_string())?;
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-    field(&stdout, "wheel_frames").ok_or("winc 没有输出滚轮测量结果")?;
+    field(&stdout, "wheel_frames").ok_or("crow 没有输出滚轮测量结果")?;
     Ok(stdout)
 }
 
@@ -320,12 +320,12 @@ fn progress_once(exe: &Path, file: &Path, mode: &str) -> Result<(f64, f64), Stri
         .output()
         .map_err(|e| e.to_string())?;
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let ms = field(&stdout, "progress_ms").ok_or("winc 没有输出耗时")?;
-    let frames = field(&stdout, "progress_frames").ok_or("winc 没有输出帧数")?;
+    let ms = field(&stdout, "progress_ms").ok_or("crow 没有输出耗时")?;
+    let frames = field(&stdout, "progress_frames").ok_or("crow 没有输出帧数")?;
     Ok((ms, frames))
 }
 
-/// 以测量模式 `mode`（即传给 `WINC_BENCH` 的值）打开 `path`，等 2.5 秒后采样。
+/// 以测量模式 `mode`（即传给 `CROW_BENCH` 的值）打开 `path`，等 2.5 秒后采样。
 ///
 /// 返回（物理内存 MB，RSS MB）；不在 macOS 上时返回 `None`。
 ///
@@ -368,7 +368,7 @@ fn memory_once(exe: &Path, path: &Path, mode: &str) -> Result<Option<(f64, f64)>
 
 /// 解析 `footprint` 的一行输出，把内存量换算为 MB。
 ///
-/// 输入形如 `winc [123]: 64-bit    Footprint: 49 MB (16384 bytes per page)`。
+/// 输入形如 `crow [123]: 64-bit    Footprint: 49 MB (16384 bytes per page)`。
 fn parse_footprint(output: &str) -> Option<f64> {
     let rest = output.split("Footprint:").nth(1)?.trim_start();
     let mut parts = rest.split_whitespace();

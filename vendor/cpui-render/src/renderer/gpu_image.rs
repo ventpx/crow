@@ -11,7 +11,7 @@ pub(super) struct Output {
 impl Output {
     pub fn headless(width: u32, height: u32) -> Result<Self, Error> {
         let (device, queue) =
-            winc_gpu_platform::offscreen_device().map_err(|e| Error::Surface(e.to_string()))?;
+            crow_gpu_platform::offscreen_device().map_err(|e| Error::Surface(e.to_string()))?;
         Self::new(&device, &queue, width, height)
     }
 
@@ -30,7 +30,7 @@ impl Output {
                 ))
             })?;
             let staging = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("Winc image export"),
+                label: Some("Crow image export"),
                 size: canvas.pixels().size(),
                 usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
@@ -75,8 +75,8 @@ impl Output {
         staging.unmap();
         static FIRST_FRAME: std::sync::Once = std::sync::Once::new();
         FIRST_FRAME.call_once(|| {
-            if std::env::var_os("WINC_FRAME_LOG").is_some() {
-                eprintln!("winc: completed GPU offscreen render");
+            if std::env::var_os("CROW_FRAME_LOG").is_some() {
+                eprintln!("crow: completed GPU offscreen render");
             }
         });
         true

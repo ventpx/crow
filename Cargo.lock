@@ -604,7 +604,7 @@ dependencies = [
  "unicode-segmentation",
  "web-time",
  "wgpu",
- "winc-gpu-platform",
+ "crow-gpu-platform",
  "winit",
  "yeslogic-fontconfig-sys",
  "zeno",
@@ -3643,14 +3643,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "winc"
+name = "crow"
 version = "0.0.0"
 dependencies = [
- "winc-app",
+ "crow-app",
 ]
 
 [[package]]
-name = "winc-app"
+name = "crow-app"
 version = "0.0.0"
 dependencies = [
  "arboard",
@@ -3673,20 +3673,20 @@ dependencies = [
  "wayland-backend",
  "wayland-client",
  "wayland-protocols",
- "winc-backend",
- "winc-config",
- "winc-core",
- "winc-editor",
- "winc-emoji",
- "winc-i18n",
- "winc-lsp",
- "winc-preview",
- "winc-pty",
- "winc-search",
- "winc-syntax",
- "winc-typeset",
- "winc-version",
- "winc-vim",
+ "crow-backend",
+ "crow-config",
+ "crow-core",
+ "crow-editor",
+ "crow-emoji",
+ "crow-i18n",
+ "crow-lsp",
+ "crow-preview",
+ "crow-pty",
+ "crow-search",
+ "crow-syntax",
+ "crow-typeset",
+ "crow-version",
+ "crow-vim",
  "windows 0.62.2",
  "windows-core 0.62.2",
  "windows-sys 0.59.0",
@@ -3696,7 +3696,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "winc-backend"
+name = "crow-backend"
 version = "0.0.0"
 dependencies = [
  "libc",
@@ -3704,26 +3704,26 @@ dependencies = [
 ]
 
 [[package]]
-name = "winc-config"
+name = "crow-config"
 version = "0.0.0"
 dependencies = [
- "winc-backend",
- "winc-i18n",
- "winc-syntax",
+ "crow-backend",
+ "crow-i18n",
+ "crow-syntax",
 ]
 
 [[package]]
-name = "winc-core"
+name = "crow-core"
 version = "0.0.0"
 dependencies = [
  "ropey",
  "unicode-segmentation",
  "unicode-width",
- "winc-emoji",
+ "crow-emoji",
 ]
 
 [[package]]
-name = "winc-editor"
+name = "crow-editor"
 version = "0.0.0"
 dependencies = [
  "chardetng",
@@ -3736,22 +3736,22 @@ dependencies = [
  "png",
  "regex",
  "ropey",
- "winc-backend",
- "winc-config",
- "winc-core",
- "winc-i18n",
- "winc-lsp",
- "winc-preview",
- "winc-search",
- "winc-syntax",
+ "crow-backend",
+ "crow-config",
+ "crow-core",
+ "crow-i18n",
+ "crow-lsp",
+ "crow-preview",
+ "crow-search",
+ "crow-syntax",
 ]
 
 [[package]]
-name = "winc-emoji"
+name = "crow-emoji"
 version = "0.0.0"
 
 [[package]]
-name = "winc-gpu-platform"
+name = "crow-gpu-platform"
 version = "0.1.0"
 dependencies = [
  "objc2 0.6.5",
@@ -3763,7 +3763,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "winc-i18n"
+name = "crow-i18n"
 version = "0.0.0"
 dependencies = [
  "fluent-bundle",
@@ -3773,7 +3773,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "winc-lsp"
+name = "crow-lsp"
 version = "0.0.0"
 dependencies = [
  "globset",
@@ -3784,7 +3784,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "winc-preview"
+name = "crow-preview"
 version = "0.0.0"
 dependencies = [
  "bytemuck",
@@ -3799,28 +3799,28 @@ dependencies = [
  "png",
  "pulldown-cmark",
  "roxmltree",
- "winc-backend",
- "winc-gpu-platform",
- "winc-i18n",
+ "crow-backend",
+ "crow-gpu-platform",
+ "crow-i18n",
  "windows 0.62.2",
  "zeno",
  "zune-jpeg",
 ]
 
 [[package]]
-name = "winc-pty"
+name = "crow-pty"
 version = "0.0.0"
 dependencies = [
  "libc",
  "unicode-width",
  "vte",
- "winc-emoji",
- "winc-version",
+ "crow-emoji",
+ "crow-version",
  "windows-sys 0.59.0",
 ]
 
 [[package]]
-name = "winc-search"
+name = "crow-search"
 version = "0.0.0"
 dependencies = [
  "chardetng",
@@ -3829,64 +3829,64 @@ dependencies = [
  "ignore",
  "memchr",
  "regex",
- "winc-backend",
- "winc-core",
+ "crow-backend",
+ "crow-core",
 ]
 
 [[package]]
-name = "winc-server"
+name = "crow-server"
 version = "0.0.0"
 dependencies = [
- "winc-backend",
- "winc-search",
- "winc-watch",
+ "crow-backend",
+ "crow-search",
+ "crow-watch",
 ]
 
 [[package]]
-name = "winc-syntax"
+name = "crow-syntax"
 version = "0.0.0"
 dependencies = [
  "limn-hl",
  "memchr",
  "regex-automata",
  "ropey",
- "winc-core",
+ "crow-core",
 ]
 
 [[package]]
-name = "winc-typeset"
+name = "crow-typeset"
 version = "0.0.0"
 dependencies = [
  "cpui-render",
  "icu_segmenter",
- "winc-core",
- "winc-emoji",
- "winc-i18n",
- "winc-preview",
- "winc-syntax",
+ "crow-core",
+ "crow-emoji",
+ "crow-i18n",
+ "crow-preview",
+ "crow-syntax",
 ]
 
 [[package]]
-name = "winc-version"
+name = "crow-version"
 version = "0.0.0"
 
 [[package]]
-name = "winc-vim"
+name = "crow-vim"
 version = "0.0.0"
 dependencies = [
  "fancy-regex",
  "regex",
  "ropey",
- "winc-core",
+ "crow-core",
 ]
 
 [[package]]
-name = "winc-watch"
+name = "crow-watch"
 version = "0.0.0"
 dependencies = [
  "notify",
- "winc-backend",
- "winc-config",
+ "crow-backend",
+ "crow-config",
 ]
 
 [[package]]
@@ -4381,11 +4381,11 @@ name = "xtask"
 version = "0.0.0"
 dependencies = [
  "png",
- "winc-config",
- "winc-preview",
- "winc-syntax",
- "winc-version",
- "winc-vim",
+ "crow-config",
+ "crow-preview",
+ "crow-syntax",
+ "crow-version",
+ "crow-vim",
 ]
 
 [[package]]

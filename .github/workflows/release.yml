@@ -36,7 +36,7 @@ jobs:
   dispatch:
     name: Dispatch release on its tag
     if: >-
-      github.repository == 'DEEIX-AI/Winc'
+      github.repository == 'DEEIX-AI/Crow'
       && inputs.release_tag != '' && github.ref_type != 'tag'
     runs-on: ubuntu-24.04
     permissions:
@@ -56,7 +56,7 @@ jobs:
     name: Prepare shared inputs
     # Forks have no signing secrets; the later jobs need this one and are skipped with it.
     if: >-
-      github.repository == 'DEEIX-AI/Winc'
+      github.repository == 'DEEIX-AI/Crow'
       && (inputs.release_tag == '' || github.ref_type == 'tag')
     uses: ./.github/workflows/release-prepare.yml
     with:
@@ -90,11 +90,11 @@ jobs:
         run: cargo xtask server
       - name: Check the remote servers
         run: |
-          for binary in target/remote-server/winc-server-Linux-x86_64 target/remote-server/winc-server-Linux-aarch64; do
+          for binary in target/remote-server/crow-server-Linux-x86_64 target/remote-server/crow-server-Linux-aarch64; do
             # ELF: cross-built for Linux and only uploaded to hosts.
             file -b "$binary" | grep -q '^ELF 64-bit'
           done
-          darwin=target/remote-server/winc-server-Darwin
+          darwin=target/remote-server/crow-server-Darwin
           file -b "$darwin-arm64" | grep -q 'Mach-O 64-bit executable arm64'
           file -b "$darwin-x86_64" | grep -q 'Mach-O 64-bit executable x86_64'
           # An empty input ends the server at once; a killed or failed process would not exit 0.
@@ -102,7 +102,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: remote-servers
-          path: target/remote-server/winc-server-*
+          path: target/remote-server/crow-server-*
           compression-level: 0
           if-no-files-found: error
           overwrite: true
@@ -130,24 +130,24 @@ jobs:
         run: cargo xtask server windows
       - name: Check the remote servers
         run: |
-          for binary in target/remote-server/winc-server-Windows-x86_64 target/remote-server/winc-server-Windows-aarch64; do
+          for binary in target/remote-server/crow-server-Windows-x86_64 target/remote-server/crow-server-Windows-aarch64; do
             # PE executables start with "MZ".
             [ "$(head -c 2 "$binary")" = MZ ]
           done
           # Windows starts only files named .exe. An empty input ends the server at once; a killed
           # or failed process would not exit 0.
-          cp target/remote-server/winc-server-Windows-x86_64 "$RUNNER_TEMP/winc-server.exe"
-          "$RUNNER_TEMP/winc-server.exe" </dev/null
+          cp target/remote-server/crow-server-Windows-x86_64 "$RUNNER_TEMP/crow-server.exe"
+          "$RUNNER_TEMP/crow-server.exe" </dev/null
       - uses: actions/upload-artifact@v7
         with:
           name: remote-servers-windows
-          path: target/remote-server/winc-server-*
+          path: target/remote-server/crow-server-*
           compression-level: 0
           if-no-files-found: error
           overwrite: true
 
   # The packages do not carry the remote servers: the app downloads the one an SSH host needs
-  # from the update channel. They become release assets here, deployed to winc.si with the rest.
+  # from the update channel. They become release assets here, deployed to crow.si with the rest.
   server-assets:
     name: Stage remote servers
     needs: [prepare, remote-servers, windows-servers]
@@ -275,7 +275,7 @@ jobs:
           path: release-assets
           merge-multiple: true
       # One writer creates the draft and SHA256SUMS only after all six targets pass
-      # verification. Publishing the draft, and deploying it to winc.si, remain human steps.
+      # verification. Publishing the draft, and deploying it to crow.si, remain human steps.
       - name: Upload release assets
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

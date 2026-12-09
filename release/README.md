@@ -1,4 +1,4 @@
-# Releasing winc
+# Releasing crow
 
 Every merge into `main` is a release. It creates the annotated tag `v<version>`, explicitly
 dispatches the Release workflow on that tag, builds six native targets, and assembles one
@@ -28,7 +28,7 @@ of releasing it again. To retry a failed build, rerun the Release workflow on th
 
 The release version is the single line of the `VERSION` file at the repository root. To prepare a
 version, edit that file, commit it, then merge into `main`. The program reads the same file at
-compile time through the `winc-version` crate.
+compile time through the `crow-version` crate.
 
 The crates themselves carry no version: Cargo hashes a package's version into its build
 artifacts, so a version in `Cargo.toml` would rebuild every crate from scratch on each release and
@@ -53,30 +53,30 @@ approval before the platform builds start, and the Arch repository run waits aga
 
 | Secrets | Purpose |
 | --- | --- |
-| `WINC_UPDATE_PRIVATE_KEY` | Required: contents of a current Sparkle exported key file, base64 encoding a 32-byte Ed25519 seed |
+| `CROW_UPDATE_PRIVATE_KEY` | Required: contents of a current Sparkle exported key file, base64 encoding a 32-byte Ed25519 seed |
 | `SIGN_AND_NOTARIZE_SCRIPT_URL`, `SIGN_AND_NOTARIZE_BASE_URL`, `SIGN_AND_NOTARIZE_API_TOKEN`, `SIGN_AND_NOTARIZE_HELPER_URL` | Optional external Apple signing provider; configure all four together |
 | `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_PASSWORD` | Optional local Apple Developer ID provider; certificate is a base64-encoded P12 |
 | `WINDOWS_CERTIFICATE`, `WINDOWS_CERTIFICATE_PASSWORD` | Optional Windows Authenticode provider; certificate is a base64-encoded PFX |
 
-The four external signing Secrets already configured for Winc retain their original names and
+The four external signing Secrets already configured for Crow retain their original names and
 meaning. A complete external provider takes priority over local Apple credentials. Partial provider
 configuration fails; with no Apple provider, packages are ad-hoc signed. Without a Windows
 certificate, installers are unsigned. Updater signatures remain mandatory on every platform.
 
-`WINC_UPDATE_PRIVATE_KEY` is a **Sparkle seed** that signs every update package and appcast. Store
+`CROW_UPDATE_PRIVATE_KEY` is a **Sparkle seed** that signs every update package and appcast. Store
 it in the `release` environment; it is never shared with other projects. With the pinned Sparkle
-tools, generate a dedicated Winc key and export it using
-`generate_keys --account com.deeix.winc`, followed by
-`generate_keys --account com.deeix.winc -x <private-key-file>`. Use the exported file's contents as
+tools, generate a dedicated Crow key and export it using
+`generate_keys --account com.deeix.crow`, followed by
+`generate_keys --account com.deeix.crow -x <private-key-file>`. Use the exported file's contents as
 the Secret; do not commit it. Older 96-byte Sparkle exports are rejected.
 Keep this key across releases: an installed application trusts the public key embedded in its build.
 
-The build derives `WINC_UPDATE_PUBLIC_KEY` from that seed and `WINC_UPDATE_CHANNELS` from the
+The build derives `CROW_UPDATE_PUBLIC_KEY` from that seed and `CROW_UPDATE_CHANNELS` from the
 version (see below). Neither needs a repository Variable.
 
 ## Artifacts and updates
 
-| Platform | Release filenames, prefixed with `Winc-<version>-` |
+| Platform | Release filenames, prefixed with `Crow-<version>-` |
 | --- | --- |
 | macOS Apple silicon | `macos-arm64.dmg` |
 | macOS Intel | `macos-x64.dmg` |
@@ -86,12 +86,12 @@ version (see below). Neither needs a repository Variable.
 | Windows ARM64 | `windows-arm64-setup.exe`, `windows-arm64.msi`, `windows-arm64-portable.zip` |
 
 All packages include the terminal helper. They do not include the remote servers, the programs
-Winc uploads to an SSH host. The **Remote servers** jobs build them once for every host system, each
-build records their sizes and SHA-256 (`WINC_REMOTE_SERVERS`, from `release/common/servers.mjs`),
-and they become six release assets of their own, `winc-server-<version>-<system>`
+Crow uploads to an SSH host. The **Remote servers** jobs build them once for every host system, each
+build records their sizes and SHA-256 (`CROW_REMOTE_SERVERS`, from `release/common/servers.mjs`),
+and they become six release assets of their own, `crow-server-<version>-<system>`
 (`Linux-x86_64`, `Linux-aarch64`, `Darwin-arm64`, `Darwin-x86_64`, `Windows-x86_64`,
 `Windows-aarch64`). When a host lacks the current server, the app looks for it in its install
-location (or `WINC_SERVER_DIR`, for a distribution that packages the servers itself), then in its
+location (or `CROW_SERVER_DIR`, for a distribution that packages the servers itself), then in its
 cache, and otherwise downloads that one from the update channel and checks it against the record.
 macOS containers use the same final app and retain the
 macOS 11 minimum. Linux programs are compiled in a manylinux_2_28 image (`release/linux/baseline.sh`),
@@ -102,8 +102,8 @@ rpmbuild derives the glibc requirement, and the window system libraries loaded a
 required by soname, so it installs on Fedora 40 or newer, RHEL 8 or newer and openSUSE Tumbleweed;
 it is installed into AlmaLinux 8, which has glibc 2.28, as part of the build. Debian and RPM
 prerelease versions use `~` so the final release sorts after its betas.
-Stable `X.Y.Z` releases also include `winc-<version>-1-x86_64.pkg.tar.zst` and
-`winc-<version>-1-aarch64.pkg.tar.zst`, each built from the Linux binaries of its architecture.
+Stable `X.Y.Z` releases also include `crow-<version>-1-x86_64.pkg.tar.zst` and
+`crow-<version>-1-aarch64.pkg.tar.zst`, each built from the Linux binaries of its architecture.
 Arch Linux ARM has no official container image, so the aarch64 package is built and verified in
 one imported from its root filesystem, whose signature is checked against the fingerprint of its
 build system key. The Arch packages use pacman for updates.
@@ -120,79 +120,79 @@ opens the downloads page, or suggests `pacman -Syu` for the Arch package. `SHA25
 
 Both read the published GitHub Release; neither is built here.
 
-- **winget** (`DEEIX-AI.Winc`): the manifest lives in microsoft/winget-pkgs; this repository does
+- **winget** (`DEEIX-AI.Crow`): the manifest lives in microsoft/winget-pkgs; this repository does
   not submit new versions to it. The installers update themselves, so winget only sees the newer
   version.
-- **Scoop** (`winc`, in the Extras bucket): the manifest lives in ScoopInstaller/Extras and its bot
+- **Scoop** (`crow`, in the Extras bucket): the manifest lives in ScoopInstaller/Extras and its bot
   follows new releases. It depends on these names staying as they are: the tag `v<version>`, the
-  asset `Winc-<version>-windows-x64-portable.zip`, `SHA256SUMS`, and `winc.exe`, `bin\winc.cmd` and
+  asset `Crow-<version>-windows-x64-portable.zip`, `SHA256SUMS`, and `crow.exe`, `bin\crow.cmd` and
   the `data` folder inside the zip. Scoop keeps `data` across versions. A Scoop install does not
-  update itself: it finds Scoop's record beside `winc.exe` and tells the user to run
-  `scoop update winc`.
+  update itself: it finds Scoop's record beside `crow.exe` and tells the user to run
+  `scoop update crow`.
 
-### Update channel (winc.si)
+### Update channel (crow.si)
 
-The workflows only produce these files; winc.si deploys them and serves the update channel. The
+The workflows only produce these files; crow.si deploys them and serves the update channel. The
 contract between the two:
 
 | Version | Channel URL built into the app |
 | --- | --- |
-| Release, such as `1.2.0` | `https://winc.si/releases` |
-| Prerelease, such as `1.2.0-beta.1` | `https://winc.si/releases/beta` |
+| Release, such as `1.2.0` | `https://crow.si/releases` |
+| Prerelease, such as `1.2.0-beta.1` | `https://crow.si/releases/beta` |
 
 The app reads `<channel URL>/appcast-<platform>.xml`, and each appcast's download URLs are
 `<channel URL>/<file name>`. To ship a version, deploy its appcasts and the files they list to that
-URL, together with its six `winc-server-<version>-<system>` files. Keep the servers of every
+URL, together with its six `crow-server-<version>-<system>` files. Keep the servers of every
 released version there: an installed version downloads its own servers whenever it meets a new
-kind of host, and cannot connect to one without them. Appcasts are signed, so winc.si must serve
+kind of host, and cannot connect to one without them. Appcasts are signed, so crow.si must serve
 them unchanged. The channel URL is defined once, in `channelBase` in `release/common/config.mjs`.
 
 The in-app release notes are not part of a channel. The app reads
-`https://winc.si/releases/notes/<language>.md` (`en.md`, `zh-cn.md`) when the user opens them;
-winc.si generates these files from its changelog. Each release starts with a `## <version> · <date>`
-line, which the app uses to pick the releases to show (`crates/winc-app/src/release_notes.rs`).
+`https://crow.si/releases/notes/<language>.md` (`en.md`, `zh-cn.md`) when the user opens them;
+crow.si generates these files from its changelog. Each release starts with a `## <version> · <date>`
+line, which the app uses to pick the releases to show (`crates/crow-app/src/release_notes.rs`).
 
 Windows NSIS installations are per-user; MSI installations are per-machine and use the fixed
 UpgradeCode `00FDC6A5-D527-59AE-B4A5-E051B25222F3`. Do not change it between releases. Each installer
-writes `winc-installation` beside the executable. The updater selects the matching NSIS/MSI
+writes `crow-installation` beside the executable. The updater selects the matching NSIS/MSI
 enclosure, verifies its signature, waits for the app to exit, installs silently, and restarts only
 when requested. MSI updates request elevation when required. Portable Windows and deb installations
 continue to use manual or package-manager updates.
 
-### Arch repository (winc.si)
+### Arch repository (crow.si)
 
-The **Release · Sign Arch repository** workflow stages `deeix-ai-winc` after a stable GitHub
+The **Release · Sign Arch repository** workflow stages `deeix-ai-crow` after a stable GitHub
 Release is published. Add the following secrets to the `release` environment.
 
 | Name | Value |
 | --- | --- |
-| `WINC_ARCH_SIGNING_PRIVATE_KEY` | Passphrase-protected OpenPGP signing key exported with `gpg --armor --export-secret-keys <fingerprint>` |
-| `WINC_ARCH_SIGNING_PASSPHRASE` | Passphrase for the Arch signing key |
-| `WINC_ARCH_SIGNING_FINGERPRINT` | Full 40-digit uppercase fingerprint without spaces |
+| `CROW_ARCH_SIGNING_PRIVATE_KEY` | Passphrase-protected OpenPGP signing key exported with `gpg --armor --export-secret-keys <fingerprint>` |
+| `CROW_ARCH_SIGNING_PASSPHRASE` | Passphrase for the Arch signing key |
+| `CROW_ARCH_SIGNING_FINGERPRINT` | Full 40-digit uppercase fingerprint without spaces |
 
-After signing succeeds, download `winc-arch-repo-<tag>.zip` from the release's Assets and deploy its
-contents under `https://winc.si/releases/arch/`. Deploy releases in version order. Upload the
+After signing succeeds, download `crow-arch-repo-<tag>.zip` from the release's Assets and deploy its
+contents under `https://crow.si/releases/arch/`. Deploy releases in version order. Upload the
 versioned package and its signature before publishing the indexes and matching signatures together.
 Use the generated installer and publish the full fingerprint on the download page after verifying
 the first deployment.
 
 For local signing, set the same fingerprint and run `bash release/linux/arch/prepare-repo.sh --tag
-v1.2.3 --out target/winc-arch-v1.2.3` on an Arch machine with the signing key and an authenticated `gh`.
+v1.2.3 --out target/crow-arch-v1.2.3` on an Arch machine with the signing key and an authenticated `gh`.
 
 On x86_64 Arch Linux, aarch64 Arch Linux ARM or an Arch-based distribution (CachyOS, EndeavourOS,
 Omarchy and others that set `ID_LIKE=arch` or ship `/etc/arch-release`), download and run the
-installer to configure the signed repository and install Winc. The installer places the repository
+installer to configure the signed repository and install Crow. The installer places the repository
 ahead of the others in `/etc/pacman.conf`, because pacman takes a package from the first repository
-that has it and Arch's `extra` repository also ships winc; running it again moves an existing entry
+that has it and Arch's `extra` repository also ships crow; running it again moves an existing entry
 there. It then runs a full system upgrade and prompts for confirmation.
 
 ```bash
 curl --proto '=https' --tlsv1.2 -fL -o install-arch.sh \
-  https://winc.si/releases/arch/install-arch.sh
+  https://crow.si/releases/arch/install-arch.sh
 sudo bash ./install-arch.sh
 ```
 
-Once the repository is configured, install with `sudo pacman -Syu winc` and update with
+Once the repository is configured, install with `sudo pacman -Syu crow` and update with
 `sudo pacman -Syu`.
 
 ## Verification and publication

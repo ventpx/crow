@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Crow
+Comment=Open crow:// links in Crow
+Exec=crow %u
+Icon=crow
+Type=Application
+NoDisplay=true
+Terminal=false
+MimeType=x-scheme-handler/crow;

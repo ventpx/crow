@@ -1,0 +1,10 @@
+# Nemo action, installed to /usr/share/nemo/actions. Text files only, as in crow-open-file.desktop.
+[Nemo Action]
+Name=Open with Crow
+Name[zh_CN]=通过 Crow 打开
+Comment=Open the selected files in Crow
+Comment[zh_CN]=在 Crow 中打开所选文件
+Exec=crow %F
+Icon-Name=crow
+Selection=notnone
+Mimetypes=text/plain;

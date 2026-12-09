@@ -47,7 +47,7 @@ impl Canvas {
             label: Some("raster.wgsl"),
             source: wgpu::ShaderSource::Wgsl(
                 concat!(
-                    include_str!("../../../winc-gpu-platform/src/edge.wgsl"),
+                    include_str!("../../../crow-gpu-platform/src/edge.wgsl"),
                     "\n",
                     include_str!("raster.wgsl")
                 )

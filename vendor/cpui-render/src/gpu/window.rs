@@ -9,14 +9,14 @@ use super::{Canvas, Scene};
 
 pub(crate) struct Target {
     pub window: Arc<Window>,
-    pub platform: winc_gpu_platform::Presenter,
+    pub platform: crow_gpu_platform::Presenter,
     pub scene: Scene,
     canvas: Option<Canvas>,
     blit: wgpu::RenderPipeline,
 }
 
 impl Target {
-    pub fn new(window: Arc<Window>, platform: winc_gpu_platform::Presenter) -> Self {
+    pub fn new(window: Arc<Window>, platform: crow_gpu_platform::Presenter) -> Self {
         let device = platform.device();
         let module = device.create_shader_module(wgpu::include_wgsl!("present.wgsl"));
         let blit = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {

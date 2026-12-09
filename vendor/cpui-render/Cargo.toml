@@ -25,7 +25,7 @@ autobins = false
 autoexamples = false
 autotests = false
 autobenches = false
-description = "CPUI text shaping and GPU rendering for Winc."
+description = "CPUI text shaping and GPU rendering for Crow."
 homepage = "https://cpui.io"
 readme = "README.md"
 keywords = [
@@ -158,6 +158,6 @@ features = ["std", "wgsl"]
 version = "1"
 features = ["derive"]
 
-[target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies.winc-gpu-platform]
+[target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies.crow-gpu-platform]
 version = "0.1.0"
-path = "../winc-gpu-platform"
+path = "../crow-gpu-platform"

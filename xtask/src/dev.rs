@@ -23,81 +23,81 @@ struct Member {
 
 /// 各 crate 允许依赖的 workspace 内的包；未列出的 crate 不允许依赖任何内部包。
 ///
-/// 依赖只能指向更底层的 crate：`winc-backend`、`winc-emoji` 不依赖任何内部包，`winc-core` 只依赖
-/// `winc-emoji`；`winc-editor` 不依赖窗口与渲染，只有 `winc-app` 同时依赖编辑器与渲染层
+/// 依赖只能指向更底层的 crate：`crow-backend`、`crow-emoji` 不依赖任何内部包，`crow-core` 只依赖
+/// `crow-emoji`；`crow-editor` 不依赖窗口与渲染，只有 `crow-app` 同时依赖编辑器与渲染层
 /// （`cpui-render`，不是内部包）。
 /// 新增内部依赖时必须在此登记。
 const LAYERS: &[(&str, &[&str])] = &[
-    ("winc", &["winc-app"]),
+    ("crow", &["crow-app"]),
     (
-        "winc-app",
+        "crow-app",
         &[
-            "winc-backend",
-            "winc-config",
-            "winc-core",
-            "winc-editor",
-            "winc-emoji",
-            "winc-i18n",
-            "winc-lsp",
-            "winc-preview",
-            "winc-pty",
-            "winc-search",
-            "winc-syntax",
-            "winc-typeset",
-            "winc-version",
-            "winc-vim",
+            "crow-backend",
+            "crow-config",
+            "crow-core",
+            "crow-editor",
+            "crow-emoji",
+            "crow-i18n",
+            "crow-lsp",
+            "crow-preview",
+            "crow-pty",
+            "crow-search",
+            "crow-syntax",
+            "crow-typeset",
+            "crow-version",
+            "crow-vim",
         ],
     ),
     (
-        "winc-editor",
+        "crow-editor",
         &[
-            "winc-backend",
-            "winc-config",
-            "winc-core",
-            "winc-i18n",
+            "crow-backend",
+            "crow-config",
+            "crow-core",
+            "crow-i18n",
             // 编辑器使用协议位置、诊断和文档同步类型。
-            "winc-lsp",
-            "winc-preview",
-            "winc-search",
-            "winc-syntax",
+            "crow-lsp",
+            "crow-preview",
+            "crow-search",
+            "crow-syntax",
         ],
     ),
-    // `winc-typeset` 用 `winc-core` 判断哪些文字需要整形，与编辑区相同。
+    // `crow-typeset` 用 `crow-core` 判断哪些文字需要整形，与编辑区相同。
     (
-        "winc-typeset",
+        "crow-typeset",
         &[
-            "winc-core",
-            "winc-emoji",
-            "winc-i18n",
-            "winc-preview",
-            "winc-syntax",
+            "crow-core",
+            "crow-emoji",
+            "crow-i18n",
+            "crow-preview",
+            "crow-syntax",
         ],
     ),
-    ("winc-config", &["winc-backend", "winc-i18n", "winc-syntax"]),
+    ("crow-config", &["crow-backend", "crow-i18n", "crow-syntax"]),
     (
-        "winc-preview",
-        &["winc-backend", "winc-gpu-platform", "winc-i18n"],
+        "crow-preview",
+        &["crow-backend", "crow-gpu-platform", "crow-i18n"],
     ),
-    ("winc-syntax", &["winc-core"]),
-    ("winc-vim", &["winc-core"]),
-    ("winc-pty", &["winc-emoji", "winc-version"]),
-    ("winc-core", &["winc-emoji"]),
-    ("winc-search", &["winc-backend", "winc-core"]),
+    ("crow-syntax", &["crow-core"]),
+    ("crow-vim", &["crow-core"]),
+    ("crow-pty", &["crow-emoji", "crow-version"]),
+    ("crow-core", &["crow-emoji"]),
+    ("crow-search", &["crow-backend", "crow-core"]),
     (
-        "winc-server",
-        &["winc-backend", "winc-search", "winc-watch"],
+        "crow-server",
+        &["crow-backend", "crow-search", "crow-watch"],
     ),
-    // 消息中的路径与服务进程用同一种写法（`host_path`）；`winc-config` 仅测试依赖。
-    ("winc-watch", &["winc-backend", "winc-config"]),
-    // `xtask` 编译语言定义时与 `winc-syntax` 共用规则数据的格式。
+    // 消息中的路径与服务进程用同一种写法（`host_path`）；`crow-config` 仅测试依赖。
+    ("crow-watch", &["crow-backend", "crow-config"]),
+    // `xtask` 编译语言定义时与 `crow-syntax` 共用规则数据的格式。
     (
         "xtask",
         &[
-            "winc-config",
-            "winc-preview",
-            "winc-syntax",
-            "winc-version",
-            "winc-vim",
+            "crow-config",
+            "crow-preview",
+            "crow-syntax",
+            "crow-version",
+            "crow-vim",
         ],
     ),
 ];
@@ -209,7 +209,7 @@ fn layer_violations(members: &[Member]) -> Vec<String> {
 
 /// 读出 workspace 的成员：`crates/` 下的每个目录和 `xtask`。
 ///
-/// 依赖取每行第一个以 `winc-` 开头、且不同于包自身的标识符；写成 `名字.workspace = true` 或
+/// 依赖取每行第一个以 `crow-` 开头、且不同于包自身的标识符；写成 `名字.workspace = true` 或
 /// `名字 = …` 都能识别。
 ///
 /// # Errors
@@ -238,7 +238,7 @@ fn members(root: &Path) -> Result<Vec<Member>, String> {
             .lines()
             .filter_map(|l| {
                 let key = l.split(['=', '.', ' ']).next()?.trim();
-                (key.starts_with("winc-") && key != name).then(|| key.to_owned())
+                (key.starts_with("crow-") && key != name).then(|| key.to_owned())
             })
             .collect();
         members.push(Member { name, dir, deps });
@@ -450,7 +450,7 @@ pub fn tidy() -> Result<(), String> {
             .arg(exe)
             .output()
             .map_err(|e| format!("无法运行 nm：{e}"))?;
-        // 调试映射里每个目标文件一行：`… OSO /…/deps/winc-….rcgu.o`。
+        // 调试映射里每个目标文件一行：`… OSO /…/deps/crow-….rcgu.o`。
         for line in String::from_utf8_lossy(&output.stdout).lines() {
             if let Some((_, path)) = line.split_once(" OSO ") {
                 referenced.insert(PathBuf::from(path.trim()));
@@ -476,7 +476,7 @@ pub fn tidy() -> Result<(), String> {
     Ok(())
 }
 
-/// 是否是可执行的普通文件（测试程序、`winc`）。
+/// 是否是可执行的普通文件（测试程序、`crow`）。
 ///
 /// 目录、`.d` 依赖文件、库不算。
 fn is_executable(path: &Path) -> bool {

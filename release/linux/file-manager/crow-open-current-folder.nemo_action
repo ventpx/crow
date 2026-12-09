@@ -1,0 +1,11 @@
+# Nemo action, installed to /usr/share/nemo/actions. Applies to the empty space of the folder being
+# viewed; %P is that folder.
+[Nemo Action]
+Name=Open in Crow
+Name[zh_CN]=在 Crow 中打开
+Comment=Open this folder in Crow
+Comment[zh_CN]=在 Crow 中打开当前文件夹
+Exec=crow %P
+Icon-Name=crow
+Selection=none
+Extensions=any;

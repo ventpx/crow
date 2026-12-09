@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="./crates/winc-app/assets/icon.svg" alt="winc" width="128" />
+  <img src="./crates/crow-app/assets/icon.svg" alt="crow" width="128" />
 </p>
 
-<h1 align="center">Winc</h1>
+<h1 align="center">Crow</h1>
 
 <p align="center">
   更轻、更快、更顺手的桌面编辑器。
@@ -13,8 +13,8 @@
 </p>
 
 <p align="center">
-  <a href="https://winc.si"><img alt="Website" src="https://img.shields.io/badge/Website-winc.si-black" /></a>
-  <a href="https://winc.si/zh-cn/sponsor"><img alt="Sponsor" src="https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa" /></a>
+  <a href="https://crow.si"><img alt="Website" src="https://img.shields.io/badge/Website-crow.si-black" /></a>
+  <a href="https://crow.si/zh-cn/sponsor"><img alt="Sponsor" src="https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa" /></a>
   <a href="./LICENSE"><img alt="License" src="https://img.shields.io/badge/License-GPL--3.0--or--later-blue" /></a>
   <a href="https://github.com/DEEIX-AI/cpui"><img alt="Built with CPUI" src="https://img.shields.io/badge/Built%20with-CPUI-6e40c9" /></a>
   <img alt="Rust" src="https://img.shields.io/badge/Rust-2024-b7410e" />
@@ -22,14 +22,14 @@
 </p>
 
 <p align="center">
-  <a href="https://winc.si/zh-cn/downloads"><img alt="下载 Winc" src="./.github/assets/download-zh.svg" /></a>
+  <a href="https://crow.si/zh-cn/downloads"><img alt="下载 Crow" src="./.github/assets/download-zh.svg" /></a>
 </p>
 
 ## 概述
 
-winc 是以 Rust 和自研界面库 [CPUI](https://github.com/DEEIX-AI/cpui) 构建的桌面编辑器，按视口绘制大文件，在原生窗口中处理键盘和指针输入。
+crow 是以 Rust 和自研界面库 [CPUI](https://github.com/DEEIX-AI/cpui) 构建的桌面编辑器，按视口绘制大文件，在原生窗口中处理键盘和指针输入。
 
-Winc 读作 /wɪŋk/，同 wink（眨眼）。
+Crow 读作 /wɪŋk/，同 wink（眨眼）。
 
 下表是上游版本在 macOS 上的测量结果，作为本次渲染迁移的性能参照。
 
@@ -53,7 +53,7 @@ Winc 读作 /wɪŋk/，同 wink（眨眼）。
 | 预览 | Markdown（含公式和 Mermaid 图）、图片、SVG、PDF 和 LaTeX（macOS 和 Windows；Linux 上预览 PDF 需安装 poppler-utils）、Word 文档、表格，随时切回源代码 |
 | Git | 并排差异（词级高亮）、在一个标签页中查看全部未提交的更改、按块暂存、按行勾选提交、推送、提交图、逐行追溯 |
 | 项目 | 文件树、快速打开、遵循 `.gitignore` 的项目搜索，可在侧栏或对话框中使用，结果以列表或树形显示 |
-| 终端 | 内置终端，支持拆分窗格和标签页组，自动加载项目内的 Python 虚拟环境；在 `.winc/run.json` 中保存运行配置，或在终端中直接运行当前的 Python、shell 脚本 |
+| 终端 | 内置终端，支持拆分窗格和标签页组，自动加载项目内的 Python 虚拟环境；在 `.crow/run.json` 中保存运行配置，或在终端中直接运行当前的 Python、shell 脚本 |
 | 远程 | SSH 远程：在 Linux、macOS 和 Windows 主机的目录中编辑、搜索、格式化、使用 Git 和终端；Windows 上可打开 WSL 发行版中的目录 |
 | 界面 | 十六套内置的浅色和深色主题，支持用 JSON 文件自定义主题，完整的英文和简体中文界面 |
 | 模块 | Git、终端和 SSH 远程均可单独关闭；首次启动时在开始页设置外观、主题、语言和模块 |
@@ -71,48 +71,48 @@ Winc 读作 /wɪŋk/，同 wink（眨眼）。
 | Linux | x86_64 或 ARM64，glibc 2.28 及以上，X11 或 Wayland | AppImage、deb、rpm、Arch 软件源 |
 | Windows | Windows 10 1809 及以上，x86_64 或 ARM64 | NSIS、MSI、便携 ZIP、winget、Scoop |
 
-可从 [winc.si](https://winc.si/zh-cn/downloads) 下载，所有版本见 [GitHub Releases](https://github.com/DEEIX-AI/Winc/releases)。winc 主要在 macOS 上开发和测试。
+可从 [crow.si](https://crow.si/zh-cn/downloads) 下载，所有版本见 [GitHub Releases](https://github.com/DEEIX-AI/Crow/releases)。crow 主要在 macOS 上开发和测试。
 
 macOS 上也可以通过 Homebrew 安装，安装的版本在应用内更新。
 
 ```sh
-brew install --cask winc
+brew install --cask crow
 ```
 
-Windows 上也可以通过 winget 或 Scoop 安装。winget 安装的版本在应用内更新，Scoop 安装的版本用 `scoop update winc` 更新。
+Windows 上也可以通过 winget 或 Scoop 安装。winget 安装的版本在应用内更新，Scoop 安装的版本用 `scoop update crow` 更新。
 
 ```powershell
-winget install DEEIX-AI.Winc
-scoop bucket add extras; scoop install extras/winc
+winget install DEEIX-AI.Crow
+scoop bucket add extras; scoop install extras/crow
 ```
 
-在 Arch Linux 及 CachyOS、Omarchy 等基于 Arch 的发行版（x86_64）上，可从官方软件源安装 winc，之后随 `sudo pacman -Syu` 更新。
+在 Arch Linux 及 CachyOS、Omarchy 等基于 Arch 的发行版（x86_64）上，可从官方软件源安装 crow，之后随 `sudo pacman -Syu` 更新。
 
 ```bash
-sudo pacman -S winc
+sudo pacman -S crow
 ```
 
-也可以改用 winc 的签名软件源，它同时提供 Arch Linux ARM（aarch64）的包。以下命令添加该软件源并排在其他软件源之前，使 pacman 从中安装和更新 winc；已添加过的再运行一次即可调整顺序。
+也可以改用 crow 的签名软件源，它同时提供 Arch Linux ARM（aarch64）的包。以下命令添加该软件源并排在其他软件源之前，使 pacman 从中安装和更新 crow；已添加过的再运行一次即可调整顺序。
 
 ```bash
-curl --proto '=https' --tlsv1.2 -fLO https://winc.si/releases/arch/install-arch.sh && sudo bash install-arch.sh
+curl --proto '=https' --tlsv1.2 -fLO https://crow.si/releases/arch/install-arch.sh && sudo bash install-arch.sh
 ```
 
-便携 ZIP 把设置和状态保存在 `winc.exe` 旁边的 `data` 目录中，没有该目录时保存在用户目录中。
+便携 ZIP 把设置和状态保存在 `crow.exe` 旁边的 `data` 目录中，没有该目录时保存在用户目录中。
 
 ## 命令行
 
 ```bash
-winc .                  # 打开当前目录
-winc -a .               # 将当前目录添加到当前窗口
-winc file.rs:12:5       # 打开文件并跳到指定的行和列
-winc --wait file        # 等标签页关闭后再退出，例如作为 Git 的编辑器
-cargo build 2>&1 | winc -   # 读取标准输入
+crow .                  # 打开当前目录
+crow -a .               # 将当前目录添加到当前窗口
+crow file.rs:12:5       # 打开文件并跳到指定的行和列
+crow --wait file        # 等标签页关闭后再退出，例如作为 Git 的编辑器
+cargo build 2>&1 | crow -   # 读取标准输入
 ```
 
-Homebrew、Windows 安装包、winget、Scoop，以及 deb、rpm 和 Arch 包会把 `winc` 加入 `PATH`，便携 ZIP 不会。macOS 上在菜单栏选择「Winc → 安装 winc 命令…」，或在命令面板中运行「Shell 命令：安装 winc 命令」；AppImage 请使用命令面板。
+Homebrew、Windows 安装包、winget、Scoop，以及 deb、rpm 和 Arch 包会把 `crow` 加入 `PATH`，便携 ZIP 不会。macOS 上在菜单栏选择「Crow → 安装 crow 命令…」，或在命令面板中运行「Shell 命令：安装 crow 命令」；AppImage 请使用命令面板。
 
-macOS 上的应用由系统启动，不继承 shell 的环境变量；需要保留时使用 `winc --new-instance`。
+macOS 上的应用由系统启动，不继承 shell 的环境变量；需要保留时使用 `crow --new-instance`。
 
 ## 从源代码构建
 
@@ -137,27 +137,27 @@ cargo xtask bench                   # 测启动、内存、滚动，对照性能
 
 在 Windows 上，运行 `cargo test --workspace --locked --no-fail-fast` 测试整个 workspace。
 
-窗口由 winit 管理，绘制和合成由仓库内的 GPU 渲染器执行。运行编辑器和渲染测试需要硬件 GPU，macOS 使用 Metal，Windows 使用 Direct3D 12，Linux 使用 Vulkan。见 [渲染设计与验证规范](design/winc-gpu-rendering.md)。
+窗口由 winit 管理，绘制和合成由仓库内的 GPU 渲染器执行。运行编辑器和渲染测试需要硬件 GPU，macOS 使用 Metal，Windows 使用 Direct3D 12，Linux 使用 Vulkan。见 [渲染设计与验证规范](design/crow-gpu-rendering.md)。
 
 代码按 crate 分层：
 
 | crate | 职责 |
 | --- | --- |
-| `winc-core` | 文本、编辑、撤销、差异等与界面无关的基础 |
-| `winc-syntax` | 语法高亮：语言定义在构建前编译成 DFA 查找表 |
-| `winc-editor` | 文档、文件树、查找、Git、格式化等编辑器逻辑 |
-| `winc-vim` | Vim 模式的无界面部分：按键记法、命令表、命令的解析与求值 |
-| `winc-backend` | 文件系统的访问入口，区分本机路径与远端主机上的路径 |
-| `winc-server` | 运行在远端主机上的服务进程，经 SSH 为本机执行文件操作 |
-| `winc-watch` | 在文件所在的机器上监视目录（WSL 发行版内、远端主机上） |
-| `winc-preview` | 图片、SVG、Markdown、PDF、Word 文档、表格预览 |
-| `winc-typeset` | Markdown 预览的排版 |
-| `winc-pty` | 终端仿真和伪终端的辅助进程 |
-| `winc-config` | 配置和状态文件 |
-| `winc-i18n` | 界面文案（Fluent 语言包） |
-| `winc-version` | 产品版本号，取自 `VERSION` 文件 |
-| `winc-app` | 应用本体：窗口、事件、各个界面 |
-| `winc` | 可执行文件的入口，只调用 `winc-app` |
+| `crow-core` | 文本、编辑、撤销、差异等与界面无关的基础 |
+| `crow-syntax` | 语法高亮：语言定义在构建前编译成 DFA 查找表 |
+| `crow-editor` | 文档、文件树、查找、Git、格式化等编辑器逻辑 |
+| `crow-vim` | Vim 模式的无界面部分：按键记法、命令表、命令的解析与求值 |
+| `crow-backend` | 文件系统的访问入口，区分本机路径与远端主机上的路径 |
+| `crow-server` | 运行在远端主机上的服务进程，经 SSH 为本机执行文件操作 |
+| `crow-watch` | 在文件所在的机器上监视目录（WSL 发行版内、远端主机上） |
+| `crow-preview` | 图片、SVG、Markdown、PDF、Word 文档、表格预览 |
+| `crow-typeset` | Markdown 预览的排版 |
+| `crow-pty` | 终端仿真和伪终端的辅助进程 |
+| `crow-config` | 配置和状态文件 |
+| `crow-i18n` | 界面文案（Fluent 语言包） |
+| `crow-version` | 产品版本号，取自 `VERSION` 文件 |
+| `crow-app` | 应用本体：窗口、事件、各个界面 |
+| `crow` | 可执行文件的入口，只调用 `crow-app` |
 | `xtask` | 开发自动化：测试、基准、打包 |
 
 ## 参与贡献
@@ -166,13 +166,13 @@ cargo xtask bench                   # 测启动、内存、滚动，对照性能
 
 ## 赞助
 
-Winc 免费开源，感谢每一位赞助者。您的支持将持续投入 Winc 的开发与维护。
+Crow 免费开源，感谢每一位赞助者。您的支持将持续投入 Crow 的开发与维护。
 
 - **个人**：爱发电按月支持，或微信扫码赞赏
 - **企业**：接受赞助与合作，来信请注明来意
 - **基础设施**：提供 CI 运行器、服务器等资源
 
-个人赞助请前往官方页面 [winc.si/sponsor](https://winc.si/sponsor)，或：
+个人赞助请前往官方页面 [crow.si/sponsor](https://crow.si/sponsor)，或：
 
 <details>
 <summary>爱发电与微信赞赏码</summary>
@@ -180,7 +180,7 @@ Winc 免费开源，感谢每一位赞助者。您的支持将持续投入 Winc 
 
 爱发电：[afdian.com/a/chenyme](https://afdian.com/a/chenyme)
 
-<img src="https://winc.si/sponsor/wechat.jpg" alt="微信赞赏码" width="220">
+<img src="https://crow.si/sponsor/wechat.jpg" alt="微信赞赏码" width="220">
 
 </details>
 
@@ -190,7 +190,7 @@ Winc 免费开源，感谢每一位赞助者。您的支持将持续投入 Winc 
 
 ## 联系我们
 
-- 网站：[winc.si](https://winc.si)
+- 网站：[crow.si](https://crow.si)
 - 邮箱：[support@deeix.com](mailto:support@deeix.com)
 - Telegram：[t.me/deeix_chat](https://t.me/deeix_chat)
 - QQ 群：260867503
@@ -207,4 +207,4 @@ Winc 免费开源，感谢每一位赞助者。您的支持将持续投入 Winc 
 
 ## 许可证
 
-winc 以 [GNU General Public License v3.0 or later](LICENSE)（GPL-3.0-or-later）授权；0.2.0 之前的版本以 Apache License 2.0 授权。另见 [NOTICE](NOTICE)。
+crow 以 [GNU General Public License v3.0 or later](LICENSE)（GPL-3.0-or-later）授权；0.2.0 之前的版本以 Apache License 2.0 授权。另见 [NOTICE](NOTICE)。

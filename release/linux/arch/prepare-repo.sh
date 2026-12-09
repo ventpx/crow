@@ -15,10 +15,10 @@ done
   fail '用法：bash prepare-repo.sh --tag v<稳定版版本> --out <新目录>'
 [[ ! -e $out && ! -L $out ]] || fail "输出路径已存在 $out"
 
-fingerprint=${WINC_ARCH_SIGNING_FINGERPRINT:-}
-[[ $fingerprint =~ ^[0-9A-F]{40}$ ]] || fail '请设置 WINC_ARCH_SIGNING_FINGERPRINT 为 40 位大写十六进制公钥指纹'
-github_repo=github.com/DEEIX-AI/Winc
-repo=deeix-ai-winc
+fingerprint=${CROW_ARCH_SIGNING_FINGERPRINT:-}
+[[ $fingerprint =~ ^[0-9A-F]{40}$ ]] || fail '请设置 CROW_ARCH_SIGNING_FINGERPRINT 为 40 位大写十六进制公钥指纹'
+github_repo=github.com/DEEIX-AI/Crow
+repo=deeix-ai-crow
 version=${tag#v}-1
 arches=(x86_64 aarch64)
 
@@ -26,7 +26,7 @@ parent=$(dirname -- "$out")
 mkdir -p -- "$parent"
 parent=$(cd -- "$parent" && pwd -P)
 out="$parent/$(basename -- "$out")"
-workdir=$(mktemp -d -- "$parent/.winc-arch.XXXXXXXX")
+workdir=$(mktemp -d -- "$parent/.crow-arch.XXXXXXXX")
 trap 'rm -rf -- "$workdir"' EXIT
 stage="$workdir/arch"
 mkdir -p -- "$stage"
@@ -36,17 +36,17 @@ published=$(gh release view "$tag" --repo "$github_repo" --json isDraft,isPrerel
 [[ $published == true ]] || fail "$tag 必须是已正式发布的稳定版"
 gh release download "$tag" --repo "$github_repo" --dir "$workdir" --pattern SHA256SUMS
 
-gpg --batch --armor --export-options export-minimal --export "$fingerprint" > "$stage/winc-arch.asc"
+gpg --batch --armor --export-options export-minimal --export "$fingerprint" > "$stage/crow-arch.asc"
 mkdir -m 0700 "$workdir/verify"
 verify_gpg=(gpg --no-options --homedir "$workdir/verify" --batch --no-auto-key-retrieve --no-auto-key-import)
-"${verify_gpg[@]}" --import "$stage/winc-arch.asc"
+"${verify_gpg[@]}" --import "$stage/crow-arch.asc"
 exported=$("${verify_gpg[@]}" --with-colons --list-keys |
   awk -F: '$1 == "pub" {primary=1} $1 == "fpr" && primary {print $10; primary=0}')
 [[ $exported == "$fingerprint" ]] || fail '导出的公钥指纹不符'
 
 for arch in "${arches[@]}"; do
-  package="winc-$version-$arch.pkg.tar.zst"
-  base_url="https://winc.si/releases/arch/$arch"
+  package="crow-$version-$arch.pkg.tar.zst"
+  base_url="https://crow.si/releases/arch/$arch"
   mkdir -p -- "$stage/$arch"
   gh release download "$tag" --repo "$github_repo" --dir "$stage/$arch" --pattern "$package"
 
@@ -56,7 +56,7 @@ for arch in "${arches[@]}"; do
     [[ $hash =~ ^[0-9a-f]{64}$ ]] || fail "SHA256SUMS 缺少唯一且有效的 $package 校验值"
     printf '%s  %s\n' "$hash" "$package" | sha256sum --check --strict -
     metadata=$(bsdtar -xOf "$package" .PKGINFO)
-    [[ $(awk -F ' = ' '$1 == "pkgname" {print $2}' <<< "$metadata") == winc &&
+    [[ $(awk -F ' = ' '$1 == "pkgname" {print $2}' <<< "$metadata") == crow &&
        $(awk -F ' = ' '$1 == "pkgver" {print $2}' <<< "$metadata") == "$version" &&
        $(awk -F ' = ' '$1 == "arch" {print $2}' <<< "$metadata") == "$arch" ]] ||
       fail "$package 的包名、版本或架构不符"
@@ -99,7 +99,7 @@ for arch in "${arches[@]}"; do
   )
 done
 
-sed "s/@WINC_ARCH_SIGNING_FINGERPRINT@/$fingerprint/" \
+sed "s/@CROW_ARCH_SIGNING_FINGERPRINT@/$fingerprint/" \
   "$(dirname "$0")/install-arch.sh" > "$stage/install-arch.sh"
 bash -n "$stage/install-arch.sh"
 mv --no-clobber --no-target-directory -- "$stage" "$out"

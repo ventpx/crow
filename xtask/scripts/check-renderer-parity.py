@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare Winc CPU and GPU PNG snapshots and require a GPU execution marker."""
+"""Compare Crow CPU and GPU PNG snapshots and require a GPU execution marker."""
 
 import argparse
 import hashlib
@@ -10,13 +10,13 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-GPU_MARKER = "winc: completed GPU offscreen render"
+GPU_MARKER = "crow: completed GPU offscreen render"
 
 
 def capture(command, output, test_filter):
     output.mkdir()
-    env = dict(os.environ, WINC_FRAME_LOG="1", WINC_SNAPSHOT_DIR=str(output))
-    env.pop("WINC_RENDERER", None)
+    env = dict(os.environ, CROW_FRAME_LOG="1", CROW_SNAPSHOT_DIR=str(output))
+    env.pop("CROW_RENDERER", None)
     log_path = output / "run.log"
     with log_path.open("w", encoding="utf-8") as log:
         status = subprocess.run(
@@ -50,23 +50,23 @@ def compare(expected, actual, label):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--test-binary", type=Path, help="Prebuilt winc-app test executable")
+    parser.add_argument("--test-binary", type=Path, help="Prebuilt crow-app test executable")
     parser.add_argument(
-        "--reference-binary", type=Path, required=True, help="Original CPU winc-app test executable"
+        "--reference-binary", type=Path, required=True, help="Original CPU crow-app test executable"
     )
     parser.add_argument("--test-filter", default="app::snapshot::shots")
     parser.add_argument("--output", type=Path, help="New directory for snapshots and logs")
     args = parser.parse_args()
 
     try:
-        output = args.output.resolve() if args.output else Path(tempfile.mkdtemp(prefix="winc-parity-"))
+        output = args.output.resolve() if args.output else Path(tempfile.mkdtemp(prefix="crow-parity-"))
         if args.output:
             output.mkdir(parents=True)
         print(f"Snapshots and logs: {output}", flush=True)
         command = (
             [str(args.test_binary.resolve(strict=True))]
             if args.test_binary
-            else ["cargo", "test", "--locked", "-p", "winc-app", "--lib"]
+            else ["cargo", "test", "--locked", "-p", "crow-app", "--lib"]
         )
         if not args.test_binary:
             command.append("--")

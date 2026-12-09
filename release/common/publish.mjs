@@ -71,7 +71,7 @@ function existingDraft(releases, tag) {
 }
 
 function releaseNotes(version) {
-  const stem = `Winc-${version}`;
+  const stem = `Crow-${version}`;
   const archX64 = releaseAssets("linux-x64", version).find((asset) => asset.directory === "arch");
   const archArm64 = releaseAssets("linux-arm64", version).find((asset) => asset.directory === "arch");
   return `### ⏬ Download
@@ -89,7 +89,7 @@ ${archX64 ? `| Arch Linux · x86_64 | \`${archX64.name}\` |\n` : ""}${archArm64 
 | Windows · ARM64 · MSI | \`${stem}-windows-arm64.msi\` |
 | Windows · ARM64 · Portable | \`${stem}-windows-arm64-portable.zip\` |
 
-Checksums are in \`SHA256SUMS\`. The signed \`appcast-*.xml\` files are the in-app update feeds deployed to winc.si, and the \`winc-server-*\` files are the remote servers Winc downloads from there for SSH hosts.
+Checksums are in \`SHA256SUMS\`. The signed \`appcast-*.xml\` files are the in-app update feeds deployed to crow.si, and the \`crow-server-*\` files are the remote servers Crow downloads from there for SSH hosts.
 `;
 }
 

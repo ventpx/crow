@@ -1,4 +1,4 @@
-//! 构建远端服务进程（`winc-server`）。
+//! 构建远端服务进程（`crow-server`）。
 //!
 //! 服务进程与安装包所在的系统无关：连接时按远端主机的系统上传对应的一个。发布时它们不放进
 //! 安装包，而是作为单独的发布文件，应用按需下载（见 `release/common/servers.mjs`）；自己构建的
@@ -20,12 +20,12 @@ use crate::{root, run};
 /// 主机上是 `Windows-` 加上架构（`x86_64`、`aarch64`），与 `uname` 无关。文件名不带 `.exe`：
 /// 上传到 Windows 主机时才加上。
 pub const PROGRAMS: [(&str, &str); 6] = [
-    ("x86_64-unknown-linux-musl", "winc-server-Linux-x86_64"),
-    ("aarch64-unknown-linux-musl", "winc-server-Linux-aarch64"),
-    ("aarch64-apple-darwin", "winc-server-Darwin-arm64"),
-    ("x86_64-apple-darwin", "winc-server-Darwin-x86_64"),
-    ("x86_64-pc-windows-msvc", "winc-server-Windows-x86_64"),
-    ("aarch64-pc-windows-msvc", "winc-server-Windows-aarch64"),
+    ("x86_64-unknown-linux-musl", "crow-server-Linux-x86_64"),
+    ("aarch64-unknown-linux-musl", "crow-server-Linux-aarch64"),
+    ("aarch64-apple-darwin", "crow-server-Darwin-arm64"),
+    ("x86_64-apple-darwin", "crow-server-Darwin-x86_64"),
+    ("x86_64-pc-windows-msvc", "crow-server-Windows-x86_64"),
+    ("aarch64-pc-windows-msvc", "crow-server-Windows-aarch64"),
 ];
 
 /// 构建好的程序所在的目录，打包脚本从这里取用。
@@ -93,7 +93,7 @@ pub fn build(only: &[String]) -> Result<PathBuf, String> {
         run(Command::new("rustup").args(["target", "add", target]))?;
         let mut command = Command::new(env!("CARGO"));
         command
-            .args(["build", "--release", "--locked", "-p", "winc-server"])
+            .args(["build", "--release", "--locked", "-p", "crow-server"])
             .args(["--target", target])
             .current_dir(root());
         if static_musl(target) {
@@ -101,8 +101,8 @@ pub fn build(only: &[String]) -> Result<PathBuf, String> {
         }
         run(&mut command)?;
         let file = match needs_windows(target) {
-            true => "winc-server.exe",
-            false => "winc-server",
+            true => "crow-server.exe",
+            false => "crow-server",
         };
         let program = root()
             .join("target")
@@ -153,20 +153,20 @@ mod tests {
         };
         assert_eq!(
             chosen(&["darwin"]),
-            ["winc-server-Darwin-arm64", "winc-server-Darwin-x86_64"]
+            ["crow-server-Darwin-arm64", "crow-server-Darwin-x86_64"]
         );
         assert_eq!(
             chosen(&["aarch64", "MUSL"]),
             [
-                "winc-server-Linux-x86_64",
-                "winc-server-Linux-aarch64",
-                "winc-server-Darwin-arm64",
-                "winc-server-Windows-aarch64"
+                "crow-server-Linux-x86_64",
+                "crow-server-Linux-aarch64",
+                "crow-server-Darwin-arm64",
+                "crow-server-Windows-aarch64"
             ]
         );
         assert_eq!(
             chosen(&["windows"]),
-            ["winc-server-Windows-x86_64", "winc-server-Windows-aarch64"]
+            ["crow-server-Windows-x86_64", "crow-server-Windows-aarch64"]
         );
         assert!(chosen(&["nowhere"]).is_empty());
         assert_eq!(chosen(&[]).len(), PROGRAMS.len());

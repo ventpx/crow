@@ -1,9 +1,9 @@
-// The remote servers: Winc uploads one of them to an SSH host. They are not inside the packages;
-// each build records them in WINC_REMOTE_SERVERS (system, size and SHA-256), and the app downloads
-// the one a host needs from the update channel, as `winc-server-<version>-<system>`.
+// The remote servers: Crow uploads one of them to an SSH host. They are not inside the packages;
+// each build records them in CROW_REMOTE_SERVERS (system, size and SHA-256), and the app downloads
+// the one a host needs from the update channel, as `crow-server-<version>-<system>`.
 //
 //   node release/common/servers.mjs manifest --dir target/remote-server
-//     Prints WINC_REMOTE_SERVERS=... and, on GitHub Actions, adds it to the job's environment, so
+//     Prints CROW_REMOTE_SERVERS=... and, on GitHub Actions, adds it to the job's environment, so
 //     the build that follows records the servers.
 //   node release/common/servers.mjs stage --dir target/remote-server --out <release assets>
 //     Copies the servers under their release file names.
@@ -20,10 +20,10 @@ export const serverSystems = [
   "Windows-x86_64", "Windows-aarch64",
 ];
 
-export const serverAsset = (version, system) => `winc-server-${version}-${system}`;
+export const serverAsset = (version, system) => `crow-server-${version}-${system}`;
 
 function built(dir, system) {
-  const file = join(dir, `winc-server-${system}`);
+  const file = join(dir, `crow-server-${system}`);
   requireFile(file);
   return file;
 }
@@ -51,7 +51,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const value = (flag) => args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined;
     if (!value("--dir")) throw new Error("missing --dir");
     if (command === "manifest") {
-      const line = `WINC_REMOTE_SERVERS=${manifest(value("--dir"))}`;
+      const line = `CROW_REMOTE_SERVERS=${manifest(value("--dir"))}`;
       console.log(line);
       if (process.env.GITHUB_ENV) appendFileSync(process.env.GITHUB_ENV, `${line}\n`);
     } else if (command === "stage") {

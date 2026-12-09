@@ -539,12 +539,12 @@ impl Renderer {
         background: Color,
         fonts: FontSystem,
     ) -> Result<Renderer, Error> {
-        let presenter = winc_gpu_platform::Presenter::new(window.clone())
+        let presenter = crow_gpu_platform::Presenter::new(window.clone())
             .map_err(|e| Error::Surface(e.to_string()))?;
-        if std::env::var_os("WINC_FRAME_LOG").is_some() {
+        if std::env::var_os("CROW_FRAME_LOG").is_some() {
             let adapter = presenter.adapter_info();
             eprintln!(
-                "winc: GPU surface uses {:?} ({})",
+                "crow: GPU surface uses {:?} ({})",
                 adapter.backend, adapter.name
             );
         }
@@ -558,7 +558,7 @@ impl Renderer {
         window: Arc<Window>,
         background: Color,
         fonts: FontSystem,
-        presenter: winc_gpu_platform::Presenter,
+        presenter: crow_gpu_platform::Presenter,
     ) -> Renderer {
         let scale = window.scale_factor() as f32;
         let target = crate::gpu::window::Target::new(window, presenter);
@@ -699,7 +699,7 @@ impl Renderer {
     /// how text is drawn, and a [wallpaper](Self::set_wallpaper) does not show. Canvases keep
     /// alpha, so a frame is drawn once, whatever it changes.
     ///
-    /// Offscreen targets retain alpha. Native Winc windows use an opaque swap chain.
+    /// Offscreen targets retain alpha. Native Crow windows use an opaque swap chain.
     ///
     /// # Examples
     ///

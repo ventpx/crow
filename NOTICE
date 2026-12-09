@@ -1,16 +1,16 @@
-winc
+crow
 Copyright 2026 Chenyme and DEEIX AI
 
 This product is licensed under the GNU General Public License, version 3 or (at
 your option) any later version. See the LICENSE file for the full license text.
 Versions before 0.2.0 were released under the Apache License, Version 2.0.
 
-Website: https://winc.si
-Source: https://github.com/DEEIX-AI/Winc
+Website: https://crow.si
+Source: https://github.com/DEEIX-AI/Crow
 
 CPUI
 
-Winc is built with CPUI (https://github.com/DEEIX-AI/cpui), used through the
+Crow is built with CPUI (https://github.com/DEEIX-AI/cpui), used through the
 cpui-render and cpui-icons crates. CPUI is licensed under the Apache License,
 Version 2.0, and carries the following notice:
 

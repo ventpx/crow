@@ -89,7 +89,7 @@ jobs:
             exit 0
           fi
           remote="$(git diff --name-only "${BASE}...${HEAD}" -- \
-            crates/winc-backend/src/remote.rs crates/winc-backend/src/remote/ crates/winc-server/ \
+            crates/crow-backend/src/remote.rs crates/crow-backend/src/remote/ crates/crow-server/ \
             .github/workflows/ci.yml)"
           echo "remote=$([[ -n "${remote}" ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           code="$(git diff --name-only "${BASE}...${HEAD}" -- . \
@@ -240,7 +240,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           ./release/windows/conpty.ps1 -Destination target/debug
-          cargo test -p winc-pty --test windows --locked --no-fail-fast
+          cargo test -p crow-pty --test windows --locked --no-fail-fast
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Remove-Item target/debug/conpty.dll, target/debug/OpenConsole.exe
 
@@ -255,7 +255,7 @@ jobs:
         timeout-minutes: 10
         shell: pwsh
         env:
-          WINC_TEST_SSH_TARGET: winc-test
+          CROW_TEST_SSH_TARGET: crow-test
         run: |
           $ErrorActionPreference = 'Stop'
           if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) {
@@ -268,7 +268,7 @@ jobs:
           $keys = "$env:ProgramData\ssh\administrators_authorized_keys"
           Copy-Item (Join-Path $ssh id_ed25519.pub) $keys
           icacls $keys /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F' | Out-Null
-          "Host winc-test`n  HostName localhost`n  StrictHostKeyChecking accept-new`n" |
+          "Host crow-test`n  HostName localhost`n  StrictHostKeyChecking accept-new`n" |
             Set-Content (Join-Path $ssh config)
           $settings = 'HKLM:\SOFTWARE\OpenSSH'
           if (-not (Test-Path $settings)) { New-Item $settings | Out-Null }
@@ -288,8 +288,8 @@ jobs:
             cargo test --workspace --test windows_host --locked -- --ignored
             if ($LASTEXITCODE -ne 0) {
               $failed += $name
-              # What reached the host: a partial upload is left as winc-server.exe.<pid>.
-              Get-ChildItem (Join-Path $HOME .winc-server-test) -Recurse -File -ErrorAction Ignore |
+              # What reached the host: a partial upload is left as crow-server.exe.<pid>.
+              Get-ChildItem (Join-Path $HOME .crow-server-test) -Recurse -File -ErrorAction Ignore |
                 Format-Table Directory, Name, Length -AutoSize | Out-String | Write-Host
             }
             Write-Host '::endgroup::'
