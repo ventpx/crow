@@ -20,6 +20,7 @@ mod bitmap;
 mod css;
 mod dtd;
 mod filter;
+mod gpu;
 mod masking;
 mod paint;
 mod render;
