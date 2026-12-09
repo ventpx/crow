@@ -19,6 +19,7 @@ pub(super) struct FrameTiming {
     pub encode: Duration,
     pub submit: Duration,
     pub present: Duration,
+    pub upload_bytes: u64,
 }
 
 impl FrameTiming {
@@ -28,6 +29,7 @@ impl FrameTiming {
         eprintln!(
             "CROW gpu_frame={serial} size={}x{} gpu_status={status} \
              acquire_us={:.3} record_us={:.3} encode_us={:.3} submit_us={:.3} present_us={:.3} \
+             upload_bytes={} \
              raster_gpu_us={raster:.3} blit_gpu_us={blit:.3} frame_gpu_us={:.3}",
             self.size.0,
             self.size.1,
@@ -36,6 +38,7 @@ impl FrameTiming {
             us(self.encode),
             us(self.submit),
             us(self.present),
+            self.upload_bytes,
             raster + blit,
         );
     }
@@ -124,7 +127,6 @@ impl Timing {
                 slot.readback.unmap();
                 gpu_time(ticks, queries.ns_per_tick)
             } else {
-                slot.readback.unmap();
                 None
             };
             frame.log(serial, if gpu.is_some() { "ok" } else { "invalid" }, gpu);

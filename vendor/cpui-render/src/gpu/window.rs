@@ -17,6 +17,7 @@ pub(crate) struct Target {
     pub scene: Scene,
     canvas: Option<Canvas>,
     blit: wgpu::RenderPipeline,
+    blit_bindings: Option<((u32, u32), wgpu::BindGroup)>,
     timing: Option<Timing>,
 }
 
@@ -56,6 +57,7 @@ impl Target {
             scene: Scene::default(),
             canvas: None,
             blit,
+            blit_bindings: None,
             timing,
         }
     }
@@ -97,29 +99,45 @@ impl Target {
             .timing
             .as_ref()
             .and_then(|timing| timing.begin(&mut encoder));
-        if !canvas.encode(&self.scene, device, &mut encoder) {
+        let queue = self.platform.queue();
+        if !canvas.encode_with_queue(&self.scene, device, queue, &mut encoder) {
             return false;
         }
         let view = self.platform.view(&frame);
-        let dimensions = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("CPUI presentation width"),
-            contents: bytemuck::cast_slice(&[width, height, 0, 0]),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        let resources = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("CPUI presentation inputs"),
-            layout: &self.blit.get_bind_group_layout(0),
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: canvas.pixels().as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: dimensions.as_entire_binding(),
-                },
-            ],
-        });
+        let size = (width, height);
+        let mut presentation_upload = 0;
+        if self
+            .blit_bindings
+            .as_ref()
+            .is_none_or(|(old, _)| *old != size)
+        {
+            let dimensions = [width, height, 0, 0];
+            presentation_upload = std::mem::size_of_val(&dimensions) as u64;
+            let dimensions = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("CPUI presentation dimensions"),
+                contents: bytemuck::bytes_of(&dimensions),
+                usage: wgpu::BufferUsages::UNIFORM,
+            });
+            let resources = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("CPUI presentation inputs"),
+                layout: &self.blit.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: canvas.pixels().as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: dimensions.as_entire_binding(),
+                    },
+                ],
+            });
+            self.blit_bindings = Some((size, resources));
+        }
+        let (_, resources) = self
+            .blit_bindings
+            .as_ref()
+            .expect("blit resources initialized");
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("CPUI window blit"),
@@ -139,7 +157,7 @@ impl Target {
                 occlusion_query_set: None,
             });
             pass.set_pipeline(&self.blit);
-            pass.set_bind_group(0, &resources, &[]);
+            pass.set_bind_group(0, resources, &[]);
             pass.draw(0..3, 0..1);
         }
         if let Some((slot, timing)) = sample.zip(self.timing.as_ref()) {
@@ -147,7 +165,7 @@ impl Target {
         }
         let frame_commands = encoder.finish();
         let after_encode = encode_started.map(|start| (start.elapsed(), Instant::now()));
-        self.platform.queue().submit([frame_commands]);
+        queue.submit([frame_commands]);
         let after_submit =
             after_encode.map(|(encode, start)| (encode, start.elapsed(), Instant::now()));
         self.platform.present(frame);
@@ -157,12 +175,13 @@ impl Target {
             timing.submitted(
                 sample,
                 FrameTiming {
-                    size: (width, height),
+                    size,
                     acquire,
                     record,
                     encode,
                     submit,
                     present: start.elapsed(),
+                    upload_bytes: canvas.upload_bytes() + presentation_upload,
                 },
             );
         }
