@@ -1,19 +1,14 @@
 //! 编辑区右侧的缩略图：按语法颜色绘制微缩字形，半透明的滑块标出当前显示的范围。
 //!
 //! 只绘制缩略图容纳得下的行；文档长于缩略图时，缩略图随滚动位置按比例移动。自动换行时每个显示行
-//! 各占一行；按整行断开的长行只读取缩略图范围内的若干段。每个显示行栅格化成位图后按文档行缓存，
-//! 滚动时只绘制新出现的行。
+//! 各占一行；按整行断开的长行只读取缩略图范围内的若干段。缓存每行的字形与语法类别，由窗口的 Frame 绘制。
 
 use std::collections::HashMap;
-use std::rc::Rc;
 
 use winc_editor::panes::PaneId;
 use winc_syntax::{Token, TokenContext};
 
 use super::*;
-use raster::{Geometry, Raster};
-
-mod raster;
 
 /// 微缩文字的字体大小（逻辑像素）。
 const FONT_SIZE: f32 = 2.0;
@@ -26,16 +21,13 @@ const SLIDER_RADIUS: f32 = 3.0;
 /// 注释字形的不透明度（0 到 1）。
 const COMMENT_OPACITY: f32 = 0.85;
 
-/// 缩略图跨帧复用的内容：窗口内共用的微缩字形，以及每个窗格各自的行位图。
+/// 缩略图跨帧复用的内容：每个窗格可见行的字形位置与语法类别。
 ///
-/// 字体、缩放比例或配色改变时全部丢弃。
+/// 字体更新时清除缓存。
 #[derive(Default)]
 pub(crate) struct MinimapCache {
     panes: HashMap<PaneId, MinimapRows>,
     font_revision: u64,
-    scale: f32,
-    palette: Option<Arc<Palette>>,
-    raster: Option<Raster>,
 }
 
 impl MinimapCache {
@@ -50,24 +42,9 @@ impl MinimapCache {
         }
     }
 
-    /// 只保留仍然存在的窗格 `alive` 的行位图。
+    /// 只保留仍然存在的窗格 `alive` 的行缓存。
     pub(crate) fn retain_panes(&mut self, alive: &[PaneId]) {
         self.panes.retain(|pane, _| alive.contains(pane));
-    }
-
-    /// 按缩放比例 `scale` 和当前配色准备字形的栅格化；两者之一改变时重建，并丢弃各窗格的行位图。
-    fn prepare(&mut self, palette: &Arc<Palette>, config: &winc_config::Config, scale: f32) {
-        if self.scale != scale
-            || self
-                .palette
-                .as_ref()
-                .is_none_or(|old| !Arc::ptr_eq(old, palette))
-        {
-            self.scale = scale;
-            self.palette = Some(Arc::clone(palette));
-            self.raster = Raster::new(scale, palette.frame_bg, &crate::app::font_set(config));
-            self.panes.clear();
-        }
     }
 
     #[cfg(test)]
@@ -76,15 +53,13 @@ impl MinimapCache {
     }
 }
 
-/// 一个窗格的缩略图行：按文档行号缓存的绘制内容，以及拼成整个缩略图的像素缓冲区。
+/// 一个窗格的缩略图行：按文档行号缓存的字形与位置。
 #[derive(Default)]
 struct MinimapRows {
     key: Option<RowsKey>,
     revision: u64,
     line_count: usize,
     rows: HashMap<usize, CachedRow>,
-    pixels: Vec<u8>,
-    last_bitmap: Option<(Vec<MinimapGlyph>, Rc<[u8]>)>,
     #[cfg(test)]
     prepared: usize,
 }
@@ -99,7 +74,6 @@ struct RowsKey {
     delimiter: Option<char>,
     /// 自动换行的（断行宽度，Tab 宽度）：改变时各行的分段随之改变。
     wrap: Option<(usize, usize)>,
-    geometry: Geometry,
 }
 
 impl MinimapRows {
@@ -110,7 +84,6 @@ impl MinimapRows {
         if self.key.as_ref() != Some(&key) {
             self.key = Some(key);
             self.rows.clear();
-            self.last_bitmap = None;
         } else if self.revision != doc.revision {
             let start = doc.unchanged_lines_since(self.revision);
             let end = doc
@@ -134,14 +107,7 @@ struct CachedRow {
     revision: u64,
     context: Option<TokenContext>,
     tokens: Box<[Token]>,
-    parts: Vec<RowInk>,
-}
-
-/// 一行的绘制内容：空行、逐字绘制的字形（无法栅格化时），或栅格化好的行位图。
-enum RowInk {
-    Blank,
-    Glyphs(Vec<MinimapGlyph>),
-    Bitmap(Rc<[u8]>),
+    parts: Vec<Box<[MinimapGlyph]>>,
 }
 
 /// 缩略图中一个字符的内容、显示列、占用列数及语法类别。
@@ -157,11 +123,8 @@ struct MinimapGlyph {
 ///
 /// 远大于缩略图通常可同时显示的行数，连续滚动时不会反复清空。
 const ROWS_MAX: usize = 4096;
-/// 每个窗格的位图和着色范围共用 4 MiB，超出时只保留当前显示的行。
-///
-/// 一行位图是缩略图宽度乘行高的 RGBA 像素，2 倍缩放下约 2 KiB；4 MiB 约容纳两千行，远多于
-/// 缩略图一次显示的行数，又不随缩放比例或缩略图宽度增大而无限增长。
-const BITMAP_BYTES: usize = 4 << 20;
+/// 每个窗格的字形、显示段和着色范围共用的缓存预算。
+const CACHE_BYTES: usize = 4 << 20;
 
 /// 绘制缩略图；当前布局没有缩略图时不执行任何操作。
 ///
@@ -240,16 +203,7 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
     };
 
     let cache = &mut *app.caches.minimap.borrow_mut();
-    cache.prepare(&app.palette, &app.config, scale);
-    let mut raster = cache.raster.as_mut();
     let rows = cache.panes.entry(app.editor.panes.focused).or_default();
-    let image_x = (area.x * scale).floor();
-    let geometry = Geometry {
-        width: ((area.right() * scale).ceil() - image_x) as usize,
-        height: row_pixels as usize,
-        text_x: text_x * scale - image_x,
-        baseline: baseline_px as i32,
-    };
     rows.sync_document(
         doc,
         RowsKey {
@@ -259,29 +213,27 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
             language: language.id,
             delimiter,
             wrap: doc.wrap_width(),
-            geometry,
         },
     );
     // 后台断行完成前各行的分段还会改变：这期间的行只绘制，不缓存。
     let keep = !doc.wrap_pending();
-    let row_bytes = geometry.width * geometry.height * 4;
-    let max_rows = (BITMAP_BYTES / row_bytes).min(ROWS_MAX).max(shown);
-    let (parts, token_bytes) = rows.rows.values().fold((0, 0), |(parts, bytes), row| {
-        (
-            parts + row.parts.len(),
-            bytes + std::mem::size_of_val(row.tokens.as_ref()),
-        )
-    });
-    if parts > max_rows || parts * row_bytes + token_bytes > BITMAP_BYTES.max(shown * row_bytes) {
+    let mut bytes = 0;
+    let mut parts = 0;
+    for row in rows.rows.values() {
+        parts += row.parts.len();
+        bytes += std::mem::size_of_val(row.tokens.as_ref())
+            + std::mem::size_of_val(row.parts.as_slice());
+        bytes += row
+            .parts
+            .iter()
+            .map(|glyphs| std::mem::size_of_val(glyphs.as_ref()))
+            .sum::<usize>();
+    }
+    if parts > ROWS_MAX.max(shown) || bytes > CACHE_BYTES {
         rows.rows
             .retain(|line, _| segments.iter().any(|range| range.contains(line)));
     }
-    if raster.is_some() {
-        rows.pixels.resize(row_bytes * shown, 0);
-        rows.pixels.fill(0);
-    }
-    // 从显示行 `top` 起绘制一行的各段：行位图拷进整个缩略图的像素，其余逐字绘制。
-    let paint = |frame: &mut Frame<'_>, pixels: &mut [u8], parts: &[RowInk], top: usize| {
+    let paint = |frame: &mut Frame<'_>, parts: &[Box<[MinimapGlyph]>], top: usize| {
         for (part, ink) in parts.iter().enumerate() {
             let row = top + part;
             let y = row_y(row);
@@ -291,14 +243,7 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
             if y >= area.bottom() {
                 break;
             }
-            match ink {
-                RowInk::Blank => {}
-                RowInk::Glyphs(glyphs) => draw(frame, y, glyphs),
-                RowInk::Bitmap(bitmap) => {
-                    let start = (row - first) * row_bytes;
-                    pixels[start..start + bitmap.len()].copy_from_slice(bitmap);
-                }
-            }
+            draw(frame, y, ink);
         }
     };
 
@@ -315,7 +260,7 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
                 && (delimiter.is_some()
                     || row.context.is_some() && context.is_none_or(|now| row.context == Some(now)))
             {
-                paint(frame, &mut rows.pixels, &row.parts, top);
+                paint(frame, &row.parts, top);
                 continue;
             }
             let read_chars = |doc: &winc_editor::Document, chars: &mut Vec<char>| {
@@ -345,7 +290,7 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
             {
                 row.revision = doc.revision;
                 row.context = context;
-                paint(frame, &mut rows.pixels, &row.parts, top);
+                paint(frame, &row.parts, top);
                 continue;
             }
             if !capped {
@@ -406,26 +351,13 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
                         row_glyphs.push(glyph);
                     },
                 );
-                parts.push(match raster.as_deref_mut().filter(|_| cached) {
-                    None => RowInk::Glyphs(row_glyphs),
-                    Some(_) if row_glyphs.is_empty() => RowInk::Blank,
-                    Some(raster) => {
-                        #[cfg(test)]
-                        {
-                            rows.prepared += 1;
-                        }
-                        // 相邻的相同行（例如重复的代码）共用一份位图。
-                        let (previous, bitmap) =
-                            rows.last_bitmap.get_or_insert_with(Default::default);
-                        if *previous != row_glyphs {
-                            *bitmap = raster.row(geometry, font, glyph_cell, p, &row_glyphs);
-                            *previous = row_glyphs;
-                        }
-                        RowInk::Bitmap(Rc::clone(bitmap))
-                    }
-                });
+                #[cfg(test)]
+                if cached && !row_glyphs.is_empty() {
+                    rows.prepared += 1;
+                }
+                parts.push(row_glyphs.into_boxed_slice());
             }
-            paint(frame, &mut rows.pixels, &parts, top + first_part);
+            paint(frame, &parts, top + first_part);
             if cached {
                 rows.rows.insert(
                     line,
@@ -442,15 +374,6 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
                 );
             }
         }
-    }
-    if raster.is_some() {
-        frame.pixels(
-            (image_x / scale, area.y),
-            geometry.width as u32,
-            (geometry.height * shown) as u32,
-            &rows.pixels,
-            area,
-        );
     }
 }
 
