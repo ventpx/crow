@@ -259,7 +259,9 @@ impl FontSystem {
     /// ```
     pub fn caret_x(&self, font: Font, text: &str, dir: Direction, index: usize) -> f32 {
         let (kind, style, size) = font.parts();
-        self.0.borrow_mut().caret_x(kind, style, size, text, dir, index)
+        self.0
+            .borrow_mut()
+            .caret_x(kind, style, size, text, dir, index)
     }
 
     /// Returns the byte index whose caret is nearest `x`, as [`Frame::index_at`] does, for hit
@@ -280,7 +282,9 @@ impl FontSystem {
     /// ```
     pub fn index_at(&self, font: Font, text: &str, dir: Direction, x: f32) -> usize {
         let (kind, style, size) = font.parts();
-        self.0.borrow_mut().index_at(kind, style, size, text, dir, x)
+        self.0
+            .borrow_mut()
+            .index_at(kind, style, size, text, dir, x)
     }
 
     /// Passes the left and right edge of each stretch of the selected bytes `range` to `span`,
@@ -310,7 +314,9 @@ impl FontSystem {
         span: impl FnMut(f32, f32),
     ) {
         let (kind, style, size) = font.parts();
-        self.0.borrow_mut().spans(kind, style, size, text, dir, range, span);
+        self.0
+            .borrow_mut()
+            .spans(kind, style, size, text, dir, range, span);
     }
 }
 
@@ -347,13 +353,17 @@ fn plan(
     }
     let changes = || missed.iter().flatten();
     let mut region = damage;
-    let mut moves = moved.iter().chain(changes().filter_map(|c| c.moved.as_ref()));
+    let mut moves = moved
+        .iter()
+        .chain(changes().filter_map(|c| c.moved.as_ref()));
     let shared = match moves.next() {
         Some(&(first, _)) if !wall && moves.all(|&(rect, _)| rect == first) => {
             Some(first.intersect(all))
         }
         Some(_) => {
-            let moved = moved.iter().chain(changes().filter_map(|c| c.moved.as_ref()));
+            let moved = moved
+                .iter()
+                .chain(changes().filter_map(|c| c.moved.as_ref()));
             moved.for_each(|&(rect, _)| region.add(rect));
             None
         }
@@ -436,6 +446,11 @@ fn thread_count(threads: usize, pixels: usize) -> usize {
 
 pub(crate) enum Target {
     Window(Arc<Window>, Presenter),
+    #[cfg(all(
+        feature = "gpu",
+        any(target_os = "macos", target_os = "windows", target_os = "linux")
+    ))]
+    Gpu(Box<crate::gpu::window::Target>),
     Image(Images),
 }
 
@@ -566,6 +581,22 @@ impl Renderer {
         ))
     }
 
+    /// Creates a renderer for a hardware GPU presenter already bound to `window`.
+    #[cfg(all(
+        feature = "gpu",
+        any(target_os = "macos", target_os = "windows", target_os = "linux")
+    ))]
+    pub fn with_gpu_font_system(
+        window: Arc<Window>,
+        background: Color,
+        fonts: FontSystem,
+        presenter: winc_gpu_platform::Presenter,
+    ) -> Renderer {
+        let scale = window.scale_factor() as f32;
+        let target = crate::gpu::window::Target::new(window, presenter);
+        Self::with_target(Target::Gpu(Box::new(target)), fonts, scale, background)
+    }
+
     /// Returns the fonts and glyph cache: what measures text outside a frame, and what a
     /// renderer created later may share ([`Self::with_font_system`], given a clone).
     pub fn font_system(&self) -> &FontSystem {
@@ -641,6 +672,11 @@ impl Renderer {
     fn with_target(target: Target, fonts: FontSystem, scale: f32, background: Color) -> Renderer {
         let text_antialias = match target {
             Target::Window(..) => TextAntialias::System,
+            #[cfg(all(
+                feature = "gpu",
+                any(target_os = "macos", target_os = "windows", target_os = "linux")
+            ))]
+            Target::Gpu(_) => TextAntialias::System,
             Target::Image(_) => TextAntialias::Grayscale,
         };
         Renderer {
@@ -696,6 +732,11 @@ impl Renderer {
     pub fn snapshot(&self) -> Option<&Snapshot> {
         match &self.target {
             Target::Window(..) => None,
+            #[cfg(all(
+                feature = "gpu",
+                any(target_os = "macos", target_os = "windows", target_os = "linux")
+            ))]
+            Target::Gpu(_) => None,
             Target::Image(images) => Some(&images.images[images.last]),
         }
     }
@@ -730,6 +771,11 @@ impl Renderer {
     pub fn set_transparent(&mut self, transparent: bool) {
         let transparent = match &mut self.target {
             Target::Window(_, presenter) => presenter.set_transparent(transparent),
+            #[cfg(all(
+                feature = "gpu",
+                any(target_os = "macos", target_os = "windows", target_os = "linux")
+            ))]
+            Target::Gpu(_) => false,
             Target::Image(_) => transparent,
         };
         self.stale |= transparent != self.transparent;
@@ -892,6 +938,18 @@ impl Renderer {
 
     /// Updates the size and scale factor; call when either changes. Does nothing offscreen.
     pub fn resize(&mut self) {
+        #[cfg(all(
+            feature = "gpu",
+            any(target_os = "macos", target_os = "windows", target_os = "linux")
+        ))]
+        if let Target::Gpu(target) = &mut self.target {
+            let size = present::surface_size(&target.window);
+            let before = (target.platform.size(), self.scale);
+            self.scale = target.window.scale_factor() as f32 * self.zoom;
+            target.resize(size.width, size.height);
+            self.stale |= (target.platform.size(), self.scale) != before;
+            return;
+        }
         let Target::Window(window, presenter) = &mut self.target else {
             return;
         };
@@ -931,6 +989,11 @@ impl Renderer {
     pub fn take_reclaimed(&mut self) -> u32 {
         match &mut self.target {
             Target::Window(_, presenter) => presenter.take_reclaimed(),
+            #[cfg(all(
+                feature = "gpu",
+                any(target_os = "macos", target_os = "windows", target_os = "linux")
+            ))]
+            Target::Gpu(_) => 0,
             Target::Image(_) => 0,
         }
     }
@@ -958,6 +1021,11 @@ impl Renderer {
     pub fn logical_size(&self) -> (f32, f32) {
         let (w, h) = match &self.target {
             Target::Window(_, presenter) => presenter.size(),
+            #[cfg(all(
+                feature = "gpu",
+                any(target_os = "macos", target_os = "windows", target_os = "linux")
+            ))]
+            Target::Gpu(target) => target.platform.size(),
             Target::Image(images) => (images.images[0].width, images.images[0].height),
         };
         (w as f32 / self.scale, h as f32 / self.scale)
@@ -1062,7 +1130,9 @@ impl Renderer {
             },
         ];
         let strips = left_behind(inner, by).into_iter().chain(part);
-        strips.filter(|strip| !strip.is_empty()).for_each(|strip| damage.add(strip));
+        strips
+            .filter(|strip| !strip.is_empty())
+            .for_each(|strip| damage.add(strip));
     }
 
     /// Draws a frame and presents it (offscreen, only into the image).
@@ -1074,9 +1144,21 @@ impl Renderer {
     /// Returns `true` once drawn. Returns `false` without calling `paint` when no presentation
     /// buffer is free; retry at the next refresh, declaring damage, cover and base again.
     pub fn draw(&mut self, mut user: impl FnMut(&mut Frame<'_>)) -> bool {
+        #[cfg(all(
+            feature = "gpu",
+            any(target_os = "macos", target_os = "windows", target_os = "linux")
+        ))]
+        if matches!(self.target, Target::Gpu(_)) {
+            return self.draw_gpu(user);
+        }
         // Nothing changed and the image is retained: skip.
         let retained = match &self.target {
             Target::Window(_, presenter) => presenter.retains(),
+            #[cfg(all(
+                feature = "gpu",
+                any(target_os = "macos", target_os = "windows", target_os = "linux")
+            ))]
+            Target::Gpu(_) => unreachable!("GPU frame handled above"),
             Target::Image(_) => true,
         };
         let unchanged = self.damage.as_ref().is_some_and(|r| r.area() == 0);
@@ -1168,6 +1250,11 @@ impl Renderer {
                         canvas.rect(area, color, rect, None, tinted(color));
                     }
                     let mut frame = Frame {
+                        #[cfg(all(
+                            feature = "gpu",
+                            any(target_os = "macos", target_os = "windows", target_os = "linux")
+                        ))]
+                        gpu: None,
                         pending: Pending::enabled(&canvas).then_some(&mut *pending),
                         canvas,
                         glyphs: &mut *glyphs,
@@ -1214,6 +1301,11 @@ impl Renderer {
                 canvas.fill_layered(background, based);
             }
             let mut frame = Frame {
+                #[cfg(all(
+                    feature = "gpu",
+                    any(target_os = "macos", target_os = "windows", target_os = "linux")
+                ))]
+                gpu: None,
                 pending: Pending::enabled(&canvas).then_some(pending),
                 canvas,
                 glyphs,
@@ -1244,6 +1336,11 @@ impl Renderer {
                 window.pre_present_notify();
                 painted
             }),
+            #[cfg(all(
+                feature = "gpu",
+                any(target_os = "macos", target_os = "windows", target_os = "linux")
+            ))]
+            Target::Gpu(_) => unreachable!("GPU frame handled above"),
             Target::Image(images) => {
                 let k = (images.last + 1) % images.images.len();
                 let drawn = images.drawn[k];
@@ -1263,6 +1360,92 @@ impl Renderer {
             self.stale = false;
         }
         drawn
+    }
+}
+
+#[cfg(all(
+    feature = "gpu",
+    any(target_os = "macos", target_os = "windows", target_os = "linux")
+))]
+impl Renderer {
+    fn draw_gpu(&mut self, mut user: impl FnMut(&mut Frame<'_>)) -> bool {
+        let Target::Gpu(target) = &mut self.target else {
+            return false;
+        };
+        let Ok(drawable) = target.platform.acquire() else {
+            return false;
+        };
+        let (width, height) = target.platform.size();
+        let all = IRect::new(0, 0, width as i32, height as i32);
+        let bounds = Rect::new(
+            0.0,
+            0.0,
+            width as f32 / self.scale,
+            height as f32 / self.scale,
+        );
+
+        let mut glyphs = self.fonts.0.borrow_mut();
+        glyphs.new_frame();
+        self.scratch.corners.clear();
+
+        let wall = self.wallpaper.as_deref().map(|wallpaper| {
+            let size = (width as usize, height as usize);
+            if (self.wall_map.0.len(), self.wall_map.1.len()) != size
+                || self.wall_span.1 != self.scale
+            {
+                self.wall_span = (
+                    wallpaper.map(size, self.scale, &mut self.wall_map),
+                    self.scale,
+                );
+            }
+            Wall {
+                px: &wallpaper.px,
+                width: wallpaper.width,
+                xmap: &self.wall_map.0,
+                ymap: &self.wall_map.1,
+                span: self.wall_span.0,
+                keep: wallpaper.keep(),
+            }
+        });
+
+        // The native frame is recorded once. The GPU canvas has its own resident pixels.
+        target.scene.clear(self.background);
+        target.scene.set_target((width, height));
+        let clip = [all.x0, all.y0, all.x1, all.y1];
+        for &(area, color) in &self.base {
+            target
+                .scene
+                .rect([area.x0, area.y0, area.x1, area.y1], clip, color, [0.0; 4]);
+        }
+        let mut frame = Frame {
+            gpu: Some(&mut target.scene),
+            pending: None,
+            canvas: Canvas::new(&mut [], width as usize, height as usize, width as usize),
+            glyphs: &mut glyphs,
+            strokes: &mut self.strokes,
+            scratch: &mut self.scratch,
+            gamma: &self.gamma,
+            dark: self.dark,
+            antialias: self.text_antialias,
+            opaque: true,
+            scale: self.scale,
+            bounds,
+            limit: all,
+            shift: (0, 0),
+            opacity: 1.0,
+            background: self.background,
+            based: &self.base,
+            toward: None,
+            wall,
+        };
+        user(&mut frame);
+        self.base.clear();
+        (self.damage, self.cover, self.moved) = (None, None, None);
+        let presented = target.draw(drawable);
+        if presented {
+            self.stale = false;
+        }
+        presented
     }
 }
 
@@ -1306,6 +1489,11 @@ impl Renderer {
             canvas.alpha = true;
             canvas.threads = thread_count(self.threads, w * h);
             let mut frame = Frame {
+                #[cfg(all(
+                    feature = "gpu",
+                    any(target_os = "macos", target_os = "windows", target_os = "linux")
+                ))]
+                gpu: None,
                 pending: Pending::enabled(&canvas).then_some(&mut self.pending),
                 canvas,
                 glyphs: &mut glyphs,

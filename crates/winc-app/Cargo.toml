@@ -14,7 +14,7 @@ winc-backend.workspace = true
 winc-config.workspace = true
 winc-core.workspace = true
 winc-syntax.workspace = true
-cpui-render.workspace = true
+cpui-render = { workspace = true, features = ["gpu"] }
 cpui-icons.workspace = true
 winc-editor.workspace = true
 winc-lsp.workspace = true

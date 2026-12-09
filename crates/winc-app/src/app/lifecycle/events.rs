@@ -191,7 +191,7 @@ impl ApplicationHandler<UserEvent> for App {
         #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
         let renderer = winc_gpu_platform::Presenter::new(window.clone())
             .map_err(|error| error.to_string())
-            .and_then(|presenter| {
+            .map(|presenter| {
                 if std::env::var_os("WINC_FRAME_LOG").is_some() {
                     let adapter = presenter.adapter_info();
                     eprintln!(
@@ -205,7 +205,6 @@ impl ApplicationHandler<UserEvent> for App {
                     self.frame.fonts.clone(),
                     presenter,
                 )
-                .map_err(|error| error.to_string())
             });
         #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
         let renderer = Err::<Renderer, _>("GPU presentation is unsupported on this platform");
