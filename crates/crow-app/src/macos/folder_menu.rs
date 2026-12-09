@@ -46,7 +46,7 @@ thread_local! {
 /// 子菜单尚未读取时占位项的 `tag`，值是 ASCII 字符串 `crow` 的四个字节。
 ///
 /// 子菜单中先放一个占位项，是因为 `AppKit` 不一定会为空菜单询问委托。
-const UNREAD: isize = 0x7769_6e63;
+const UNREAD: isize = u32::from_be_bytes(*b"crow") as isize;
 
 /// 选中文件时的动作名，添加在 `winit` 的应用委托上。
 const OPEN_ACTION: &CStr = c"crowOpenFolderItem:";
