@@ -101,6 +101,9 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
     } else {
         app.caches.highlight_pending |= doc.update_brackets(tab_width, BRACKET_BUDGET);
     }
+    if let (Some(first), Some(last)) = (segments.first(), segments.last()) {
+        doc.prefetch_highlight(first.start..last.end);
+    }
     let mut visible_tokens = std::mem::take(&mut app.caches.visible_tokens);
     visible_tokens.resize_with(segments.iter().map(Range::len).sum(), Vec::new);
     let mut token_rows = visible_tokens.iter_mut();

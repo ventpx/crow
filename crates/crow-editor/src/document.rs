@@ -397,6 +397,11 @@ pub fn line_highlight_tokens(
 
 pub(crate) use crow_search::BINARY_SNIFF;
 
+struct PrefetchedHighlight {
+    revision: u64,
+    receiver: std::sync::mpsc::Receiver<crow_syntax::HighlightPrefetch>,
+}
+
 /// 一个打开的文档：文本、选区、撤销历史、高亮状态，以及对应的磁盘文件。
 ///
 /// 文本可能来自 `rope`（普通文件）或按需读取的磁盘文件（大文件），见 [`Content`]。文本每变化
@@ -421,6 +426,8 @@ pub struct Document {
     replaced: Vec<(u64, Content)>,
     /// 逐行的词法高亮状态。
     pub highlighter: Highlighter,
+    last_highlight_top: Option<usize>,
+    prefetched_highlight: Option<PrefetchedHighlight>,
     /// 括号对解析结果。只在需要绘制括号对引导线时构建（见 [`Document::update_brackets`]）。
     brackets: Option<Box<crow_syntax::Brackets>>,
     /// 文件的换行风格；新插入的换行使用同一风格。
@@ -598,6 +605,8 @@ impl Document {
             history: History::default(),
             replaced: Vec::new(),
             highlighter: Highlighter::new(crow_syntax::detect("")),
+            last_highlight_top: None,
+            prefetched_highlight: None,
             brackets: None,
             line_ending: LineEnding::default(),
             encoding: Encoding::Utf8,
@@ -1130,6 +1139,55 @@ impl Document {
     /// 大文件和超过 [`EDIT_LIMIT`] 的文件不检查，只看光标所在的行。
     pub(crate) fn json_whole_file(&self) -> bool {
         !self.is_large() && self.text.byte_len(0, self.text.end_pos()) <= EDIT_LIMIT
+    }
+
+    /// 沿滚动方向预取一屏之外的词法缓存。前台仍按原有规则补齐当帧缺少的行。
+    pub fn prefetch_highlight(&mut self, visible: Range<usize>) {
+        use std::sync::mpsc::{self, TryRecvError};
+
+        let Content::Large(text) = &self.text else {
+            return;
+        };
+        let previous = self.last_highlight_top.replace(visible.start);
+        if let Some(pending) = &self.prefetched_highlight {
+            match pending.receiver.try_recv() {
+                Ok(result) if pending.revision == self.revision => {
+                    self.highlighter.accept_prefetch(result);
+                }
+                Err(TryRecvError::Empty) => return,
+                _ => {}
+            }
+            self.prefetched_highlight = None;
+        }
+        let Some(previous) = previous else {
+            return;
+        };
+        let ahead = visible.len().clamp(32, 96);
+        let line = match visible.start.cmp(&previous) {
+            std::cmp::Ordering::Less => visible.start.saturating_sub(ahead),
+            std::cmp::Ordering::Equal => return,
+            std::cmp::Ordering::Greater => visible.end.saturating_add(ahead - 1),
+        };
+        let line = line.min(text.line_count().saturating_sub(1));
+        let Some(job) = self.highlighter.prefetch(line) else {
+            return;
+        };
+        let Some(snapshot) = text.prefetch_snapshot() else {
+            return;
+        };
+        let (send, receiver) = mpsc::channel();
+        self.prefetched_highlight = Some(PrefetchedHighlight {
+            revision: self.revision,
+            receiver,
+        });
+        crate::background::spawn(move || {
+            if !snapshot.original_changed() {
+                let prepared = job.run(&snapshot);
+                if !snapshot.original_changed() {
+                    let _ = send.send(prepared);
+                }
+            }
+        });
     }
 
     /// 将词法分析推进到第 `line` 行。运行时语言仍在编译、高亮暂不可用时返回 `false`。

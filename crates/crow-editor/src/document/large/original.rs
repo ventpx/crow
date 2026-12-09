@@ -78,12 +78,12 @@ pub(super) struct Original {
     /// 扫描到的内容中的换行数（`\n` 的个数）。
     pub(super) newlines: u64,
     /// 检查点，行号和字符偏移均升序。
-    pub(super) checkpoints: Vec<Checkpoint>,
+    pub(super) checkpoints: Arc<Vec<Checkpoint>>,
     /// 超长行内部的位置记录，字符偏移升序；`line` 是所在行的行号。
     ///
     /// 检查点只设在行首，按字符位置查找时最多要从行首读到目标。超长行可达数 MB，
     /// 因此在行内每隔一个读取块（[`CHUNK`]）另记一处，查找时最多读一个读取块。
-    pub(super) marks: Vec<Checkpoint>,
+    pub(super) marks: Arc<Vec<Checkpoint>>,
     /// 内容是否全部是合法的 UTF-8。
     pub(super) utf8: bool,
     /// 内容中第一个换行是否为 `\r\n`。
@@ -187,8 +187,8 @@ impl Original {
             len: metadata.len.saturating_sub(base),
             chars: 0,
             newlines: 0,
-            checkpoints: Vec::new(),
-            marks: Vec::new(),
+            checkpoints: Arc::default(),
+            marks: Arc::default(),
             utf8: true,
             crlf: false,
             longest_line: 0,
@@ -229,7 +229,8 @@ impl Original {
         .collect::<io::Result<Vec<_>>>()?;
 
         let total: usize = segments.iter().map(|s| s.checkpoints.len()).sum();
-        self.checkpoints = Vec::with_capacity(total);
+        let mut checkpoints = Vec::with_capacity(total);
+        let mut marks = Vec::new();
         let (mut line, mut char) = (0, 0);
 
         for segment in &segments {
@@ -238,9 +239,8 @@ impl Original {
                 byte: c.byte,
                 char: char + c.char,
             };
-            self.checkpoints
-                .extend(segment.checkpoints.iter().map(shift));
-            self.marks.extend(segment.marks.iter().map(shift));
+            checkpoints.extend(segment.checkpoints.iter().map(shift));
+            marks.extend(segment.marks.iter().map(shift));
             line += segment.newlines;
             char += segment.chars;
             self.utf8 &= segment.utf8;
@@ -255,6 +255,8 @@ impl Original {
         if self.read(self.len - check as u64, &mut tail) == check {
             self.tail = tail;
         }
+        self.checkpoints = Arc::new(checkpoints);
+        self.marks = Arc::new(marks);
         self.newlines = line;
         self.chars = char;
         Ok(())

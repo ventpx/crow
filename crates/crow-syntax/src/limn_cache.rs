@@ -2,6 +2,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::ops::{ControlFlow, Range};
+use std::sync::Arc;
 
 use crow_core::text::{Lines, MAX_LINE_BYTES, MAX_LINE_CHARS};
 
@@ -95,7 +96,7 @@ struct Track {
     limit: usize,
     /// 有效结果之后的首行。
     valid: usize,
-    pages: Vec<Rows>,
+    pages: Vec<Arc<Rows>>,
     /// 编辑后尚待续扫确认的未变后缀在改动后的起始行。
     suffix: Option<usize>,
     /// 续扫状态与改动前一致的行。
@@ -107,6 +108,7 @@ impl Track {
         let index = self.pages.partition_point(|page| page.from <= line);
         self.pages
             .get(index.checked_sub(1)?)
+            .map(Arc::as_ref)
             .filter(|page| page.has(line))
     }
 
@@ -145,7 +147,7 @@ impl Track {
             .max(start);
         let mut replacement = Vec::new();
         if let Some(page) = self.pages.get(start).filter(|page| page.from < from) {
-            replacement.push(page.slice(page.from..from));
+            replacement.push(Arc::new(page.slice(page.from..from)));
         }
         let new_end = fresh.end();
         let mut page_from = fresh.from;
@@ -165,7 +167,7 @@ impl Track {
         self.pages.splice(start..finish, replacement);
         if end != new_end {
             for page in &mut self.pages[start + count..] {
-                page.from = page.from - end + new_end;
+                Arc::make_mut(page).from = page.from - end + new_end;
             }
         }
     }
@@ -179,7 +181,7 @@ impl Track {
         runtime: Option<&crate::runtime::Source>,
     ) {
         let from = buffer.from;
-        let old_end = self.pages.last().map_or(from, Rows::end);
+        let old_end = self.pages.last().map_or(from, |page| page.end());
         let mut fresh = Rows {
             from,
             ..Rows::default()
@@ -223,7 +225,7 @@ impl Track {
         let cut = self.pages.partition_point(|page| page.from < line);
         self.pages.truncate(cut);
         if let Some(last) = self.pages.last_mut() {
-            last.truncate(line);
+            Arc::make_mut(last).truncate(line);
         }
         self.valid = self.valid.min(line);
         self.suffix = None;
@@ -255,11 +257,12 @@ impl Track {
     }
 }
 
-fn push_page(pages: &mut Vec<Rows>, mut rows: Rows) {
+fn push_page(pages: &mut Vec<Arc<Rows>>, mut rows: Rows) {
     if let Some(last) = pages.last_mut()
         && last.end() == rows.from
         && last.starts.len() + rows.starts.len() <= PAGE
     {
+        let last = Arc::make_mut(last);
         let offset = last.tokens.len() as u32;
         last.starts
             .extend(rows.starts.into_iter().map(|n| n + offset));
@@ -280,7 +283,7 @@ fn push_page(pages: &mut Vec<Rows>, mut rows: Rows) {
             last.checkpoints.push(id);
         }
     } else {
-        pages.push(rows);
+        pages.push(Arc::new(rows));
     }
 }
 
@@ -719,12 +722,106 @@ thread_local! {
     static BUFFER: RefCell<Buffer> = RefCell::new(Buffer::default());
 }
 
+/// 精确缓存尾部与一个目标行；避免在界面线程复制已经着色的整份文档。
+pub(crate) struct Prefetch {
+    pub(crate) cache: Cache,
+    line: usize,
+    base_valid: usize,
+    base_pages: usize,
+    prefix_pages: usize,
+}
+
 impl Cache {
     pub(crate) fn with_runtime(source: crate::runtime::Source) -> Self {
         Self {
             runtime: Some(source),
             ..Self::default()
         }
+    }
+
+    pub(crate) fn prefetch(&self, line: usize) -> Option<Prefetch> {
+        if self.rows(line).is_some()
+            || self.exact.suffix.is_some()
+            || self
+                .windows
+                .iter()
+                .any(|window| window.visible <= line && line < window.limit)
+        {
+            return None;
+        }
+        let base_pages = self.exact.pages.len();
+        let prefix_pages = base_pages.saturating_sub(2);
+        let pages = &self.exact.pages[prefix_pages..];
+        // 精确续扫可以从保留的检查点开始；没有可用状态时由正常的着色路径处理。
+        if prefix_pages != 0
+            && !pages.iter().any(|page| {
+                page.checkpoints
+                    .iter()
+                    .any(|&checkpoint| checkpoint != NO_CHECKPOINT)
+            })
+        {
+            return None;
+        }
+        let base_valid = self.exact.valid;
+        Some(Prefetch {
+            cache: Cache {
+                exact: Track {
+                    origin: self.exact.origin,
+                    visible: self.exact.visible,
+                    limit: self.exact.limit,
+                    valid: base_valid,
+                    pages: pages.to_vec(),
+                    suffix: None,
+                    converged: self.exact.converged,
+                },
+                runtime: self.runtime.clone(),
+                windows: Vec::new(),
+                edit: self.edit,
+            },
+            line,
+            base_valid,
+            base_pages,
+            prefix_pages,
+        })
+    }
+
+    pub(crate) fn accept_prefetch(&mut self, prefetch: Prefetch) -> bool {
+        if self.exact.valid != prefetch.base_valid
+            || self.exact.pages.len() != prefetch.base_pages
+            || self.exact.suffix.is_some()
+            || self.rows(prefetch.line).is_some()
+        {
+            return false;
+        }
+        let Prefetch {
+            cache,
+            prefix_pages,
+            line,
+            ..
+        } = prefetch;
+        if cache.exact.valid > self.exact.valid {
+            self.exact.valid = cache.exact.valid;
+            self.exact.converged = cache.exact.converged;
+            self.exact.pages.truncate(prefix_pages);
+            self.exact.pages.extend(cache.exact.pages);
+            self.windows.retain(|window| {
+                window
+                    .pages
+                    .last()
+                    .is_some_and(|page| page.end() > self.exact.valid)
+            });
+        }
+        if let Some(window) = cache
+            .windows
+            .into_iter()
+            .find(|window| window.cached(line).is_some())
+        {
+            if self.windows.len() == WINDOWS {
+                self.windows.remove(0);
+            }
+            self.windows.push(window);
+        }
+        self.rows(line).is_some()
     }
 
     /// 在同一词法上下文中复查定界符，区别字符串的起始引号与结束引号。
@@ -867,7 +964,7 @@ impl Cache {
     }
 
     pub(crate) fn exact_end(&self) -> usize {
-        self.exact.pages.last().map_or(0, Rows::end)
+        self.exact.pages.last().map_or(0, |page| page.end())
     }
 
     pub(crate) fn comment_language(
@@ -900,7 +997,7 @@ impl Cache {
             .exact
             .pages
             .last()
-            .map_or(bounds.start, Rows::end)
+            .map_or(bounds.start, |page| page.end())
             .max(bounds.start);
         let base = if anchor > bounds.start {
             bytes(anchor - 1).unwrap_or_default()
@@ -1192,7 +1289,7 @@ pub fn highlight_block(language: &'static Language, source: &str) -> Vec<Vec<Tok
             let cache = Cache {
                 exact: Track {
                     valid: rows.end(),
-                    pages: vec![rows],
+                    pages: vec![Arc::new(rows)],
                     ..Track::default()
                 },
                 ..Cache::default()
@@ -1209,5 +1306,41 @@ pub fn highlight_block(language: &'static Language, source: &str) -> Vec<Vec<Tok
         })
     } else {
         vec![Vec::new(); count]
+    }
+}
+
+#[cfg(test)]
+mod prefetch_tests {
+    use super::*;
+
+    #[test]
+    fn prefetch_preserves_exact_colors_and_rejects_a_replaced_tail() {
+        let language = crate::by_id("rust").or_else(|| crate::by_id("rs")).unwrap();
+        let text =
+            ropey::Rope::from_str(&"/* comment\nstill comment */ let value = 42;\n".repeat(2_000));
+        let mut cache = Cache::default();
+        cache.prepare(language, &text, 900);
+        assert!(cache.exact.pages.len() > 2);
+        let target = 2_500;
+        let mut prefetch = cache.prefetch(target).unwrap();
+        assert!(prefetch.cache.exact.pages.len() <= 2);
+        prefetch.cache.prepare(language, &text, target);
+
+        let mut foreground = cache.clone();
+        foreground.prepare(language, &text, target);
+        assert!(cache.accept_prefetch(prefetch));
+        let mut warmed = Vec::new();
+        let mut direct = Vec::new();
+        assert!(cache.read(target, &mut warmed, Read::Color).is_some());
+        assert!(foreground.read(target, &mut direct, Read::Color).is_some());
+        assert!(!direct.is_empty());
+        assert_eq!(warmed, direct);
+        assert_eq!(cache.context(target), foreground.context(target));
+
+        let target = 3_800;
+        let mut stale = cache.prefetch(target).unwrap();
+        stale.cache.prepare(language, &text, target);
+        cache.prepare(language, &text, 3_300);
+        assert!(!cache.accept_prefetch(stale));
     }
 }

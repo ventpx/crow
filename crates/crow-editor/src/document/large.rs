@@ -349,8 +349,10 @@ impl LargeText {
         {
             original.tail = tail;
         }
-        original.checkpoints.retain(|c| c.byte < line_byte);
-        original.marks.retain(|m| m.byte < line_byte);
+        let checkpoints = Arc::make_mut(&mut original.checkpoints);
+        let marks = Arc::make_mut(&mut original.marks);
+        checkpoints.retain(|c| c.byte < line_byte);
+        marks.retain(|m| m.byte < line_byte);
         segment.checkpoints[0] = Checkpoint {
             line: 0,
             byte: line_byte,
@@ -361,10 +363,8 @@ impl LargeText {
             byte: c.byte,
             char: start.char + c.char,
         };
-        original
-            .checkpoints
-            .extend(segment.checkpoints.iter().map(shift));
-        original.marks.extend(segment.marks.iter().map(shift));
+        checkpoints.extend(segment.checkpoints.iter().map(shift));
+        marks.extend(segment.marks.iter().map(shift));
         original.len = segment.end;
         original.chars = start.char + segment.chars;
         original.newlines = start.line + segment.newlines;
@@ -427,6 +427,14 @@ impl LargeText {
             line_cap: self.line_cap,
             last_line: Mutex::new(None),
         })
+    }
+
+    /// 索引和映射通过 Arc 共享。仅对没有增长的编辑缓冲和片段有界时制作视口预取副本。
+    pub(crate) fn prefetch_snapshot(&self) -> Option<Self> {
+        if !self.added.is_empty() || self.pieces.len() > 1 {
+            return None;
+        }
+        self.try_clone().ok()
     }
 
     /// 把整个文本按原样（不含 BOM）写出。

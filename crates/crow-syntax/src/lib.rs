@@ -43,6 +43,22 @@ pub struct Highlighter {
     runtime: Option<Box<Runtime>>,
 }
 
+/// 在后台补齐一处滚动即将显示的词法缓存。
+pub struct HighlightPrefetch {
+    language: &'static Language,
+    generation: u64,
+    target: usize,
+    seed: limn_cache::Prefetch,
+}
+
+impl HighlightPrefetch {
+    /// 使用与前台着色相同的续扫算法处理目标行。
+    pub fn run(mut self, text: &impl Lines) -> Self {
+        self.seed.cache.prepare(self.language, text, self.target);
+        self
+    }
+}
+
 /// 已分析的行所用的词法上下文，供同一文档版本内的显示缓存使用。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TokenContext(usize, u64);
@@ -143,6 +159,26 @@ impl Highlighter {
             );
         }
         !self.runtime_pending()
+    }
+
+    /// 对尚未着色的目标行创建有界的后台任务。
+    pub fn prefetch(&self, target: usize) -> Option<HighlightPrefetch> {
+        Some(HighlightPrefetch {
+            language: self.language,
+            generation: self.syntax_revision(),
+            target,
+            seed: self.current_cache()?.prefetch(target)?,
+        })
+    }
+
+    /// 采用仍与当前语言和词法上下文匹配的预取结果。
+    pub fn accept_prefetch(&mut self, prefetch: HighlightPrefetch) -> bool {
+        std::ptr::eq(self.language, prefetch.language)
+            && self.syntax_revision() == prefetch.generation
+            && self
+                .cache
+                .as_mut()
+                .is_some_and(|cache| cache.accept_prefetch(prefetch.seed))
     }
 
     /// 判断位置 `pos` 处的引号是否结束它所在的字符串（光标在字符串内、正停在结束引号之前）。
