@@ -40,8 +40,12 @@ SVG 的形状、渐变、图案、蒙版与滤镜也在 GPU 上执行。位图�
 像素回归使用独立编译的上游 `3263a7cb` 应用测试程序。两个版本须使用相同的平台、字体、主题和缩放。以下命令验证硬件绘制标记并严格比较导出的 PNG，差异会令命令返回失败。
 
 ```sh
-python3 xtask/scripts/check-renderer-parity.py --reference-binary /path/to/original/crow_app_test
+python3 xtask/scripts/check-renderer-parity.py \
+  --reference-binary /path/to/original/app_test \
+  --reference-env-prefix "$cpu_env_prefix"
 ```
+
+`cpu_env_prefix` 取参照版本的截图变量名前缀，即 `_SNAPSHOT_DIR` 前面的部分。
 
 回滚按 Git 提交进行。保留原版工作树或原版测试程序可重复生成参照图。
 

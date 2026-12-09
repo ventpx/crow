@@ -10,13 +10,15 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-GPU_MARKER = "crow: completed GPU offscreen render"
+GPU_MARKER = ": completed GPU offscreen render"
 
 
-def capture(command, output, test_filter):
+def capture(command, output, test_filter, env_prefix="CROW"):
     output.mkdir()
-    env = dict(os.environ, CROW_FRAME_LOG="1", CROW_SNAPSHOT_DIR=str(output))
-    env.pop("CROW_RENDERER", None)
+    env = dict(os.environ)
+    env[f"{env_prefix}_FRAME_LOG"] = "1"
+    env[f"{env_prefix}_SNAPSHOT_DIR"] = str(output)
+    env.pop(f"{env_prefix}_RENDERER", None)
     log_path = output / "run.log"
     with log_path.open("w", encoding="utf-8") as log:
         status = subprocess.run(
@@ -52,7 +54,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--test-binary", type=Path, help="Prebuilt crow-app test executable")
     parser.add_argument(
-        "--reference-binary", type=Path, required=True, help="Original CPU crow-app test executable"
+        "--reference-binary", type=Path, required=True, help="Original CPU application test executable"
+    )
+    parser.add_argument(
+        "--reference-env-prefix",
+        default="CROW",
+        help="Environment variable prefix used by the reference binary (default: CROW)",
     )
     parser.add_argument("--test-filter", default="app::snapshot::shots")
     parser.add_argument("--output", type=Path, help="New directory for snapshots and logs")
@@ -71,10 +78,13 @@ def main():
         if not args.test_binary:
             command.append("--")
         cpu, cpu_log = capture(
-            [str(args.reference_binary.resolve(strict=True))], output / "cpu", args.test_filter
+            [str(args.reference_binary.resolve(strict=True))],
+            output / "cpu",
+            args.test_filter,
+            args.reference_env_prefix,
         )
         gpu, gpu_log = capture(command, output / "gpu", args.test_filter)
-        if GPU_MARKER in cpu_log or GPU_MARKER not in gpu_log:
+        if GPU_MARKER in cpu_log or f"crow{GPU_MARKER}" not in gpu_log:
             raise RuntimeError(f"GPU marker must appear only in {output / 'gpu' / 'run.log'}")
         compare(cpu, gpu, "CPU reference vs native GPU")
     except (OSError, RuntimeError) as error:
