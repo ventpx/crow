@@ -50,7 +50,7 @@ impl Output {
             return pixels.is_empty();
         };
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        if !canvas.encode(scene, &self.device, &mut encoder) {
+        if !canvas.encode_with_queue(scene, &self.device, &self.queue, &mut encoder) {
             return false;
         }
         encoder.copy_buffer_to_buffer(canvas.pixels(), 0, staging, 0, staging.size());

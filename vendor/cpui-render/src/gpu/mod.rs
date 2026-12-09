@@ -1,6 +1,6 @@
 //! Ordered 2D primitives rasterized into a GPU-resident frame.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
@@ -12,6 +12,7 @@ pub use self::scene::{ImageFilter, PixelRect, Scene};
 pub(crate) mod atlas;
 pub(crate) mod paths;
 mod scene;
+mod upload;
 pub(crate) mod window;
 
 const TILE: u32 = 16;
@@ -35,6 +36,9 @@ pub struct Canvas {
     atlas: atlas::Atlas,
     wallpaper: RefCell<Option<(Arc<[u32]>, wgpu::Buffer)>>,
     empty_wallpaper: wgpu::Buffer,
+    empty_captures: wgpu::Buffer,
+    uploads: RefCell<upload::Uploads>,
+    upload_bytes: Cell<u64>,
     width: u32,
     height: u32,
 }
@@ -69,12 +73,21 @@ impl Canvas {
             usage: wgpu::BufferUsages::STORAGE,
             mapped_at_creation: false,
         });
+        let empty_captures = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("CPUI empty captures"),
+            size: u64::from(PIXEL_BYTES),
+            usage: wgpu::BufferUsages::STORAGE,
+            mapped_at_creation: false,
+        });
         Some(Self {
             pixels,
             compute,
             atlas,
             wallpaper: RefCell::new(None),
             empty_wallpaper,
+            empty_captures,
+            uploads: RefCell::default(),
+            upload_bytes: Cell::new(0),
             width,
             height,
         })
@@ -103,6 +116,35 @@ impl Canvas {
         &self,
         scene: &Scene,
         device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+    ) -> bool {
+        self.encode_impl(scene, device, None, encoder)
+    }
+
+    /// Records a scene using queue-ordered, reusable input buffers.
+    ///
+    /// Submit the encoder before recording another frame with this method. Queue writes and the
+    /// draw reading them must be submitted together.
+    pub fn encode_with_queue(
+        &self,
+        scene: &Scene,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+    ) -> bool {
+        self.encode_impl(scene, device, Some(queue), encoder)
+    }
+
+    /// Bytes of CPU-generated scene data uploaded by the latest successful encode.
+    pub fn upload_bytes(&self) -> u64 {
+        self.upload_bytes.get()
+    }
+
+    fn encode_impl(
+        &self,
+        scene: &Scene,
+        device: &wgpu::Device,
+        queue: Option<&wgpu::Queue>,
         encoder: &mut wgpu::CommandEncoder,
     ) -> bool {
         let tiles_x = self.width.div_ceil(TILE);
@@ -151,33 +193,63 @@ impl Canvas {
         {
             return false;
         }
-        let upload = |label: &str, contents: &[u8], usage| {
-            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some(label),
-                contents,
-                usage,
+        let mut uploads = self.uploads.borrow_mut();
+        uploads.begin(&device.limits());
+        let data = uploads.push(data, 4);
+        let mut all_draws = scene.draws().to_vec();
+        let atlas = self
+            .atlas
+            .prepare(scene, &mut all_draws, device, &mut uploads);
+        let mut load = false;
+        let spans: Vec<_> = spans
+            .into_iter()
+            .map(|(range, bins)| {
+                bins.map(|bins| {
+                    let params = Params {
+                        width: self.width,
+                        height: self.height,
+                        tiles_x,
+                        base: scene.base(),
+                        options: [
+                            u32::from(scene.alpha()),
+                            u32::from(load),
+                            u32::from(scene.export_bitmap()),
+                            0,
+                        ],
+                    };
+                    load = true;
+                    let uniform = uploads.push(bytemuck::bytes_of(&params), size_of::<Params>());
+                    let draws = uploads.push(
+                        bytemuck::cast_slice(&all_draws[range.clone()]),
+                        size_of::<scene::Draw>(),
+                    );
+                    let bins = uploads.push(bytemuck::cast_slice(&bins), 4);
+                    (range, uniform, draws, bins)
+                })
+            })
+            .collect();
+        self.upload_bytes.set(uploads.bytes());
+        let buffers = uploads.buffers(device, queue);
+        if let Some(atlas) = atlas {
+            self.atlas.encode(atlas, data, &buffers, device, encoder);
+        }
+        let captures = if size == 0 {
+            self.empty_captures.clone()
+        } else {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("CPUI capture sources"),
+                size,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::STORAGE,
+                mapped_at_creation: false,
             })
         };
-        let data = upload(
-            "CPUI edges and images",
-            if data.is_empty() { &[0; 4] } else { data },
-            wgpu::BufferUsages::STORAGE,
-        );
-        let mut all_draws = scene.draws().to_vec();
-        self.atlas
-            .encode(scene, &mut all_draws, &data, device, encoder);
-        let captures = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("CPUI capture sources"),
-            size: size.max(u64::from(PIXEL_BYTES)),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::STORAGE,
-            mapped_at_creation: false,
-        });
         let mut uploaded = vec![false; scene.captures().len()];
-        let mut load = false;
-        for (span, (range, bins)) in spans.into_iter().enumerate() {
-            if let Some(bins) = bins {
-                let draws = &all_draws[range];
-                for offset in draws.iter().filter_map(scene::Draw::capture_offset) {
+        for (span, inputs) in spans.into_iter().enumerate() {
+            if let Some((range, uniform, draws, bins)) = inputs {
+                for offset in all_draws[range]
+                    .iter()
+                    .filter_map(scene::Draw::capture_offset)
+                {
                     let index = scene
                         .captures()
                         .binary_search_by_key(&offset, |source| source.offset)
@@ -196,35 +268,6 @@ impl Canvas {
                         u64::from(source.pixels.words()) * u64::from(PIXEL_BYTES),
                     );
                 }
-                let params = Params {
-                    width: self.width,
-                    height: self.height,
-                    tiles_x,
-                    base: scene.base(),
-                    options: [
-                        u32::from(scene.alpha()),
-                        u32::from(load),
-                        u32::from(scene.export_bitmap()),
-                        0,
-                    ],
-                };
-                let uniform = upload(
-                    "CPUI dimensions and pass state",
-                    bytemuck::bytes_of(&params),
-                    wgpu::BufferUsages::UNIFORM,
-                );
-                let draws = bytemuck::cast_slice(draws);
-                let empty = [0; size_of::<scene::Draw>()];
-                let draw = upload(
-                    "CPUI commands",
-                    if draws.is_empty() { &empty } else { draws },
-                    wgpu::BufferUsages::STORAGE,
-                );
-                let bins = upload(
-                    "CPUI tile lists",
-                    bytemuck::cast_slice(&bins),
-                    wgpu::BufferUsages::STORAGE,
-                );
                 let bindings = device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("CPUI raster resources"),
                     layout: &self.compute.get_bind_group_layout(0),
@@ -235,19 +278,19 @@ impl Canvas {
                         },
                         wgpu::BindGroupEntry {
                             binding: 1,
-                            resource: draw.as_entire_binding(),
+                            resource: draws.binding(&buffers),
                         },
                         wgpu::BindGroupEntry {
                             binding: 2,
-                            resource: data.as_entire_binding(),
+                            resource: data.binding(&buffers),
                         },
                         wgpu::BindGroupEntry {
                             binding: 3,
-                            resource: bins.as_entire_binding(),
+                            resource: bins.binding(&buffers),
                         },
                         wgpu::BindGroupEntry {
                             binding: 4,
-                            resource: uniform.as_entire_binding(),
+                            resource: uniform.binding(&buffers),
                         },
                         wgpu::BindGroupEntry {
                             binding: 5,
@@ -270,7 +313,6 @@ impl Canvas {
                     pass.set_bind_group(0, &bindings, &[]);
                     pass.dispatch_workgroups(self.width.div_ceil(8), self.height.div_ceil(8), 1);
                 }
-                load = true;
             }
             if let Some(cut) = scene.cuts().get(span) {
                 let buffer = cut.pixels.buffer(device).expect("capture allocated above");
@@ -334,3 +376,6 @@ fn frame_pixels(device: &wgpu::Device, width: u32, height: u32) -> Option<wgpu::
         mapped_at_creation: false,
     }))
 }
+
+#[cfg(test)]
+mod tests;

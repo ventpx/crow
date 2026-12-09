@@ -4,10 +4,10 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use bytemuck::{Pod, Zeroable};
-use wgpu::util::DeviceExt;
 
 use super::Scene;
 use super::scene::{Draw, GlyphId};
+use super::upload::{Region, Uploads};
 use crate::text::glyphs::GlyphKey;
 
 const MAX_ATLAS_PIXELS: u32 = 1 << 20;
@@ -32,6 +32,11 @@ struct Job {
 struct Cache {
     entries: HashMap<Identity, u32>,
     used: u32,
+}
+
+pub(super) struct Batch {
+    jobs: Region,
+    groups: [u32; 3],
 }
 
 pub(super) struct Atlas {
@@ -66,14 +71,13 @@ impl Atlas {
         }
     }
 
-    pub fn encode(
+    pub fn prepare(
         &self,
         scene: &Scene,
         draws: &mut [Draw],
-        data: &wgpu::Buffer,
         device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-    ) {
+        uploads: &mut Uploads,
+    ) -> Option<Batch> {
         let mut cache = self.cache.borrow_mut();
         let glyphs = scene.glyphs();
         let (needed, working_set) = glyphs.iter().fold((0u64, 0u64), |(needed, total), glyph| {
@@ -126,22 +130,31 @@ impl Atlas {
                 draws[draw].cached_glyph(offset);
             }
         }
-        if jobs.is_empty() {
-            return;
-        }
+        (!jobs.is_empty()).then(|| Batch {
+            jobs: uploads.push(bytemuck::cast_slice(&jobs), size_of::<Job>()),
+            groups: [
+                max_width.div_ceil(8),
+                max_height.div_ceil(8),
+                jobs.len() as u32,
+            ],
+        })
+    }
 
-        let jobs_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("CPUI uncached glyph outlines"),
-            contents: bytemuck::cast_slice(&jobs),
-            usage: wgpu::BufferUsages::STORAGE,
-        });
+    pub fn encode(
+        &self,
+        batch: Batch,
+        data: Region,
+        buffers: &[wgpu::Buffer],
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+    ) {
         let bindings = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("CPUI glyph atlas inputs"),
             layout: &self.pipeline.get_bind_group_layout(0),
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: data.as_entire_binding(),
+                    resource: data.binding(buffers),
                 },
                 wgpu::BindGroupEntry {
                     binding: 6,
@@ -149,18 +162,15 @@ impl Atlas {
                 },
                 wgpu::BindGroupEntry {
                     binding: 7,
-                    resource: jobs_buffer.as_entire_binding(),
+                    resource: batch.jobs.binding(buffers),
                 },
             ],
         });
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &bindings, &[]);
-        pass.dispatch_workgroups(
-            max_width.div_ceil(8),
-            max_height.div_ceil(8),
-            jobs.len() as u32,
-        );
+        let [x, y, z] = batch.groups;
+        pass.dispatch_workgroups(x, y, z);
     }
 }
 
