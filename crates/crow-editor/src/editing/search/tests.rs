@@ -140,14 +140,16 @@ fn no_early_wrap_while_incomplete() {
 fn the_frame_after_a_key_leaves_the_search_where_the_key_paused_it() {
     let doc = Document::from_text(DocumentId(1), &"x\n".repeat(1_000_000));
     let mut search = query("x");
+    // 保存的匹配达到上限后，searched_lines() 停在最后一个保存的位置，续查仍然向前。
+    let progress = |search: &Search| search.resume.map_or(usize::MAX, |resume| resume.line);
     let frame = |search: &mut Search| {
         search.begin_frame();
         search.update(&doc);
         search.end_frame();
-        search.searched_lines()
+        progress(search)
     };
     search.update(&doc);
-    let paused = search.searched_lines();
+    let paused = progress(&search);
     assert_eq!(frame(&mut search), paused);
     assert!(frame(&mut search) > paused);
 
