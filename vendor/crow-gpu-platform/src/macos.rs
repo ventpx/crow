@@ -41,9 +41,13 @@ impl MetalFrameTiming {
             return Some(None);
         }
         // SAFETY: Metal defines these properties as CFTimeInterval after completion.
-        let start: f64 = unsafe { msg_send![&*self.0, GPUStartTime] };
-        let end: f64 = unsafe { msg_send![&*self.0, GPUEndTime] };
-        Some((start > 0.0 && end.is_finite() && end > start).then(|| (end - start) * 1_000_000.0))
+        let (start, end): (f64, f64) = unsafe {
+            (
+                msg_send![&*self.0, GPUStartTime],
+                msg_send![&*self.0, GPUEndTime],
+            )
+        };
+        Some((start > 0.0 && end.is_finite() && end > start).then_some((end - start) * 1_000_000.0))
     }
 }
 
