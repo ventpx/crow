@@ -103,6 +103,48 @@ fn services_menu_titles_are_written_for_each_language() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+#[cfg(target_os = "macos")]
+fn the_packaged_app_icon_has_black_edges_at_every_size() {
+    let temp = std::env::temp_dir().join(format!("crow-icon-edges-{}", std::process::id()));
+    std::fs::create_dir_all(&temp).unwrap();
+    let icns = temp.join("crow.icns");
+    app_icon(&temp, &icns).unwrap();
+    let icons = temp.join("check.iconset");
+    assert!(
+        Command::new("iconutil")
+            .args(["-c", "iconset", "-o"])
+            .arg(&icons)
+            .arg(icns)
+            .status()
+            .unwrap()
+            .success()
+    );
+    for (size, scale) in ICON_SIZES {
+        let retina = if scale == 2 { "@2x" } else { "" };
+        let path = icons.join(format!("icon_{size}x{size}{retina}.png"));
+        let input = std::io::BufReader::new(File::open(path).unwrap());
+        let mut decoder = png::Decoder::new(input);
+        decoder.set_transformations(
+            png::Transformations::normalize_to_color8() | png::Transformations::ALPHA,
+        );
+        let mut reader = decoder.read_info().unwrap();
+        let mut data = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut data).unwrap();
+        let side = size * scale;
+        assert_eq!((info.width, info.height), (side, side));
+        assert_eq!(info.color_type, png::ColorType::Rgba);
+        for (i, pixel) in data[..info.buffer_size()].chunks_exact(4).enumerate() {
+            let (x, y) = (i as u32 % side, i as u32 / side);
+            assert_eq!(pixel[3], 255);
+            if x == 0 || y == 0 || x + 1 == side || y + 1 == side {
+                assert_eq!(pixel, [0, 0, 0, 255], "{side}px ({x}, {y})");
+            }
+        }
+    }
+    std::fs::remove_dir_all(temp).unwrap();
+}
+
 /// 项目文件的文档图标合成为 `.icns`，`Info.plist` 中这一类型和导出的类型都指向它。
 #[test]
 #[cfg(target_os = "macos")]
