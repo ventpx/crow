@@ -44,7 +44,7 @@ fn pasting_without_text_sends_an_empty_bracketed_paste() {
 #[test]
 fn files_and_images_paste_their_local_path() {
     let dir = sample_folder("terminal image paste");
-    *crate::app::terminal::local_paste::DIR.lock().unwrap() = Some(dir.join("saved"));
+    crate::app::terminal::local_paste::DIR.set(Some(dir.join("saved")));
     let mut app = blank_app(true);
     show_terminal(&mut app, "\x1b[?2004h");
     let log = app.attach_recording_helper(&dir);
@@ -90,12 +90,12 @@ fn files_and_images_paste_their_local_path() {
 
     // 存好时已不在原来的标签：不粘贴，提示存到了哪里。
     let before = sent_input(&app, &log).len();
-    app.terminal_image_saved(id + 1, Ok(path.into()));
+    app.terminal_image_saved(id + 1, Ok((path.into(), None)));
     assert_eq!(sent_input(&app, &log).len(), before);
     let notice = app.notices.take_text().unwrap();
     assert!(notice.contains("已存为"), "{notice}");
 
-    *crate::app::terminal::local_paste::DIR.lock().unwrap() = None;
+    crate::app::terminal::local_paste::DIR.set(None);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

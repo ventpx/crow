@@ -934,7 +934,7 @@ fn clipboard_images_pasted_into_a_remote_terminal_are_sent_there_first() {
     let mut app = blank_app(false);
     app.config.remote_enabled = Some(true);
     app.open_folder(&root);
-    super::terminal::show_terminal(&mut app, "\x1b[?2004h");
+    let mut terminal = super::terminal::show_terminal(&mut app, "\x1b[?2004h");
     let id = app.terminal.tab().unwrap().id;
     app.terminal.tab_mut().unwrap().cwd = root.as_os_str().as_bytes().to_vec();
     let log = app.attach_recording_helper(&dir);
@@ -958,6 +958,21 @@ fn clipboard_images_pasted_into_a_remote_terminal_are_sent_there_first() {
     assert!(path.ends_with(".png"), "{path}");
     assert_eq!(std::fs::read(&path).unwrap(), png);
     assert!(app.notices.is_empty(), "{:?}", app.notices.text());
+
+    // 远端回显的是那台主机的路径。预览使用粘贴时保留的图像。
+    terminal.feed(path.as_bytes());
+    app.terminal_message(crow_pty::protocol::FromHelper::Frame {
+        tab: id,
+        frame: terminal.take_frame().unwrap(),
+    });
+    paint(&mut app);
+    for (row, part) in path.as_bytes().chunks(terminal.cols()).enumerate() {
+        let (x, y) = super::terminal::cell_center(&app, row, part.len() / 2);
+        app.pointer.cursor_inside = true;
+        app.on_mouse_move(x, y);
+        let (preview, _) = app.hovered_terminal_attachment().expect("远端上传图片");
+        assert_eq!(preview.rgba, [255, 0, 0, 255]);
+    }
 
     // 从文件管理器复制的本机文件：传过去，名字里的空白换掉，粘贴的路径不需要引号。剪贴板里
     // 同时有文件名的文字（访达复制文件时如此），仍然传文件。
