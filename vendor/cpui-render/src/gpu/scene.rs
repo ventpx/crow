@@ -193,7 +193,7 @@ impl Scene {
         self.clear_transparent();
         self.export_bitmap = true;
         let area = [0, 0, destination.0 as i32, destination.1 as i32];
-        self.filtered_image(area, area, source, rgba, 255, filter);
+        self.filtered_image(area, area, source, rgba, 255, (filter, 0.0));
     }
 
     pub(super) fn draws(&self) -> &[Draw] {
@@ -270,7 +270,7 @@ impl Scene {
         rgba: &[u8],
         opacity: u8,
     ) {
-        self.filtered_image(area, clip, size, rgba, opacity, ImageFilter::Nearest);
+        self.filtered_image(area, clip, size, rgba, opacity, (ImageFilter::Nearest, 0.0));
     }
 
     /// Records a straight RGBA bitmap for GPU sampling with `filter`.
@@ -281,7 +281,7 @@ impl Scene {
         size: (u32, u32),
         rgba: &[u8],
         opacity: u8,
-        filter: ImageFilter,
+        (filter, radius): (ImageFilter, f32),
     ) {
         let (width, height) = size;
         if (rgba.len() as u64) < u64::from(width) * u64::from(height) * 4
@@ -312,7 +312,7 @@ impl Scene {
             area,
             clip,
             operation: [u32::from(opacity), 2, offset, width],
-            settings: [height as f32, filter as u32 as f32, 0.0, 0.0],
+            settings: [height as f32, filter as u32 as f32, radius, 0.0],
         });
     }
 

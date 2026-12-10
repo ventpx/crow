@@ -1172,3 +1172,28 @@ fn within_rounded_nests_clips_text_images_paths_and_matches_partial_redraws() {
         );
     }
 }
+
+#[test]
+fn rounded_images_match_rounded_shape_coverage_at_fractional_scale() {
+    let background = Color::hex(0x38415a);
+    let foreground = Color::hex(0xf31376).alpha(144.0 / 255.0);
+    let mut renderer = Renderer::offscreen(40.0, 36.0, 1.5, background).unwrap();
+    let area = Rect::new(4.0, 5.0, 28.0, 24.0);
+    let clip = Rect::new(5.0, 6.0, 30.0, 33.0);
+    let radius = 8.0;
+    renderer.draw(|frame| frame.rect_clipped(area, radius, foreground, clip));
+    let shape = renderer.snapshot().unwrap().pixels.clone();
+    renderer.draw(|frame| {
+        frame.pixels_filtered_rounded(
+            area,
+            radius,
+            (1, 1),
+            &[0xf3, 0x13, 0x76, 144],
+            clip,
+            crate::gpu::ImageFilter::Bilinear,
+        );
+    });
+    let image = renderer.snapshot().unwrap();
+    assert_eq!(image.pixels, shape);
+    assert_ne!(image.pixels[20 * image.width as usize + 20], image.pixels[0]);
+}

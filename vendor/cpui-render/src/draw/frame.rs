@@ -325,14 +325,29 @@ impl Frame<'_> {
         clip: Rect,
         filter: crate::gpu::ImageFilter,
     ) {
+        self.pixels_filtered_rounded(rect, 0.0, size, rgba, clip, filter);
+    }
+
+    /// Scales an image on the GPU and clips its coverage to a rounded rectangle.
+    /// The corner radius is in logical pixels.
+    pub fn pixels_filtered_rounded(
+        &mut self,
+        rect: Rect,
+        radius: f32,
+        size: (u32, u32),
+        rgba: &[u8],
+        clip: Rect,
+        filter: crate::gpu::ImageFilter,
+    ) {
         let (area, clip) = (self.area(rect), self.clip(clip));
+        let radius = (radius * self.scale).clamp(0.0, area.max_radius());
         self.gpu.filtered_image(
             gpu_rect(area),
             gpu_rect(clip),
             size,
             rgba,
             self.pixel_opacity() as u8,
-            filter,
+            (filter, radius),
         );
     }
 

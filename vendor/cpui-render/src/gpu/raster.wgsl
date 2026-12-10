@@ -398,6 +398,12 @@ fn shade(position: vec2<u32>, tile: u32, base: u32) -> vec4<u32> {
                 let uv = vec2<u32>(p - draw.area.xy);
                 let destination_size = vec2<u32>(draw.area.zw - draw.area.xy);
                 coverage = argb;
+                let radius = draw.settings.z;
+                if radius > 0.5 {
+                    let distance = rounded_distance(draw.area, radius, vec2<f32>(p) + 0.5);
+                    let mask = u32(clamp(0.5 - distance, 0.0, 1.0) * 255.0);
+                    coverage = (coverage * mask + 127u) / 255u;
+                }
                 switch u32(draw.settings.y) {
                     case 1u: { argb = bilinear_image(draw, source_size, uv, destination_size); }
                     case 2u: { argb = area_image(draw, source_size, uv, destination_size); }
