@@ -24,29 +24,48 @@ impl TextViewport {
         visible: Range<usize>,
         mut draw: impl FnMut(usize, usize, &str),
     ) {
+        if visible.is_empty() {
+            return;
+        }
         let cached_end = self.first + self.lines.len();
         if self.key != Some(key) || visible.start < self.first || visible.end > cached_end {
-            self.key = Some(key);
-            self.first = visible.start.saturating_sub(MARGIN);
+            let first = visible.start.saturating_sub(MARGIN).min(text.line_count());
             let end = visible.end.saturating_add(MARGIN).min(text.line_count());
-            let mut used = 0;
-            text.visit_lines(self.first, key.2, |line, start, content| {
-                if used == self.lines.len() {
-                    self.lines.push((start, content.to_owned()));
-                } else {
-                    let slot = &mut self.lines[used];
+            let overlap = first.max(self.first)..end.min(cached_end);
+            let keep = if self.key == Some(key) && !overlap.is_empty() {
+                // 先将旧窗口中仍需要的行移到开头，原有字符串也可用于补齐两端。
+                self.lines.rotate_left(overlap.start - self.first);
+                overlap
+            } else {
+                first..first
+            };
+            self.lines.resize_with(end - first, Default::default);
+            self.lines.rotate_right(keep.start - first);
+            self.first = first;
+            self.key = Some(key);
+            for missing in [first..keep.start, keep.end..end] {
+                if missing.is_empty() {
+                    continue;
+                }
+                let mut next = missing.start;
+                text.visit_lines(next, key.2, |line, start, content| {
+                    let slot = &mut self.lines[line - first];
                     slot.0 = start;
                     slot.1.clear();
                     slot.1.push_str(content);
+                    next = line + 1;
+                    if next == missing.end {
+                        ControlFlow::Break(())
+                    } else {
+                        ControlFlow::Continue(())
+                    }
+                });
+                if next < missing.end {
+                    // 读取提前结束时，只交出到第一个缺口为止的连续行。
+                    self.lines.truncate(next - first);
+                    break;
                 }
-                used += 1;
-                if line + 1 >= end {
-                    ControlFlow::Break(())
-                } else {
-                    ControlFlow::Continue(())
-                }
-            });
-            self.lines.truncate(used);
+            }
         }
         for line in visible {
             if let Some((start, content)) = self.lines.get(line - self.first) {
@@ -80,5 +99,67 @@ mod tests {
             seen.push(s.to_owned())
         });
         assert_eq!(seen, ["new"]);
+    }
+
+    #[test]
+    fn overlapping_windows_only_read_missing_prefixes() {
+        struct Counted {
+            text: Rope,
+            reads: std::cell::Cell<usize>,
+        }
+        impl Lines for Counted {
+            fn line_count(&self) -> usize {
+                self.text.line_count()
+            }
+            fn line_start(&self, line: usize) -> usize {
+                self.text.line_start(line)
+            }
+            fn line_of(&self, pos: usize) -> usize {
+                self.text.line_of(pos)
+            }
+            fn line_content(&self, line: usize) -> crow_core::Line<'_> {
+                self.reads.set(self.reads.get() + 1);
+                self.text.line_content(line)
+            }
+            fn substring(&self, from: usize, to: usize) -> String {
+                self.text.substring(from, to)
+            }
+            fn end_pos(&self) -> usize {
+                self.text.end_pos()
+            }
+        }
+
+        let source: String = (0..1000).map(|i| format!("{i}猫xyz\r\n")).collect();
+        let text = Counted {
+            text: Rope::from_str(&source),
+            reads: Default::default(),
+        };
+        let mut view = TextViewport::default();
+        let key = (DocumentId(1), 0, 80);
+        let mut check = |range: Range<usize>, key, reads| {
+            text.reads.set(0);
+            let mut seen = 0;
+            view.visit(&text, key, range.clone(), |line, start, content| {
+                assert_eq!(line, range.start + seen);
+                assert_eq!(start, text.text.line_start(line));
+                text.text.visit_lines(line, key.2, |_, _, expected| {
+                    assert_eq!(content, expected);
+                    ControlFlow::Break(())
+                });
+                seen += 1;
+            });
+            assert_eq!(seen, range.len());
+            assert_eq!(text.reads.get(), reads);
+        };
+
+        check(300..350, key, 98);
+        check(310..360, key, 0);
+        check(325..375, key, 25);
+        check(300..350, key, 25);
+        check(275..375, key, 50); // 同时扩大两端
+        check(900..950, key, 98);
+        check(950..1001, key, 27); // 文末空行
+        check(950..1001, (key.0, 1, 4), 75);
+        check(950..1001, (DocumentId(2), 1, 4), 75);
     }
 }
