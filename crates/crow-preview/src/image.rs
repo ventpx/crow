@@ -232,8 +232,17 @@ pub fn load_bytes(bytes: &[u8]) -> Result<Picture, String> {
 ///
 /// 无法识别格式或解码失败时返回原因。
 pub fn decode_bytes(bytes: &[u8]) -> Result<Pixels, String> {
+    decode_thumbnail(bytes, KEEP_MAX)
+}
+
+/// 解码内存中的图片，限制结果的长边尺寸，供短期预览使用。
+///
+/// # Errors
+///
+/// 同 [`decode_bytes`]。
+pub fn decode_thumbnail(bytes: &[u8], max_edge: u32) -> Result<Pixels, String> {
     let format = sniff(bytes).ok_or(crow_i18n::t!("preview-image-format-unknown"))?;
-    decode(format, bytes, KEEP_MAX).map(|(pixels, _)| pixels)
+    decode(format, bytes, max_edge.max(1)).map(|(pixels, _)| pixels)
 }
 
 /// 解码一张图，长边缩到不超过 `max`（像素，[`KEEP_MAX`] 或 [`FULL`]）；返回缩小后的图和原图的

@@ -21,6 +21,7 @@ pub(crate) mod local_paste;
 mod locate;
 pub(crate) mod output;
 mod paste;
+mod paste_preview;
 mod pointer;
 mod problems;
 pub(crate) mod python;

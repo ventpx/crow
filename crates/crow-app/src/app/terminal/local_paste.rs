@@ -3,12 +3,15 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crow_backend::fs;
 use crow_i18n::t;
+use crow_preview::image::Pixels;
 
 use super::editor::path_text;
+use super::paste_preview::thumbnail;
 use super::upload::write_new;
 use super::*;
 use crate::app::NoticeKind;
@@ -18,9 +21,11 @@ use crate::app::editor::clipboard::ClipImage;
 /// （`upload::PREPARE`）的保留时间相同。
 const KEEP: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
-/// 测试中代替存放目录（[`paste_dir`]）的目录，避免写进系统的临时目录。
 #[cfg(test)]
-pub(crate) static DIR: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+std::thread_local! {
+    /// 测试中代替存放目录（[`paste_dir`]）的目录，避免写进系统的临时目录。
+    pub(crate) static DIR: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
 
 impl App {
     /// 在后台把剪贴板中的图片存为 PNG 文件（[`save`]），存好后把路径粘贴到标签 `id`
@@ -48,9 +53,13 @@ impl App {
 
     /// 剪贴板中的图片已存为文件（[`App::save_clipboard_image`]）：把文件的路径粘贴到标签 `id`；
     /// 该标签已不是正在看的标签时不粘贴，提示存到了哪里。失败时说明原因。
-    pub(crate) fn terminal_image_saved(&mut self, id: u16, result: Result<PathBuf, String>) {
-        let path = match result {
-            Ok(path) => path_text(&path),
+    pub(crate) fn terminal_image_saved(
+        &mut self,
+        id: u16,
+        result: Result<(PathBuf, Option<Arc<Pixels>>), String>,
+    ) {
+        let (path, preview) = match result {
+            Ok(saved) => saved,
             Err(error) => {
                 self.notify(
                     NoticeKind::Error,
@@ -59,12 +68,24 @@ impl App {
                 return;
             }
         };
-        if self.terminal.tab().is_some_and(|tab| tab.id == id) {
-            self.confirmed_terminal_paste(id, path);
+        let text = path_text(&path);
+        let watch_marker = !self.terminal_at_prompt();
+        let connected = self.terminal.client.is_some();
+        if let Some(tab) = self.terminal.tab_mut().filter(|tab| tab.id == id) {
+            if connected && tab.ended.is_none() {
+                let marker = watch_marker && tab.modes.has(Modes::BRACKETED_PASTE);
+                tab.remember_pasted_path(
+                    crow_backend::native_lossy(&path).into_owned(),
+                    text.clone(),
+                    preview,
+                    marker,
+                );
+            }
+            self.confirmed_terminal_paste(id, text);
         } else {
             self.notify(
                 NoticeKind::Done,
-                t!("terminal-image-saved-elsewhere", path = path),
+                t!("terminal-image-saved-elsewhere", path = text),
             );
         }
     }
@@ -74,7 +95,7 @@ impl App {
 /// 无法确定时为系统临时目录下的 `crow/paste`。
 fn paste_dir() -> PathBuf {
     #[cfg(test)]
-    if let Some(dir) = DIR.lock().unwrap().clone() {
+    if let Some(dir) = DIR.with_borrow(Clone::clone) {
         return dir;
     }
     let base = crow_config::files::cache_dir().unwrap_or_else(|| std::env::temp_dir().join("crow"));
@@ -89,7 +110,7 @@ fn paste_dir() -> PathBuf {
 /// # Errors
 ///
 /// 剪贴板中的像素数据无法编码、目录无法创建或写入失败时返回对应的错误。
-pub(super) fn save(dir: &Path, image: ClipImage) -> io::Result<PathBuf> {
+pub(super) fn save(dir: &Path, image: ClipImage) -> io::Result<(PathBuf, Option<Arc<Pixels>>)> {
     let png = image
         .into_png()
         .ok_or_else(|| io::Error::other(t!("terminal-upload-no-image")))?;
@@ -100,7 +121,8 @@ pub(super) fn save(dir: &Path, image: ClipImage) -> io::Result<PathBuf> {
     let now = SystemTime::now();
     remove_old(dir, now.checked_sub(KEEP).unwrap_or(UNIX_EPOCH));
     let stamp = now.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis());
-    write_new(dir, stamp, "paste.png", &png)
+    let path = write_new(dir, stamp, "paste.png", &png)?;
+    Ok((path, thumbnail(&png)))
 }
 
 /// 删去 `dir` 中修改时间早于 `before` 的 PNG 文件；读不到的目录和删不掉的文件跳过。

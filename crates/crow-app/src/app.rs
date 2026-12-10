@@ -401,9 +401,27 @@ pub enum UserEvent {
     /// 确认框中确认把文字粘贴到指定的终端标签（多行文字，且程序未开启括号粘贴）。
     TerminalPaste(u16, String),
     /// 要粘贴到远端终端标签的图片或文件已在后台传到那台主机：标签，那里的路径或失败的原因。
-    TerminalUploaded(u16, Result<Vec<String>, String>),
+    TerminalUploaded(
+        u16,
+        Result<
+            (
+                Vec<String>,
+                Option<std::sync::Arc<crow_preview::image::Pixels>>,
+            ),
+            String,
+        >,
+    ),
     /// 要粘贴到本机终端标签的图片已在后台存为文件：标签，文件的路径或失败的原因。
-    TerminalImageSaved(u16, Result<PathBuf, String>),
+    TerminalImageSaved(
+        u16,
+        Result<(PathBuf, Option<std::sync::Arc<crow_preview::image::Pixels>>), String>,
+    ),
+    /// Clipboard thumbnail for a native forwarded paste, tied to the original terminal and attachment.
+    TerminalImageCaptured(
+        u16,
+        u64,
+        Option<std::sync::Arc<crow_preview::image::Pixels>>,
+    ),
     /// 确认框中确认日志中对一个提交的操作（签出该提交、硬重置）。
     GitLogConfirmed(git::log::LogConfirmed),
     /// 确认框中确认移除参数所指的工作树；第二个参数是一并删除的分支（勾选「同时删除分支」时）。

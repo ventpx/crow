@@ -41,6 +41,10 @@ impl Destination {
     }
 }
 
+pub(super) fn local_destination(cwd: &[u8]) -> bool {
+    matches!(Destination::of(cwd), Destination::Local)
+}
+
 impl App {
     /// 粘贴到标签 `id`（当前目录为 `cwd`）时，剪贴板里有复制的文件、或没有文字（`text_empty` 为
     /// 真）而有图片时，换成程序所在位置的路径粘贴（见模块文档）。返回是否这样处理了；否则按文字

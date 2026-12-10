@@ -155,6 +155,7 @@ pub(crate) enum TabEnd {
 pub(crate) struct TermTab {
     /// 标签编号，辅助进程用它区分各标签；面板内唯一。
     pub id: u16,
+    pub(super) attachments: super::paste_preview::Attachments,
     /// 屏幕上的行。
     pub rows: Vec<Line>,
     /// 光标在屏幕上的位置。
@@ -324,6 +325,7 @@ impl TermTab {
     pub fn new(id: u16, size: Size) -> TermTab {
         TermTab {
             id,
+            attachments: Default::default(),
             rows: vec![Line::default(); usize::from(size.rows)],
             cursor: Cursor {
                 visible: true,
@@ -435,7 +437,16 @@ impl TermTab {
         self.modes = frame.modes;
         self.keyboard = frame.keyboard;
         self.history = frame.history;
+        let erased = self.cleared != frame.cleared;
         self.cleared = frame.cleared;
+        self.attachments.frame(
+            &self.rows,
+            self.history.1,
+            self.history.0,
+            self.cursor.row,
+            erased || !same_screen,
+            frame.full,
+        );
         if let Some(line) = anchor {
             self.scroll = self
                 .max_scroll()

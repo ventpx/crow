@@ -657,6 +657,9 @@ impl App {
             UserEvent::TerminalPaste(id, text) => self.confirmed_terminal_paste(id, text),
             UserEvent::TerminalUploaded(id, result) => self.terminal_uploaded(id, result),
             UserEvent::TerminalImageSaved(id, result) => self.terminal_image_saved(id, result),
+            UserEvent::TerminalImageCaptured(id, attachment, pixels) => {
+                self.terminal_image_captured(id, attachment, pixels)
+            }
             UserEvent::TerminalQuit(ok) => match self.closing.confirming.take() {
                 Some(request) if ok => self.request_close(request),
                 Some(CloseRequest::Quit) => super::closing::quit_abandoned(),

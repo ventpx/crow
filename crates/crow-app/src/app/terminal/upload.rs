@@ -9,13 +9,16 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crow_backend::Target;
 use crow_backend::remote::{self, Exec};
 use crow_i18n::t;
+use crow_preview::image::Pixels;
 
 use super::editor::{shell_quote, shell_safe};
+use super::paste_preview::thumbnail;
 use super::*;
 use crate::app::NoticeKind;
 use crate::app::editor::clipboard::ClipImage;
@@ -59,7 +62,11 @@ pub(crate) static CACHE: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::n
 ///
 /// 连接已断开、目录无法创建、读不了本机文件、图片超过 [`MAX_UPLOAD`]、写入失败时返回对应的
 /// 错误。
-pub(crate) fn upload(target: &Target, payload: Payload) -> io::Result<Vec<String>> {
+pub(crate) fn upload(
+    target: &Target,
+    payload: Payload,
+) -> io::Result<(Vec<String>, Option<Arc<Pixels>>)> {
+    let is_image = matches!(&payload, Payload::Image(_));
     let items: Vec<(String, Vec<u8>)> = match payload {
         Payload::Image(image) => {
             let png = image
@@ -83,13 +90,20 @@ pub(crate) fn upload(target: &Target, payload: Payload) -> io::Result<Vec<String
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_millis());
     let mut uploaded = Vec::new();
+    let mut preview = None;
     for (name, bytes) in items {
         uploaded.push(write_new(&dir, stamp, &name, &bytes)?);
+        if is_image {
+            preview = thumbnail(&bytes);
+        }
     }
-    Ok(uploaded
-        .iter()
-        .map(|path| host_text(target, path))
-        .collect())
+    Ok((
+        uploaded
+            .iter()
+            .map(|path| host_text(target, path))
+            .collect(),
+        preview,
+    ))
 }
 
 /// 返回传好的文件 `path` 在 `target` 上的写法，粘贴给那里的程序：Windows 主机上是 `C:\…`（用
@@ -238,9 +252,13 @@ impl App {
 
     /// 剪贴板里的内容已传到远端（[`App::upload_paste`]）：把那里的路径粘贴到标签 `id`；该标签
     /// 已不是正在看的标签时不粘贴，提示传到了哪里。失败时说明原因。
-    pub(crate) fn terminal_uploaded(&mut self, id: u16, result: Result<Vec<String>, String>) {
-        let paths = match result {
-            Ok(paths) => paths,
+    pub(crate) fn terminal_uploaded(
+        &mut self,
+        id: u16,
+        result: Result<(Vec<String>, Option<Arc<Pixels>>), String>,
+    ) {
+        let (paths, preview) = match result {
+            Ok(uploaded) => uploaded,
             Err(error) => {
                 self.notify(
                     NoticeKind::Error,
@@ -250,7 +268,16 @@ impl App {
             }
         };
         let text = paste_text(&paths);
-        if self.terminal.tab().is_some_and(|tab| tab.id == id) {
+        let watch_marker = !self.terminal_at_prompt();
+        let connected = self.terminal.client.is_some();
+        if let Some(tab) = self.terminal.tab_mut().filter(|tab| tab.id == id) {
+            if connected
+                && tab.ended.is_none()
+                && let [path] = paths.as_slice()
+            {
+                let marker = watch_marker && tab.modes.has(Modes::BRACKETED_PASTE);
+                tab.remember_pasted_path(path.clone(), text.clone(), preview, marker);
+            }
             self.confirmed_terminal_paste(id, text);
         } else {
             self.notify(

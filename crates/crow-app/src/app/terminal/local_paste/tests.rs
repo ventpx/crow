@@ -19,8 +19,8 @@ fn each_image_is_saved_to_a_new_file_and_old_ones_are_removed() {
     }
 
     let png = crow_editor::paste::encode_png(1, 1, &[12, 34, 56, 255]).unwrap();
-    let first = save(&dir, ClipImage::Png(png.clone())).unwrap();
-    let second = save(&dir, ClipImage::Png(png.clone())).unwrap();
+    let first = save(&dir, ClipImage::Png(png.clone())).unwrap().0;
+    let second = save(&dir, ClipImage::Png(png.clone())).unwrap().0;
     assert_ne!(first, second);
     for file in [&first, &second] {
         assert_eq!(file.parent(), Some(dir.as_path()));
