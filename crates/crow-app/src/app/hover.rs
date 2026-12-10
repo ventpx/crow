@@ -45,6 +45,8 @@ pub enum Hover {
     MarkdownLinkText(usize),
     /// 终端中鼠标下的链接：（绝对行号，起始格）。
     TerminalLink(u64, usize),
+    /// 已知的终端粘贴附件，用编号比较悬停是否真的改变。
+    TerminalAttachment(u64),
     /// 可编辑的 Markdown 预览中图片的把手。
     ImageHandle,
     /// Markdown 预览中拖动把手上方或下方的插入块按钮。

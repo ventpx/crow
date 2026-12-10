@@ -278,6 +278,9 @@ pub fn draw(app: &mut App, frame: &mut Frame<'_>) {
     // 窗口内的菜单、提示框绘制在所有内容之上；打开期间不显示悬停提示。提示框关闭后仍需要
     // 若干帧完成淡出，因此每帧都调用绘制。
     let modal = app.popup().is_some() || app.overlays.alert.is_some();
+    if !modal {
+        terminal::draw_attachment_preview(app, frame);
+    }
     draw_modal(app, frame);
     if modal {
         return;

@@ -9,6 +9,7 @@ use winit::event::MouseButton;
 use crow_pty::input::{self, Button, MouseAction};
 use crow_pty::protocol::Modes;
 
+use super::paste_preview::PasteAttachment;
 use super::tab::{Point, Selection, Unit, ViewRow};
 use super::{App, Focus};
 use crate::app::Drag;
@@ -53,6 +54,60 @@ impl App {
             tab.row_at(self.terminal_display_row(y)),
             Some(ViewRow::Line(_))
         )
+    }
+
+    /// 返回活动终端可见行上的已知附件，以及在窗口坐标中可见的标记矩形。
+    pub(in crate::app) fn terminal_attachment_at(
+        &self,
+        x: f32,
+        y: f32,
+    ) -> Option<(&PasteAttachment, cpui_render::Rect)> {
+        if !self.window.focused
+            || !self.cursor_inside()
+            || self.focus != Focus::Terminal
+            || self.dragging()
+            || self.settings.open
+            || self.settings.motion.is_some()
+            || self.overlays.form_dialog.is_some()
+            || self.overlays.picker.open
+            || self.preview.markdown.diagram.is_some()
+        {
+            return None;
+        }
+        let tab = self.terminal.tab()?;
+        if tab.ended.is_some() || self.terminal.borrowed() || self.terminal.error.is_some() {
+            return None;
+        }
+        let view = self.terminal_view();
+        if !view.contains(x, y) || self.terminal_on_sticky(y) {
+            return None;
+        }
+
+        let grid = self.terminal_grid();
+        let cell = self.metrics.terminal_cell;
+        let col = ((x - grid.x) / cell).floor() as usize;
+        let cols = usize::from(tab.size.cols);
+        if col >= cols {
+            return None;
+        }
+        let height = self.fonts.terminal_line_height;
+        let (first, origin) = self.terminal_origin();
+        let row = ((y - origin) / height).floor();
+        if row < 0.0 {
+            return None;
+        }
+        let ViewRow::Line(line) = tab.row_at(first + row as u64)? else {
+            return None;
+        };
+        let (attachment, columns) = tab.paste_attachment_at(line, col)?;
+        let rect = cpui_render::Rect::new(
+            grid.x + columns.start as f32 * cell,
+            origin + row * height,
+            (columns.end.min(cols) - columns.start) as f32 * cell,
+            height,
+        )
+        .intersect(view);
+        (rect.contains(x, y) && self.terminal_group_focused_at(x, y)).then_some((attachment, rect))
     }
 
     /// 窗口坐标落在屏幕的哪一格：（屏幕上的行，格），超出网格的夹到边上，上报给程序用。

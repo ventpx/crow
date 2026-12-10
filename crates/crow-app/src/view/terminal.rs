@@ -6,11 +6,13 @@
 //! 被后一段的底色遮住；对比度不够时按 `terminal.minimumContrast` 调整文字的颜色，以颜色拼接图形的字
 //! 符（制表符、方块元素、Powerline 分隔符）除外。
 
+mod attachment;
 mod grid;
 mod list;
 mod powerline;
 mod tabs;
 
+pub(super) use attachment::draw_attachment_preview;
 use grid::*;
 
 use cpui_render::{Color, Font, Frame, Rect};

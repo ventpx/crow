@@ -240,6 +240,15 @@ impl App {
         )
     }
 
+    /// 确认当前帧中附件仍然可见，且命中未被浮层遮住。
+    pub(crate) fn hovered_terminal_attachment(
+        &self,
+    ) -> Option<(&crow_preview::image::Pixels, cpui_render::Rect)> {
+        let (x, y) = self.pointer.mouse;
+        let (attachment, anchor) = self.terminal_attachment_at(x, y)?;
+        matches!(self.target_at(x, y), Target::Terminal).then_some((&*attachment.pixels, anchor))
+    }
+
     /// 返回窗口坐标 (`x`, `y`)（逻辑像素）处的悬停目标。
     pub(in crate::app) fn hover_at(&self, x: f32, y: f32) -> Hover {
         let l = &self.layout;
@@ -368,6 +377,9 @@ impl App {
             Target::TerminalListEdge(group) => Hover::TerminalListEdge(group),
             Target::TerminalHeader(hit) => Hover::TerminalHeader(hit),
             Target::TerminalBlock(hit) => Hover::TerminalBlock(hit),
+            Target::Terminal if let Some((attachment, _)) = self.terminal_attachment_at(x, y) => {
+                Hover::TerminalAttachment(attachment.id)
+            }
             Target::Terminal => (self.terminal.pointed.as_ref()).map_or(Hover::None, |link| {
                 Hover::TerminalLink(link.line, link.start)
             }),
