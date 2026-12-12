@@ -257,9 +257,16 @@ fn glyph_coverage(draw: Draw, pixel: vec2<f32>) -> vec3<u32> {
             covered = select(0u, 255u, covered >= 128u);
         }
         let alpha = glyph_alpha(covered);
-        let power = u32(draw.settings.y) >> 9u;
+        let power = (u32(draw.settings.y) >> 9u) & 255u;
         if power != 0u && alpha > 0u && alpha < 255u {
-            return vec3<u32>(u32(round(255.0 * pow(f32(alpha) / 255.0, f32(power) / 255.0))));
+            // Fit the softer outer and denser inner edges separately. The curve
+            // fixes both endpoints and its strength stays zero on the 1x grid.
+            let contrast = u32(draw.settings.y) >> 17u;
+            let pivot = 0.75 - f32(contrast >> 4u) * 0.0625;
+            let strength = f32(contrast & 15u) / 30.0;
+            let x = pow(f32(alpha) / 255.0, f32(power) / 255.0);
+            let ink = x + strength * x * (1.0 - x) * (x - pivot);
+            return vec3<u32>(u32(round(255.0 * ink)));
         }
         return vec3<u32>(alpha);
     }

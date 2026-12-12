@@ -43,7 +43,10 @@ impl Scene {
             }
         };
         let mode = mode | if system_outline { 256 } else { 0 };
-        let mode = mode | (u32::from(id.adjustment.power) << 9);
+        // Keep all 24 bits exactly representable in the f32 draw setting.
+        let mode = mode
+            | (u32::from(id.adjustment.power) << 9)
+            | (u32::from(id.adjustment.contrast) << 17);
         // A fractional lift can reach the preceding scanline. Expand only the
         // device mask, and keep the original clip and logical baseline.
         if id.adjustment.lift != 0 {

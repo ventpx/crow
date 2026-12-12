@@ -234,7 +234,15 @@ fn clipped_masks_and_packed_gamma_survive_atlas_reuse() {
     let mut lifted = identity(6);
     lifted.adjustment.lift = 64;
     record(lifted, 8, 1.0, [0, 0, 24, 1]);
-    assert_eq!(scene.glyphs().len(), 5);
+    // The same 160/255 coverage at 1x, then at the two extremes of the
+    // high-density ink range. The atlas must distinguish all three masks.
+    for (x, contrast) in [(10, 0x40), (11, 0x0f), (12, 0x4f)] {
+        let mut variant = identity(3);
+        variant.adjustment.power = 255;
+        variant.adjustment.contrast = contrast;
+        record(variant, x, 83.0 / 256.0, clip);
+    }
+    assert_eq!(scene.glyphs().len(), 8);
     let (pixels, [cold, warm]) = glyph_frames(&scene);
     assert!(cold >= warm + 256);
     assert_eq!(
@@ -244,6 +252,7 @@ fn clipped_masks_and_packed_gamma_survive_atlas_reuse() {
     assert_eq!(pixels[7], 0xff00_0000);
     assert_eq!(pixels[8], 0xff40_4040);
     assert_eq!(pixels[32], 0xff00_0000);
+    assert_eq!(&pixels[34..37], &[0xffa0_a0a0, 0xff9c_9c9c, 0xffa4_a4a4]);
 }
 
 #[test]

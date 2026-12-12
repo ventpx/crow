@@ -180,17 +180,19 @@ impl TextAntialias {
 }
 
 /// Optical corrections to a grayscale mask. The default preserves the original coverage.
-/// Both values belong to the atlas key, never to shaping, advances or hit testing.
+/// These values belong to the atlas key, never to shaping, advances or hit testing.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub(crate) struct MaskAdjustment {
     /// Edge exponent in 255ths, or zero for the unadjusted mask.
     pub power: u8,
     /// Distance to sample below the pixel origin, in 1/256 of a physical pixel.
     pub lift: u8,
+    /// High three bits of the seven-bit field select the ink level, low four the scale ramp.
+    pub contrast: u8,
 }
 
 /// Match Core Text's asymmetric ink expansion for Apple system outlines. Bucket
-/// luminance before computing either correction so each size, scale and phase has
+/// luminance before computing the corrections so each size, scale and phase has
 /// at most five variants. Cap the fit at the largest measured size (16 pt at 2×).
 pub(crate) fn system_mask(ink: crate::Color, size_px: f32, scale: f32) -> MaskAdjustment {
     let luminance = 0.2126 * ink.r + 0.7152 * ink.g + 0.0722 * ink.b;
@@ -202,6 +204,7 @@ pub(crate) fn system_mask(ink: crate::Color, size_px: f32, scale: f32) -> MaskAd
     MaskAdjustment {
         power: (255.0 / (1.0 + gain)).round() as u8,
         lift: (gain * 0.2 * ramp * 256.0).round() as u8,
+        contrast: ((level as u8) << 4) | (ramp * 15.0).round() as u8,
     }
 }
 
@@ -217,6 +220,13 @@ mod tests {
                 .map(|ink| system_mask(Color::hex(ink * 0x010101), 14.0 * scale, scale))
                 .collect();
             assert_eq!(masks.len(), 5);
+            for mask in &masks {
+                assert!(mask.contrast < 128);
+                assert_eq!(
+                    mask.contrast & 15,
+                    (((scale - 1.0) * 60.0).round() as u8).min(15)
+                );
+            }
             assert!(masks.iter().all(|m| (m.lift == 0) == (scale == 1.0)));
         }
         let bright = Color::hex(0xffffff);
