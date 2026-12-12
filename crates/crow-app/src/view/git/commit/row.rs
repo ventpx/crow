@@ -66,17 +66,7 @@ impl RowBox<'_> {
             return;
         }
         let p = &*app.palette;
-        let border = p.text_dim.alpha(0.55);
-        let list = self.cx.list;
-        icons::checkbox(
-            frame,
-            (x, cy),
-            state,
-            p.accent,
-            border,
-            p.text_on_accent,
-            list,
-        );
+        controls::list_checkbox(frame, p, (x, cy), state, self.cx.list);
     }
 
     /// 记下勾选框的命中区域；暂存区视图中没有勾选框，不记录。
@@ -509,10 +499,10 @@ fn draw_file_row(
     if !wanted && text_x + content > name_end + 0.5 && reach > 0.0 {
         let mut solid = p.sidebar_bg;
         if app.commit_shows_others() {
-            solid = crate::view::workspace::panel::over(solid, others::current_fill(app));
+            solid = over(solid, others::current_fill(app));
         }
         if let Some(color) = shade_color {
-            solid = crate::view::workspace::panel::over(solid, color);
+            solid = over(solid, color);
         }
         let edge = Rect::new(name_end - reach, y, reach, COMMIT_ROW);
         frame.within(name_clip, |frame| fade(frame, edge, solid, false));

@@ -109,7 +109,7 @@ pub struct Scene {
     draws: Vec<Draw>,
     data: Vec<u32>,
     base: u32,
-    gamma_offset: Option<u32>,
+    gamma: Option<[u8; 256]>,
     glyph_lookup: HashMap<Identity, usize>,
     glyphs: Vec<GlyphId>,
     glyph_draws: Vec<(usize, usize)>,
@@ -136,7 +136,7 @@ impl Scene {
     fn reset(&mut self, base: u32, alpha: bool) {
         self.draws.clear();
         self.data.clear();
-        self.gamma_offset = None;
+        self.gamma = None;
         self.glyph_lookup.clear();
         self.glyphs.clear();
         self.glyph_draws.clear();
@@ -212,8 +212,14 @@ impl Scene {
         &self.data
     }
 
+    /// Only uncached outlines need the packed coverage table, at the end of the data binding.
+    pub(super) fn gamma(&self) -> Option<&[u8; 256]> {
+        self.gamma.as_ref()
+    }
+
     pub(super) fn input_words(&self) -> usize {
         self.data.len()
+            + self.gamma().map_or(0, |table| table.len() / 4)
             + self
                 .glyphs
                 .iter()

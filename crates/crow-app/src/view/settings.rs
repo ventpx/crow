@@ -265,7 +265,7 @@ fn draw_header(app: &App, frame: &mut Frame<'_>, layout: &SettingsLayout) {
 
     let close = layout.close;
     let hovered = app.settings.hover == Some(SettingsPart::Close);
-    draw_button(frame, p, close, layout.card, hovered, false);
+    Button::new(close, hovered).tool(frame, p, layout.card);
     icons::close(frame, center(close), 7.0, p.text_muted, close);
 }
 
@@ -501,7 +501,7 @@ fn draw_row(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) 
             let count = crate::keymap::count_matches(app.settings.search.text());
             let label = t!("settings-key-matches-show", count = count);
             let role = ButtonRole::Normal;
-            draw_action_button(app, frame, row.control, &label, role, true, hovered);
+            Button::new(row.control, hovered).action(app, frame, &label, role);
             None
         }
         SettingControl::Button
@@ -515,15 +515,7 @@ fn draw_row(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) 
             } else {
                 t!("settings-import-button")
             };
-            draw_action_button(
-                app,
-                frame,
-                row.control,
-                label,
-                ButtonRole::Normal,
-                true,
-                hovered,
-            );
+            Button::new(row.control, hovered).action(app, frame, label, ButtonRole::Normal);
             None
         }
         SettingControl::Button => {
@@ -535,7 +527,9 @@ fn draw_row(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) 
                 let enabled = !matches!(action, UpdateAction::Busy | UpdateAction::Downloading);
                 let label = action.label();
                 let role = ButtonRole::Normal;
-                draw_action_button(app, frame, row.control, label, role, enabled, hovered);
+                Button::new(row.control, hovered)
+                    .enabled(enabled)
+                    .action(app, frame, label, role);
             }
             None
         }
@@ -1010,13 +1004,12 @@ fn draw_field(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect
 fn draw_switch(app: &App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) {
     let p = &*app.palette;
     let track = row.control;
-    let on = if app.switch_on(row.setting) { 1.0 } else { 0.0 };
-    // 开启程度：0 为关闭，1 为开启，切换途中从原状态过渡到新状态。
-    let t = match app.settings.switch_slide {
-        Some((setting, clock)) if setting == row.setting => clock.between(1.0 - on, on),
-        _ => on,
-    };
-    super::controls::switch(frame, p, track, t, clip);
+    let slide = app
+        .settings
+        .switch_slide
+        .filter(|&(setting, _)| setting == row.setting)
+        .map(|(_, clock)| clock);
+    controls::switch(frame, p, track, app.switch_on(row.setting), slide, clip);
 }
 
 /// 绘制数值步进控件：「− 13 ＋」。
@@ -1031,8 +1024,9 @@ fn draw_stepper(app: &App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) 
         (parts.minus, SettingsPart::Decrease(row.setting), !at_min),
         (parts.plus, SettingsPart::Increase(row.setting), !at_max),
     ] {
-        let hovered = enabled && app.settings.hover == Some(part);
-        draw_button(frame, p, button, clip, hovered, false);
+        Button::new(button, app.settings.hover == Some(part))
+            .enabled(enabled)
+            .tool(frame, p, clip);
 
         let color = if enabled {
             p.text_muted
@@ -1086,17 +1080,9 @@ fn draw_mode(app: &App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) {
         let segment = theme_segment(track, i);
         let selected = app.theme_choice == choice;
         let hovered = app.settings.hover == Some(SettingsPart::Theme(choice));
-        if hovered && !selected {
-            frame.rect_clipped(segment, RADIUS_ROW, p.hover, clip);
-        }
-        let color = if selected || hovered {
-            p.text
-        } else {
-            p.text_muted
-        };
-        let w = frame.measure(Font::ui(app.fonts.ui_small), label);
-        let x = (segment.x + (segment.w - w) / 2.0).round();
-        ui_text_small(frame, app, x, segment, label, color, clip);
+        Button::new(segment, hovered)
+            .selected(selected)
+            .segment(app, frame, label, clip);
     }
 }
 

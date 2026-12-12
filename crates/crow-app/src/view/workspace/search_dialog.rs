@@ -34,7 +34,7 @@ fn draw_dialog(app: &mut App, frame: &mut Frame<'_>) {
     let parts = app.search_dialog_parts();
     let p = &*app.palette;
     let card = parts.card;
-    draw_card(frame, p, card, RADIUS_CARD, p.editor_bg);
+    Surface::Dialog.draw(frame, p, card);
     let hovered = |app: &App, part| app.pointer.hover == Hover::SearchDialog(part);
     let line = |y: f32| Rect::new(card.x + 1.0, y, card.w - 2.0, 1.0);
 
@@ -48,7 +48,7 @@ fn draw_dialog(app: &mut App, frame: &mut Frame<'_>) {
     ui_text_small(frame, app, end + 10.0, header, &count, count_color, card);
     draw_scopes(app, frame, &parts);
     let dock = parts.dock;
-    draw_button(frame, p, dock, card, hovered(app, DialogPart::Dock), false);
+    Button::new(dock, hovered(app, DialogPart::Dock)).tool(frame, p, card);
     icons::panel(
         frame,
         center(dock),
@@ -57,14 +57,7 @@ fn draw_dialog(app: &mut App, frame: &mut Frame<'_>) {
         dock,
     );
     let close = parts.close;
-    draw_button(
-        frame,
-        p,
-        close,
-        card,
-        hovered(app, DialogPart::Close),
-        false,
-    );
+    Button::new(close, hovered(app, DialogPart::Close)).tool(frame, p, card);
     icons::close(frame, center(close), CLOSE_MARK, p.text_muted, close);
 
     // 查询框：右端是三个开关和「过滤」；过滤打开时下面是文件掩码。
@@ -123,18 +116,14 @@ fn draw_dialog(app: &mut App, frame: &mut Frame<'_>) {
         let app = &*app;
         let d = &app.search_dialog;
         let on = [d.case_sensitive, d.whole_word, d.regex];
-        let toggles =
-            [0, 1, 2].map(|i| (parts.options[i], on[i], hovered(app, DialogPart::Option(i))));
+        let toggles = [0, 1, 2].map(|i| {
+            Button::new(parts.options[i], hovered(app, DialogPart::Option(i))).selected(on[i])
+        });
         draw_search_options(app, frame, toggles, card);
         let filter = parts.mask_toggle;
-        draw_button(
-            frame,
-            p,
-            filter,
-            card,
-            hovered(app, DialogPart::MaskToggle),
-            d.mask_on,
-        );
+        Button::new(filter, hovered(app, DialogPart::MaskToggle))
+            .selected(d.mask_on)
+            .tool(frame, p, card);
         let active = d.mask_on && !d.mask.text().is_empty();
         let color = if active { p.accent } else { p.text_muted };
         icons::filter(frame, center(filter), color, card);
@@ -211,18 +200,11 @@ fn draw_scopes(app: &App, frame: &mut Frame<'_>, parts: &DialogParts) {
     ];
     for (i, (rect, label)) in parts.scopes.iter().zip(labels).enumerate() {
         let enabled = i == 0 || d.dir.is_some();
-        let hover = enabled && app.pointer.hover == Hover::SearchDialog(DialogPart::Scope(i));
-        if hover && i != selected {
-            frame.rect_clipped(*rect, RADIUS_ROW, p.hover, card);
-        }
-        let color = match (enabled, i == selected || hover) {
-            (false, _) => p.text_dim,
-            (true, true) => p.text,
-            (true, false) => p.text_muted,
-        };
-        let w = frame.measure(Font::ui(app.fonts.ui_small), label);
-        let at = (rect.x + (rect.w - w) / 2.0).round();
-        ui_text_small(frame, app, at, *rect, label, color, card);
+        let hovered = app.pointer.hover == Hover::SearchDialog(DialogPart::Scope(i));
+        Button::new(*rect, hovered)
+            .selected(i == selected)
+            .enabled(enabled)
+            .segment(app, frame, label, card);
     }
 }
 
@@ -406,7 +388,7 @@ fn draw_dock_query(app: &mut App, frame: &mut Frame<'_>, dock: &DockParts) {
     ui_text_small(frame, app, x, row, &summary, color, card);
     let on = [d.case_sensitive, d.whole_word, d.regex];
     let hovered = |i| app.pointer.hover == Hover::SearchDock(DialogPart::Option(i));
-    let toggles = [0, 1, 2].map(|i| (dock.options[i], on[i], hovered(i)));
+    let toggles = [0, 1, 2].map(|i| Button::new(dock.options[i], hovered(i)).selected(on[i]));
     draw_search_options(app, frame, toggles, card);
 }
 

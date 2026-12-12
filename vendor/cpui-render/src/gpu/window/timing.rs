@@ -16,6 +16,7 @@ pub(super) struct FrameTiming {
     pub size: (u32, u32),
     pub direct: bool,
     pub acquire: Duration,
+    pub drawable_wait: Duration,
     pub record: Duration,
     pub encode: Duration,
     pub submit: Duration,
@@ -30,12 +31,13 @@ impl FrameTiming {
         let mode = if self.direct { "direct" } else { "staged" };
         eprintln!(
             "CROW gpu_frame={serial} size={}x{} gpu_status={status} gpu_mode={mode} \
-             acquire_us={:.3} record_us={:.3} encode_us={:.3} submit_us={:.3} present_us={:.3} \
+             acquire_us={:.3} drawable_wait_us={:.3} record_us={:.3} encode_us={:.3} submit_us={:.3} present_us={:.3} \
              upload_bytes={} \
              raster_gpu_us={raster:.3} blit_gpu_us={blit:.3} frame_gpu_us={:.3}",
             self.size.0,
             self.size.1,
             us(self.acquire),
+            us(self.drawable_wait),
             us(self.record),
             us(self.encode),
             us(self.submit),

@@ -257,7 +257,13 @@ fn draw_current_row(
         icons::chevron_turned(frame, (arrow, cy), 6.0, turn, p.text_dim, list);
         hits.push((fold_area(band).intersect(list), CommitTarget::CurrentFold));
         if check_gap(app) > 0.0 {
-            draw_other_checkbox(app, frame, (check, cy), app.current_check_state(), list);
+            controls::list_checkbox(
+                frame,
+                &app.palette,
+                (check, cy),
+                app.current_check_state(),
+                list,
+            );
             let hit = Rect::new(check - 8.0, band.y + 4.0, 16.0, 16.0);
             hits.push((hit.intersect(list), CommitTarget::CurrentCheck));
         }
@@ -384,7 +390,7 @@ fn draw_repository_row(
         // 勾选式下的勾选框和当前仓库各组标题的勾选框同列：勾上或取消这个仓库的全部文件。
         if check_gap(app) > 0.0 {
             let state = app.other_group_state(repo, None);
-            draw_other_checkbox(app, frame, (check, cy), state, list);
+            controls::list_checkbox(frame, &app.palette, (check, cy), state, list);
             let hit = Rect::new(check - 8.0, band.y + 4.0, 16.0, 16.0);
             hits.push((hit.intersect(list), CommitTarget::OtherGroupCheck(repo)));
         }
@@ -424,7 +430,7 @@ fn draw_branch_sync(
         let size = app.fonts.ui_small;
         let end = x + BRANCH_LEAD + BRANCH_TEXT + frame.measure(Font::ui(size), head);
         let chip = Rect::new(left, band.y + 3.0, end + 6.0 - left, band.h - 6.0);
-        draw_button(frame, p, chip, clip, on, false);
+        Button::new(chip, on).tool(frame, p, clip);
         x += BRANCH_LEAD;
         icons::branch_small(frame, (x, cy), ink, clip);
         x = ui_text_small(frame, app, x + BRANCH_TEXT, band, head, ink, clip);
@@ -456,19 +462,6 @@ fn draw_quiet_group(
     ui_text_small(frame, app, arrow + ICON, band, title, p.text_muted, list);
     draw_count_pill(app, frame, band, &count.to_string(), list);
     hits.push((band.intersect(list), target));
-}
-
-/// 在 `at` 画其他仓库各行的勾选框，样式与当前仓库各行的相同。
-fn draw_other_checkbox(
-    app: &App,
-    frame: &mut Frame<'_>,
-    at: (f32, f32),
-    state: Option<bool>,
-    list: Rect,
-) {
-    let p = &*app.palette;
-    let border = p.text_dim.alpha(0.55);
-    icons::checkbox(frame, at, state, p.accent, border, p.text_on_accent, list);
 }
 
 /// 仓库名的末尾到分支图标中心的距离（逻辑像素）。
@@ -523,7 +516,7 @@ fn draw_other_group(
     let check = arrow + check_gap(app);
     if check_gap(app) > 0.0 {
         let state = app.other_group_state(repo, Some(group));
-        draw_other_checkbox(app, frame, (check, cy), state, list);
+        controls::list_checkbox(frame, &app.palette, (check, cy), state, list);
         let hit = Rect::new(check - 8.0, band.y + 4.0, 16.0, 16.0);
         hits.push((
             hit.intersect(list),
@@ -618,7 +611,7 @@ fn draw_other_file(
             (status.entries.get(entry)).and_then(|e| app.other_pick_state(e))
         });
         let state = state.flatten();
-        draw_other_checkbox(app, frame, (check, cy), state, list);
+        controls::list_checkbox(frame, &app.palette, (check, cy), state, list);
         let hit = Rect::new(check - 8.0, band.y + 4.0, 16.0, 16.0);
         hits.push((hit.intersect(list), CommitTarget::OtherCheck(repo, entry)));
     }
@@ -675,7 +668,7 @@ fn draw_other_file(
     // 和当前仓库使用相同的名称排版与截断渐隐，底色随这一行的悬停状态变化。
     if end > text_end + 0.5 {
         let solid = match shade_color {
-            Some(color) => crate::view::workspace::panel::over(p.sidebar_bg, color),
+            Some(color) => over(p.sidebar_bg, color),
             None => p.sidebar_bg,
         };
         let reach = NAME_FADE.min(room);

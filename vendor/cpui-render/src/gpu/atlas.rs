@@ -19,6 +19,7 @@ pub(crate) struct Identity {
     pub key: GlyphKey,
     pub optical: i16,
     pub layer: usize,
+    pub adjustment: crate::text::antialias::MaskAdjustment,
 }
 
 #[repr(C)]
@@ -86,26 +87,27 @@ impl Atlas {
     ) -> (Region, Option<Batch>) {
         let mut cache = self.cache.borrow_mut();
         let glyphs = scene.glyphs();
-        let (needed, working_set) = glyphs.iter().fold((0u64, 0u64), |(needed, total), glyph| {
-            let pixels =
-                glyph_size(glyph).map_or(0, |(width, height)| u64::from(width) * u64::from(height));
-            let missing = if cache.entries.contains_key(&glyph.id) {
-                0
-            } else {
-                pixels
-            };
-            (needed + missing, total + pixels)
-        });
-        let capacity = u64::from(self.capacity);
-        // A working set larger than the atlas would otherwise evict every frame. Keep existing
-        // entries and draw the remainder directly on the GPU in that case.
-        if needed > 0 && working_set <= capacity && u64::from(cache.used) + needed > capacity {
-            cache.entries.clear();
-            cache.used = 0;
+        // If even a completely cold frame would fit in the tail, skip the
+        // extra hash lookup per glyph. Oversized frames keep their resident set.
+        let pixels =
+            |glyph: &GlyphId| glyph_size(glyph).map_or(0, |(w, h)| u64::from(w) * u64::from(h));
+        let working_set: u64 = glyphs.iter().map(pixels).sum();
+        let remaining = u64::from(self.capacity - cache.used);
+        if working_set > remaining && working_set <= u64::from(self.capacity) {
+            let needed: u64 = glyphs
+                .iter()
+                .filter(|glyph| !cache.entries.contains_key(&glyph.id))
+                .map(pixels)
+                .sum();
+            if needed > remaining {
+                cache.entries.clear();
+                cache.used = 0;
+            }
         }
 
         let mut words = scene.data().len() as u32;
-        let mut parts = vec![bytemuck::cast_slice(scene.data())];
+        let data = bytemuck::cast_slice(scene.data());
+        let mut parts = Vec::new();
         let mut locations = Vec::with_capacity(glyphs.len());
         let mut jobs = Vec::new();
         let (mut max_width, mut max_height) = (0, 0);
@@ -114,6 +116,9 @@ impl Atlas {
             let location = if let Some(&offset) = cache.entries.get(&glyph.id) {
                 OutlineLocation::Atlas(offset)
             } else {
+                if parts.is_empty() {
+                    parts.push(data);
+                }
                 let outline_offset = words;
                 let outline = glyph.outline.words();
                 words += outline.len() as u32;
@@ -147,7 +152,14 @@ impl Atlas {
                 OutlineLocation::DrawData(offset) => draws[draw].set_outline_offset(offset),
             }
         }
-        let data = uploads.push_parts(&parts, 4);
+        // Cached masks already include the coverage correction. Any miss (including a
+        // glyph too large for the atlas) needs the table after the last outline.
+        let data = if parts.is_empty() {
+            uploads.push(data, 4)
+        } else {
+            parts.push(scene.gamma().expect("glyphs require a coverage table"));
+            uploads.push_parts(&parts, 4)
+        };
         let batch = (!jobs.is_empty()).then(|| Batch {
             jobs: uploads.push(bytemuck::cast_slice(&jobs), size_of::<Job>()),
             groups: [

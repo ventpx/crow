@@ -55,7 +55,7 @@ pub(super) fn draw_stashes(
         let button = end_slot(head);
         let enabled = app.git.branch.running.is_none();
         let on = enabled && app.pointer.hover == Hover::Commit(CommitTarget::StashDropAll);
-        draw_button(frame, p, button, clip, on, false);
+        Button::new(button, on).tool(frame, p, clip);
         let color = match (enabled, on) {
             (_, true) => p.text,
             (true, false) => p.text_muted,
@@ -133,15 +133,14 @@ pub(super) fn draw_stashes(
         if hovered {
             let more = end_slot(row);
             let on = app.pointer.hover == Hover::Commit(CommitTarget::StashMenu(i));
-            draw_button(frame, p, more, clip, on, false);
-            let color = if on { p.text } else { p.text_muted };
+            let color = Button::new(more, on).tool(frame, p, clip);
             icons::more(frame, center(more), color, clip);
             hits.push((more, CommitTarget::StashMenu(i)));
             let text = t!("git-stash-apply");
             let w = frame.measure(Font::ui(size), text) + 2.0 * STASH_APPLY_PAD;
             let apply = Rect::new(more.x - BUTTON_GAP - w, more.y, w, more.h);
             let on = app.pointer.hover == Hover::Commit(CommitTarget::StashApply(i));
-            draw_button(frame, p, apply, clip, on, false);
+            Button::new(apply, on).tool(frame, p, clip);
             ui_text_small(
                 frame,
                 app,

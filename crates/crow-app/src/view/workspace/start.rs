@@ -187,7 +187,7 @@ fn draw_start(app: &mut App, frame: &mut Frame<'_>, rise: f32) {
     let control = Rect::new(x + w - clear_w - 4.0, y, clear_w, SECTION_TITLE);
     let action = StartAction::ClearRecent;
     let hovered = app.pointer.hover == Hover::Start(action);
-    draw_button(frame, p, control, editor, hovered, false);
+    Button::new(control, hovered).tool(frame, p, editor);
     ui_text_small(
         frame,
         app,
@@ -265,14 +265,7 @@ fn draw_start(app: &mut App, frame: &mut Frame<'_>, rise: f32) {
         }
 
         if hovered {
-            draw_button(
-                frame,
-                p,
-                close,
-                editor,
-                app.pointer.hover == Hover::Start(forget),
-                false,
-            );
+            Button::new(close, app.pointer.hover == Hover::Start(forget)).tool(frame, p, editor);
             icons::close(frame, center(close), 6.5, p.text_muted, editor);
         }
 
@@ -520,15 +513,7 @@ fn draw_setup(app: &mut App, frame: &mut Frame<'_>, rise: f32) {
     let action = StartAction::SetupNext;
     let hovered = app.pointer.hover == Hover::Start(action);
     frame.with_opacity(alpha, |frame| {
-        draw_action_button(
-            app,
-            frame,
-            button,
-            label,
-            ButtonRole::Primary,
-            true,
-            hovered,
-        );
+        Button::new(button, hovered).action(app, frame, label, ButtonRole::Primary);
     });
     app.hits.start.push((button, action));
     // 内容开始淡入之前页面上只有图标：看不见的控件不响应点击。
@@ -617,7 +602,7 @@ fn draw_setup_keys(app: &mut App, frame: &mut Frame<'_>, rise: f32) {
         let width = (frame.measure(Font::ui(app.fonts.ui), label) + 32.0).round();
         let button = Rect::new(right - width, top, width, SETUP_BUTTON_H);
         let hovered = app.pointer.hover == Hover::Start(action);
-        draw_action_button(app, frame, button, label, role, true, hovered);
+        Button::new(button, hovered).action(app, frame, label, role);
         app.hits.start.push((button, action));
         right = button.x - 8.0;
     }
@@ -696,17 +681,9 @@ fn draw_segments(
     for (index, &(label, selected, action)) in options.iter().enumerate() {
         let segment = segment(index);
         let hovered = app.pointer.hover == Hover::Start(action);
-        if hovered && !selected {
-            frame.rect_clipped(segment, RADIUS_ROW, p.hover, clip);
-        }
-        let color = if selected || hovered {
-            p.text
-        } else {
-            p.text_muted
-        };
-        let text_w = frame.measure(Font::ui(size), label);
-        let at = (segment.x + (segment.w - text_w) / 2.0).round();
-        ui_text_small(frame, app, at, segment, label, color, clip);
+        Button::new(segment, hovered)
+            .selected(selected)
+            .segment(app, frame, label, clip);
         app.hits.start.push((segment, action));
     }
 }
@@ -736,13 +713,12 @@ fn draw_switch(
         Module::Remote => Setting::RemoteModule,
         Module::Lsp => Setting::LspModule,
     };
-    // 开启程度：0 为关闭，1 为开启，切换途中从原状态过渡到新状态。
-    let end = if on { 1.0 } else { 0.0 };
-    let t = match app.settings.switch_slide {
-        Some((sliding, clock)) if sliding == setting => clock.between(1.0 - end, end),
-        _ => end,
-    };
-    crate::view::controls::switch(frame, &app.palette, track, t, clip);
+    let slide = app
+        .settings
+        .switch_slide
+        .filter(|&(sliding, _)| sliding == setting)
+        .map(|(_, clock)| clock);
+    controls::switch(frame, &app.palette, track, on, slide, clip);
     // 点击区域比开关大一圈，便于点中。
     app.hits
         .start

@@ -101,7 +101,7 @@ pub(super) fn draw_suggest(app: &mut App, frame: &mut Frame<'_>) {
     let card = Rect::new(x.round(), y.round(), w.round(), h);
     let palette = std::sync::Arc::clone(&app.palette);
     let p = &*palette;
-    draw_card(frame, p, card, RADIUS_POPUP, p.popup_bg);
+    Surface::Popup.draw(frame, p, card);
     let clip = card.inset(0.0, POPUP_PAD);
     let first = app
         .preview

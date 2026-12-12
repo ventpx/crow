@@ -255,7 +255,7 @@ pub(in crate::view) fn draw_commit_overflow_closing(app: &App, frame: &mut Frame
 fn row_base(app: &App) -> Color {
     let p = &*app.palette;
     match app.commit_shows_others() {
-        true => crate::view::workspace::panel::over(p.sidebar_bg, others::current_fill(app)),
+        true => over(p.sidebar_bg, others::current_fill(app)),
         false => p.sidebar_bg,
     }
 }

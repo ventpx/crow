@@ -18,14 +18,9 @@ impl Scene {
         system_outline: bool,
         gamma: &[u8; 256],
     ) {
-        if outline.edges().is_empty() {
+        if outline.edges().is_empty() || clip[0] >= clip[2] || clip[1] >= clip[3] {
             return;
         }
-        let gamma = *self.gamma_offset.get_or_insert_with(|| {
-            let offset = self.data.len() as u32;
-            self.data.extend(gamma.iter().copied().map(u32::from));
-            offset
-        });
         let mode = match raster {
             Raster::Grayscale => 0,
             Raster::Monochrome => 1,
@@ -48,9 +43,20 @@ impl Scene {
             }
         };
         let mode = mode | if system_outline { 256 } else { 0 };
+        let mode = mode | (u32::from(id.adjustment.power) << 9);
+        // A fractional lift can reach the preceding scanline. Expand only the
+        // device mask, and keep the original clip and logical baseline.
+        if id.adjustment.lift != 0 {
+            area[1] -= 1;
+        }
+        if area[0] >= clip[2] || area[2] <= clip[0] || area[1] >= clip[3] || area[3] <= clip[1] {
+            return;
+        }
+        self.gamma.get_or_insert_with(|| *gamma);
         let glyph = if let Some(&glyph) = self.glyph_lookup.get(&id) {
             glyph
         } else {
+            let lift = f32::from(id.adjustment.lift) / 256.0;
             let bounds = [
                 area[0] - origin.0,
                 area[1] - origin.1,
@@ -65,7 +71,7 @@ impl Scene {
                     area: bounds,
                     clip: bounds,
                     operation: [argb, 5, 0, outline.edges().len() as u32],
-                    settings: [gamma as f32, mode as f32, 0.0, 0.0],
+                    settings: [lift, mode as f32, 0.0, 0.0],
                 },
             });
             self.glyph_lookup.insert(id, glyph);

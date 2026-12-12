@@ -30,7 +30,7 @@ pub(in crate::view) fn draw_window_controls(app: &App, frame: &mut Frame<'_>) {
             frame.rect_clipped(button, RADIUS_ROW, p.error, window);
             p.text_on_accent
         } else {
-            draw_button(frame, p, button, window, hovered, false);
+            Button::new(button, hovered).tool(frame, p, window);
             if hovered { p.text } else { p.text_muted }
         };
         let at = center(button);
@@ -418,20 +418,17 @@ fn draw_tabs(app: &mut App, frame: &mut Frame<'_>) {
         frame.with_opacity(rest, |frame| fade(frame, right, p.editor_bg, false));
     }
 
-    draw_button(
-        frame,
-        p,
-        new_tab,
-        area,
-        app.pointer.hover == Hover::NewTab,
-        app.overlays.menu_button == Some(MenuButton::NewTab),
-    );
+    Button::new(new_tab, app.pointer.hover == Hover::NewTab)
+        .selected(app.overlays.menu_button == Some(MenuButton::NewTab))
+        .tool(frame, p, area);
     icons::plus(frame, center(new_tab), 9.0, p.text_muted, area);
     if let Some(list) = list {
         // 菜单打开时按钮显示为按下状态。
         let open = app.overlays.menu_button == Some(MenuButton::TabList);
         let hovered = app.pointer.hover == Hover::TabList;
-        draw_button(frame, p, list, area, hovered, open);
+        Button::new(list, hovered)
+            .selected(open)
+            .tool(frame, p, area);
         let color = if hovered || open {
             p.text
         } else {
@@ -463,7 +460,7 @@ fn draw_terminal_return(app: &App, frame: &mut Frame<'_>) {
     if app.editor.active().is_some_and(|doc| doc.log.is_some()) {
         let hit = crate::app::git::panel::PanelHit::ToPanel;
         let hover = app.pointer.hover == Hover::GitPanel(hit);
-        draw_button(frame, p, button, app.layout.top_bar, hover, false);
+        Button::new(button, hover).tool(frame, p, app.layout.top_bar);
         let color = if hover { p.text } else { p.text_muted };
         icons::panel(frame, center(button), false, color, app.layout.top_bar);
         return;
@@ -472,7 +469,7 @@ fn draw_terminal_return(app: &App, frame: &mut Frame<'_>) {
         return;
     }
     let hover = app.pointer.hover == Hover::TerminalHeader(crate::app::terminal::HeaderHit::Panel);
-    draw_button(frame, p, button, app.layout.top_bar, hover, false);
+    Button::new(button, hover).tool(frame, p, app.layout.top_bar);
     icons::panel(
         frame,
         center(button),
@@ -524,7 +521,7 @@ fn draw_tab_button(
     let p = &*app.palette;
     // 底色与图标一同淡入淡出，宽度变化途中不显示随按钮移动的底色。
     frame.with_opacity(opacity, |frame| {
-        draw_button(frame, p, button, app.layout.top_bar, hovered, false);
+        Button::new(button, hovered).tool(frame, p, app.layout.top_bar);
         let clip = button.intersect(app.layout.top_bar);
         icon(frame, center(button), 0.6 + 0.4 * share, color, clip);
     });
@@ -557,7 +554,9 @@ fn draw_preview_button(app: &mut App, frame: &mut Frame<'_>) {
         for (mode, button) in [Source, Split, Preview].into_iter().zip(segments) {
             let hovered = present && hover == Hover::Preview(mode);
             let on = current == mode;
-            draw_button(frame, p, button, app.layout.top_bar, hovered, on);
+            Button::new(button, hovered)
+                .selected(on)
+                .tool(frame, p, app.layout.top_bar);
             let color = if on || hovered { p.text } else { p.text_muted };
             let k = 0.6 + 0.4 * share;
             let clip = button.intersect(app.layout.top_bar);

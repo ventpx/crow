@@ -30,7 +30,9 @@ pub(super) fn draw_branches_button(
     } else {
         parts.list_header
     };
-    draw_button(frame, p, button, clip, hovered, on);
+    Button::new(button, hovered)
+        .selected(on)
+        .tool(frame, p, clip);
     let ink = if hovered || on { p.text } else { p.text_muted };
     icons::sidebar(frame, center(button), on, ink, clip);
     hits.push((button.intersect(clip), LogTarget::BranchesToggle));
@@ -395,7 +397,7 @@ fn draw_ref_name(
     });
     if let Some(button) = pull {
         if line.pull_hovered {
-            draw_button(frame, &app.palette, button, clip, true, false);
+            Button::new(button, true).tool(frame, &app.palette, clip);
         }
         let center = (button.x + button.w / 2.0, button.y + button.h / 2.0);
         icons::pull_small(frame, center, app.palette.text_muted, clip);

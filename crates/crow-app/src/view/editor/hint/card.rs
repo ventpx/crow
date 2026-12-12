@@ -136,7 +136,7 @@ pub(super) fn draw_diagnostic_card(
     let copy = zone.contains(mx, my).then_some(button);
 
     frame.with_opacity(opacity, |frame| {
-        draw_card(frame, p, rect, RADIUS_POPUP, p.popup_bg);
+        Surface::Popup.draw(frame, p, rect);
         // 诊断末行的字形框下沿；分隔线位于它与下一部分首行字形框上沿的正中。
         let above = last_entry_box(app, frame, &entries, (rect, top));
         let rule = |frame: &mut Frame<'_>, (above, below): (f32, f32), clip: Rect| {
@@ -266,7 +266,7 @@ fn draw_copy(app: &App, frame: &mut Frame<'_>, rect: Rect, button: Rect) {
     let (mx, my) = app.mouse();
     let hovered = button.contains(mx, my);
     frame.rect_clipped(button, RADIUS_ROW, p.popup_bg, rect);
-    draw_button(frame, p, button, rect, hovered, false);
+    Button::new(button, hovered).tool(frame, p, rect);
     let center = (button.x + button.w / 2.0, button.y + button.h / 2.0);
     let ink = if hovered { p.text } else { p.text_muted };
     icons::copy(frame, center, ink, rect);

@@ -17,7 +17,6 @@ use crate::app::{
     Focus, OUTLINE_GAP, OUTLINE_TOP, OutlineEmpty, OutlineTarget, outline_has_children,
 };
 use crate::icons::SymbolGlyph;
-use crate::layout::tree_row_slot;
 use crate::theme::{BUTTON_SMALL, TREE_INDENT};
 
 /// 第一级箭头的中心离标题行底色左边的距离（逻辑像素），与文件树第一级目录的箭头同一列。
@@ -129,8 +128,7 @@ fn draw_header(
 fn draw_fold_all(app: &App, frame: &mut Frame<'_>, button: Rect, clip: Rect) {
     let p = &*app.palette;
     let hovered = app.pointer.hover == Hover::Outline(OutlineTarget::FoldAll);
-    draw_button(frame, p, button, clip, hovered, false);
-    let color = if hovered { p.text } else { p.text_muted };
+    let color = Button::new(button, hovered).tool(frame, p, clip);
     draw_fold_glyph(app, frame, button, color, clip);
 }
 
@@ -150,7 +148,7 @@ fn draw_fold_glyph(app: &App, frame: &mut Frame<'_>, button: Rect, color: Color,
 /// 绘制列表中露出的各行，并记下每行和行首箭头的位置。
 ///
 /// 每行的几何与文件树相同（缩进、参考线、箭头、图标和名字各列对齐，见 `draw_tree_entry`）；
-/// 下级正在展开或收起时按 [`tree_row_slot`] 排布：那一段只露出一部分，下面的行随之移动。
+/// 下级正在展开或收起时按 [`crate::layout::tree_row_slot`] 排布：那一段只露出一部分，下面的行随之移动。
 fn draw_rows(
     app: &mut App,
     frame: &mut Frame<'_>,
@@ -172,11 +170,8 @@ fn draw_rows(
     let focused = app.focus == Focus::Outline;
     let items = &app.panels.outline.items;
     let pages = matches!(app.panels.outline.kind, crate::app::OutlineKind::Pages(_));
-    let first = (scroll / TREE_ROW).floor().max(0.0) as usize;
-    let shown =
-        (list.h / TREE_ROW).ceil() as usize + 1 + (layout.hidden / TREE_ROW).ceil() as usize;
-    for (v, &i) in rows.iter().enumerate().skip(first).take(shown) {
-        let (row, clip) = tree_row_slot(list, scroll, v, layout.block, layout.hidden);
+    for (v, row, clip) in tree_slots(list, scroll, rows.len(), layout.block, layout.hidden) {
+        let i = rows[v];
         if row.bottom() <= clip.y || row.y >= clip.bottom() {
             continue;
         }

@@ -23,7 +23,7 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>) {
     let x = (window.x + (window.w - w) / 2.0).round();
     let card = Rect::new(x, editor.y + 8.0, w, h);
     let p = &*app.palette;
-    draw_card(frame, p, card, RADIUS_BAR, p.popup_bg);
+    Surface::Bar.draw(frame, p, card);
 
     let first = (list.selected + 1).saturating_sub(shown);
     let root = app.editor.root().map(Path::to_path_buf);

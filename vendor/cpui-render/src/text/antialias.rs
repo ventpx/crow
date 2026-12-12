@@ -178,3 +178,55 @@ impl TextAntialias {
         }
     }
 }
+
+/// Optical corrections to a grayscale mask. The default preserves the original coverage.
+/// Both values belong to the atlas key, never to shaping, advances or hit testing.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+pub(crate) struct MaskAdjustment {
+    /// Edge exponent in 255ths, or zero for the unadjusted mask.
+    pub power: u8,
+    /// Distance to sample below the pixel origin, in 1/256 of a physical pixel.
+    pub lift: u8,
+}
+
+/// Match Core Text's asymmetric ink expansion for Apple system outlines. Bucket
+/// luminance before computing either correction so each size, scale and phase has
+/// at most five variants. Cap the fit at the largest measured size (16 pt at 2×).
+pub(crate) fn system_mask(ink: crate::Color, size_px: f32, scale: f32) -> MaskAdjustment {
+    let luminance = 0.2126 * ink.r + 0.7152 * ink.g + 0.0722 * ink.b;
+    let level = (luminance.clamp(0.0, 1.0).sqrt() * 4.0).round();
+    let gain = size_px.min(32.0) / 40.0 + 0.1875 * level;
+    // Keep 1× grid alignment. Above 1×, the measured optical centre is higher
+    // by about 0.2 physical px per unit of gain. Reach the full lift by 1.25×.
+    let ramp = ((scale - 1.0) * 4.0).clamp(0.0, 1.0);
+    MaskAdjustment {
+        power: (255.0 / (1.0 + gain)).round() as u8,
+        lift: (gain * 0.2 * ramp * 256.0).round() as u8,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn system_masks_are_bounded_and_preserve_grid_alignment_at_one_x() {
+        use crate::Color;
+        for scale in [1.0, 1.125, 1.25, 1.5, 2.0] {
+            let masks: std::collections::HashSet<_> = (0..=255)
+                .map(|ink| system_mask(Color::hex(ink * 0x010101), 14.0 * scale, scale))
+                .collect();
+            assert_eq!(masks.len(), 5);
+            assert!(masks.iter().all(|m| (m.lift == 0) == (scale == 1.0)));
+        }
+        let bright = Color::hex(0xffffff);
+        let max = system_mask(bright, 32.0, 2.0);
+        assert_eq!(max, system_mask(bright, 128.0, 4.0));
+        assert!(max.lift < 128);
+        assert!(max.lift > system_mask(Color::hex(0), 32.0, 2.0).lift);
+        assert_ne!(
+            system_mask(bright, 24.0, 1.0),
+            system_mask(bright, 24.0, 2.0)
+        );
+    }
+}

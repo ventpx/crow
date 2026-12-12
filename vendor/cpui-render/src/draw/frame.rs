@@ -231,6 +231,13 @@ impl Frame<'_> {
         (self.opacity * fade * 255.0).round() as u32
     }
 
+    /// Identifies the fonts used to measure this frame. Cache logical text
+    /// widths together with the scale, font size and this revision. Reading the
+    /// revision here avoids borrowing the active font system a second time.
+    pub fn font_revision(&self) -> u64 {
+        self.glyphs.revision
+    }
+
     /// Returns the scale factor: physical pixels per logical pixel.
     ///
     /// # Examples
@@ -1410,6 +1417,15 @@ impl Frame<'_> {
                             key,
                             optical,
                             layer,
+                            adjustment: if cfg!(target_os = "macos")
+                                && glyph.system_outline
+                                && raster == Raster::Grayscale
+                                && self.opaque
+                            {
+                                crate::text::antialias::system_mask(color, size_px, s)
+                            } else {
+                                Default::default()
+                            },
                         },
                         area,
                         gpu_rect(clip),

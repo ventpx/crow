@@ -73,8 +73,7 @@ fn draw_buttons(
     for (i, hit) in items.into_iter().enumerate() {
         let rect = slot(i);
         let on = app.pointer.hover == Hover::GitPanel(hit);
-        draw_button(frame, p, rect, header, on, false);
-        let color = if on { p.text } else { p.text_muted };
+        let color = Button::new(rect, on).tool(frame, p, header);
         let c = center(rect);
         match hit {
             PanelHit::Hide => icons::collapse(frame, c, icons::Direction::Down, color, header),

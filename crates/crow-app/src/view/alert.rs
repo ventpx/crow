@@ -97,7 +97,7 @@ fn draw_contents(
     let p = &*app.palette;
     let size = app.fonts.ui;
     let text_w = card.w - 2.0 * PAD;
-    draw_card(frame, p, card, RADIUS_CARD, p.editor_bg);
+    Surface::Dialog.draw(frame, p, card);
 
     // 主句和说明。
     let mut y = card.y + PAD;
@@ -141,7 +141,7 @@ fn draw_contents(
         } else {
             ButtonRole::Normal
         };
-        draw_action_button(app, frame, rect, &title, role, true, hovered);
+        Button::new(rect, hovered).action(app, frame, &title, role);
         buttons.push(rect);
     }
 

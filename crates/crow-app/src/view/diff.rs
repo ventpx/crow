@@ -265,7 +265,7 @@ fn draw_banner(
     let back_w = frame.measure(Font::ui(size), back_text) + 30.0;
     let back = Rect::new(bar.right() - 10.0 - back_w, y, back_w, BUTTON);
     let lit = |target| app.pointer.hover == Hover::Diff(target);
-    draw_button(frame, p, back, bar, lit(DiffTarget::BannerBack), false);
+    Button::new(back, lit(DiffTarget::BannerBack)).tool(frame, p, bar);
     let ink = if lit(DiffTarget::BannerBack) {
         p.text
     } else {
@@ -292,7 +292,9 @@ fn draw_banner(
     // 按要切换到的状态画：收起途中按钮已经弹起，展开途中已经按下。
     let on = app.log_files_open() && parts.files_w > 0.0;
     let hovered = lit(DiffTarget::FilesToggle);
-    draw_button(frame, p, toggle, bar, hovered, on);
+    Button::new(toggle, hovered)
+        .selected(on)
+        .tool(frame, p, bar);
     let ink = if hovered || on { p.text } else { p.text_muted };
     icons::sidebar(frame, center(toggle), on, ink, toggle);
     hits.push((toggle, DiffTarget::FilesToggle));
@@ -363,14 +365,9 @@ fn draw_header(
     for target in targets {
         let rect = Rect::new(right - BUTTON, y, BUTTON, BUTTON);
         right = rect.x - 2.0;
-        draw_button(
-            frame,
-            p,
-            rect,
-            header,
-            app.pointer.hover == Hover::Diff(target),
-            target == DiffTarget::Combined && combined_on,
-        );
+        Button::new(rect, app.pointer.hover == Hover::Diff(target))
+            .selected(target == DiffTarget::Combined && combined_on)
+            .tool(frame, p, header);
         let c = center(rect);
         match target {
             DiffTarget::Previous => {

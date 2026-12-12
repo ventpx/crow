@@ -792,7 +792,7 @@ fn draw_header(app: &mut App, frame: &mut Frame<'_>, card: Rect) {
             let menu = Rect::new(new.right() + TAB_GAP, button_y, BUTTON, BUTTON);
             let on = app.pointer.hover == Hover::TerminalHeader(HeaderHit::ShellMenu);
             let open = app.overlays.menu_button == Some(MenuButton::TerminalShells);
-            draw_button(frame, p, menu, header, on, open);
+            Button::new(menu, on).selected(open).tool(frame, p, header);
             let direction = icons::Direction::Down;
             icons::chevron(frame, center(menu), 8.0, direction, p.text_muted, header);
             hits.push((menu, HeaderHit::ShellMenu));
@@ -801,13 +801,13 @@ fn draw_header(app: &mut App, frame: &mut Frame<'_>, card: Rect) {
 
     if let Some(reopen) = reopen.filter(|_| reopen_shown) {
         let on = app.pointer.hover == Hover::TerminalHeader(HeaderHit::SearchDialog);
-        draw_button(frame, p, reopen, header, on, false);
+        Button::new(reopen, on).tool(frame, p, header);
         icons::external(frame, center(reopen), p.text_muted, header);
         hits.push((reopen, HeaderHit::SearchDialog));
     }
     if let Some(fold) = reopen.filter(|_| fold_shown) {
         let on = app.pointer.hover == Hover::TerminalHeader(HeaderHit::OutlineFold);
-        draw_button(frame, p, fold, header, on, false);
+        Button::new(fold, on).tool(frame, p, header);
         workspace::outline::draw_fold_icon(app, frame, fold, header);
         hits.push((fold, HeaderHit::OutlineFold));
     }
@@ -832,7 +832,7 @@ fn draw_header(app: &mut App, frame: &mut Frame<'_>, card: Rect) {
     if let Some(editor) = editor {
         let enabled = app.terminal.tab().is_some();
         let hovered = enabled && app.pointer.hover == Hover::TerminalHeader(HeaderHit::Editor);
-        draw_button(frame, p, editor, header, hovered, false);
+        Button::new(editor, hovered).tool(frame, p, header);
         let color = if enabled { p.text_muted } else { p.text_dim };
         icons::to_editor(
             frame,
@@ -984,8 +984,7 @@ fn draw_run_buttons(
     let center = |rect: Rect| (rect.x + BUTTON / 2.0, rect.y + BUTTON / 2.0);
     let Some(config) = app.run.current() else {
         let on = hovered(RunButton::Start);
-        draw_button(frame, p, start, header, on, false);
-        let color = if on { p.text } else { p.text_muted };
+        let color = Button::new(start, on).tool(frame, p, header);
         icons::play(frame, center(start), color, header);
         hits.push((start, HeaderHit::Run(RunButton::Start)));
         return;
@@ -993,7 +992,9 @@ fn draw_run_buttons(
     let running = app.run_config_running();
     let open = app.overlays.menu_button == Some(MenuButton::RunConfigs);
 
-    draw_button(frame, p, menu, header, hovered(RunButton::Menu), open);
+    Button::new(menu, hovered(RunButton::Menu))
+        .selected(open)
+        .tool(frame, p, header);
     let color = if open || hovered(RunButton::Menu) {
         p.text
     } else {
@@ -1011,7 +1012,7 @@ fn draw_run_buttons(
     icons::chevron(frame, arrow, 8.0, icons::Direction::Down, color, menu);
     hits.push((menu, HeaderHit::Run(RunButton::Menu)));
 
-    draw_button(frame, p, start, header, hovered(RunButton::Start), false);
+    Button::new(start, hovered(RunButton::Start)).tool(frame, p, header);
     if running {
         icons::refresh(frame, center(start), p.git_added, header);
     } else {
@@ -1023,7 +1024,7 @@ fn draw_run_buttons(
     let share = app.terminal.strip.stop_share(running);
     frame.with_opacity(share, |frame| {
         let on = running && hovered(RunButton::Stop);
-        draw_button(frame, p, stop, header, on, false);
+        Button::new(stop, on).tool(frame, p, header);
         icons::stop(frame, center(stop), p.error, header);
     });
     if running {
@@ -1271,21 +1272,12 @@ fn draw_find(app: &mut App, frame: &mut Frame<'_>) {
     let (close, next, previous) = (button(0.0), button(1.0), button(2.0));
     let hovered = |part| app.pointer.hover == Hover::TerminalHeader(HeaderHit::Find(part));
     let can_step = !find.matches.is_empty();
-    let step = if can_step { p.text_muted } else { p.text_dim };
-    for (rect, part) in [(previous, FindPart::Previous), (next, FindPart::Next)] {
-        draw_button(frame, p, rect, bar, can_step && hovered(part), false);
-    }
-    draw_button(frame, p, close, bar, hovered(FindPart::Close), false);
-    icons::chevron(
-        frame,
-        center(previous),
-        8.0,
-        icons::Direction::Up,
-        step,
-        bar,
-    );
-    icons::chevron(frame, center(next), 8.0, icons::Direction::Down, step, bar);
-    icons::close(frame, center(close), 7.0, p.text_muted, bar);
+    let navigation = [
+        Button::new(previous, hovered(FindPart::Previous)),
+        Button::new(next, hovered(FindPart::Next)),
+        Button::new(close, hovered(FindPart::Close)),
+    ];
+    controls::find_navigation(frame, p, bar, navigation, can_step, None);
 
     // 选项位于按钮左侧，查找条窄于 `FIND_OPTIONS_MIN` 时不显示。
     let option = |i: f32| {
@@ -1302,7 +1294,7 @@ fn draw_find(app: &mut App, frame: &mut Frame<'_>) {
         draw_search_options(
             app,
             frame,
-            options.map(|(rect, on, part)| (rect, on, hovered(part))),
+            options.map(|(rect, on, part)| Button::new(rect, hovered(part)).selected(on)),
             bar,
         );
     }

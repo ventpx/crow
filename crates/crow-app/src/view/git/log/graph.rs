@@ -153,13 +153,11 @@ pub(in crate::view::git) fn draw_graph_row(
     let step = style.lane;
     let lane_x = |lane: usize| x0 + lane.min(style.lanes - 1) as f32 * step + step / 2.0;
     let faded = |l: u32| line.is_some_and(|f| f != l);
-    let row_bg = band.map_or(style.bg, |band| {
-        crate::view::workspace::panel::over(style.bg, band)
-    });
+    let row_bg = band.map_or(style.bg, |band| over(style.bg, band));
     let color = |c: u8, l: u32| {
         let ink = lane_color(p, c);
         if faded(l) {
-            crate::view::workspace::panel::over(row_bg, ink.alpha(ink.a * GRAPH_FADED))
+            over(row_bg, ink.alpha(ink.a * GRAPH_FADED))
         } else {
             ink
         }

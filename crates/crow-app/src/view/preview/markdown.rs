@@ -1210,7 +1210,7 @@ fn draw_toc(app: &mut App, frame: &mut Frame<'_>, area: Rect, pad: f32) {
         frame.with_opacity(progress, |frame| {
             // 钉住后列表与预览融为一体：卡片的底色、边框和阴影随钉住的程度淡出。
             frame.with_opacity(1.0 - pinning, |frame| {
-                crate::view::draw_card(frame, p, reveal, crate::theme::RADIUS_POPUP, p.popup_bg);
+                crate::view::Surface::Popup.draw(frame, p, reveal);
             });
             for (n, i) in (start..start + rows).enumerate() {
                 let (level, title, ..) = &headings[i];

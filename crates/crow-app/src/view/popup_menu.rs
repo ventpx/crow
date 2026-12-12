@@ -6,7 +6,7 @@ use super::popover::{edge_above, edge_below, rule_y, text_box};
 use super::*;
 use crate::app::{
     CHECK_COLUMN, GRID_COLS, ICON_COLUMN, MenuIcon, POPUP_PAD, PopupCell, PopupLevel, PopupMenu,
-    PopupRow,
+    PopupMetrics, PopupRow,
 };
 use crate::icons::Direction;
 
@@ -58,8 +58,8 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
     let window = app.layout.window;
     let mut grid_tip: Option<(Rect, String)> = None;
     for l in 0..popup.levels.len() {
-        let lead = lead(&popup, l);
-        let (w, content) = measure(app, frame, &popup.levels[l].rows, lead.0 + lead.1);
+        let metrics = level_metrics(app, frame, &mut popup, l);
+        let (w, content, lead) = (metrics.width, metrics.height, metrics.lead);
         let w = if l == 0 { w.max(popup.min_width) } else { w };
         // 宽高不超过窗口减去两侧的边距；窗口比两侧边距还小时为 0。
         let w = w.min(window.w - 2.0 * MARGIN).max(0.0);
@@ -111,17 +111,7 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
         level.rect = Rect::new(x, y, w, h);
         level.content = content;
         level.scroll = level.scroll.clamp(0.0, (content - h).max(0.0));
-        let mut top = y + POPUP_PAD - drawn_scroll(level.scroll);
-        level.row_rects = level
-            .rows
-            .iter()
-            .map(|row| {
-                let rect = Rect::new(x, top, w, row_height(row));
-                top += rect.h;
-                rect
-            })
-            .collect();
-        level.cell_rects.clear();
+        place_rows(level);
         if let Some(tip) = draw_level(app, frame, level, lead) {
             grid_tip = Some(tip);
         }
@@ -132,6 +122,56 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
     if let Some(menu) = app.overlays.context_menu.as_mut() {
         menu.popup = Some(popup);
     }
+}
+
+/// 悬停和滚动不改变文本度量，窗口可用空间仍在每帧单独裁限。
+fn level_metrics(
+    app: &App,
+    frame: &mut Frame<'_>,
+    popup: &mut PopupMenu,
+    l: usize,
+) -> PopupMetrics {
+    let sizes = (app.fonts.ui, app.fonts.ui_small);
+    let (revision, scale) = (frame.font_revision(), frame.scale());
+    if let Some(old) = popup.levels[l].metrics
+        && old.revision == revision
+        && old.scale == scale
+        && old.sizes == sizes
+    {
+        return old;
+    }
+    let lead = lead(popup, l);
+    let (width, height) = measure(app, frame, &popup.levels[l].rows, lead.0 + lead.1);
+    let metrics = PopupMetrics {
+        revision,
+        scale,
+        sizes,
+        lead,
+        width,
+        height,
+    };
+    popup.levels[l].metrics = Some(metrics);
+    metrics
+}
+
+/// 只在位置、宽度或内容变化时重排行。绘制、子菜单定位和命中使用同一组矩形。
+fn place_rows(level: &mut PopupLevel) {
+    let rect = level.rect;
+    let mut top = rect.y + POPUP_PAD - drawn_scroll(level.scroll);
+    if level.row_rects.len() == level.rows.len()
+        && level
+            .row_rects
+            .first()
+            .is_some_and(|r| r.x == rect.x && r.y == top && r.w == rect.w)
+    {
+        return;
+    }
+    level.row_rects.clear();
+    level.row_rects.extend(level.rows.iter().map(|row| {
+        let row = Rect::new(rect.x, top, rect.w, row_height(row));
+        top += row.h;
+        row
+    }));
 }
 
 /// 第 `l` 级菜单文字左侧两列的宽度（逻辑像素）：打勾的一列（不留时为 [`TEXT_INSET`]）和图标的
@@ -291,14 +331,13 @@ fn draw_level(
 ) -> Option<(Rect, String)> {
     let p = &*app.palette;
     let card = level.rect;
-    draw_card(frame, p, card, RADIUS_POPUP, p.popup_bg);
+    Surface::Popup.draw(frame, p, card);
     let clip = card.inset(0.0, POPUP_PAD);
     let mut grid_tip: Option<(Rect, String)> = None;
-    let mut cell_rects = Vec::new();
-    for (i, (row, rect)) in level.rows.iter().zip(&level.row_rects).enumerate() {
-        if rect.bottom() < clip.y || rect.y > clip.bottom() {
-            continue;
-        }
+    let mut cell_rects = std::mem::take(&mut level.cell_rects);
+    cell_rects.clear();
+    for i in controls::visible_items(&level.row_rects, clip) {
+        let (row, rect) = (&level.rows[i], &level.row_rects[i]);
         let (title, subtitle, icon, checked, enabled, danger, key, submenu) = match row {
             PopupRow::Separator => {
                 let y = separator_y(app, frame, level, i, *rect);
@@ -465,4 +504,36 @@ fn draw_level(
     }
     level.cell_rects = cell_rects;
     grid_tip
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unchanged_positions_reuse_the_menu_buffer_and_scroll_moves_hits_with_the_rows() {
+        let mut level = PopupLevel {
+            rows: vec![
+                PopupRow::Separator,
+                PopupRow::Query("终端".into()),
+                PopupRow::Separator,
+            ],
+            rect: Rect::new(4., 3., 150., 36.),
+            ..Default::default()
+        };
+        place_rows(&mut level);
+        let storage = level.row_rects.as_ptr();
+        let initial = level.row_rects.clone();
+        place_rows(&mut level);
+        assert_eq!(level.row_rects, initial);
+        level.scroll = 12.5;
+        level.rect.w = 192.;
+        place_rows(&mut level);
+        assert_eq!(level.row_rects.as_ptr(), storage);
+        for (before, after) in initial.iter().zip(&level.row_rects) {
+            assert_eq!(after.y, before.y - drawn_scroll(12.5));
+            assert_eq!(after.w, 192.);
+            assert_eq!(after.h, before.h);
+        }
+    }
 }

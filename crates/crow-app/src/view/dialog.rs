@@ -144,14 +144,7 @@ fn draw_card(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
     let x = header.x + SETTINGS_PAD;
     ui_text(frame, app, x, header, &title, p.text, card);
     let close = layout.close;
-    draw_button(
-        frame,
-        p,
-        close,
-        card,
-        hover == Some(DialogPart::Close),
-        false,
-    );
+    Button::new(close, hover == Some(DialogPart::Close)).tool(frame, p, card);
     icons::close(frame, center(close), 7.0, p.text_muted, close);
 
     // 标签在名称列里右对齐，紧挨着输入框。
@@ -322,7 +315,7 @@ fn draw_question(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
     );
     let close = layout.close;
     let closing = hover == Some(DialogPart::Close);
-    draw_button(frame, p, close, card, closing, false);
+    Button::new(close, closing).tool(frame, p, card);
     icons::close(frame, center(close), 7.0, p.text_muted, close);
 
     if let Some(message) = &view.message {
@@ -472,14 +465,7 @@ fn draw_reword(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
         card,
     );
     let close = layout.close;
-    draw_button(
-        frame,
-        p,
-        close,
-        card,
-        hover == Some(DialogPart::Close),
-        false,
-    );
+    Button::new(close, hover == Some(DialogPart::Close)).tool(frame, p, card);
     icons::close(frame, center(close), 7.0, p.text_muted, close);
 
     let labels = [t!("git-reword-commit"), t!("git-reword-message")];
@@ -597,7 +583,7 @@ fn draw_rebase(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
     );
     let close = layout.close;
     let closing = hover == Some(DialogPart::Close);
-    draw_button(frame, p, close, card, closing, false);
+    Button::new(close, closing).tool(frame, p, card);
     icons::close(frame, center(close), 7.0, p.text_muted, close);
     if form.pushed > 0 {
         let warning = t!("git-rebase-pushed-warning", count = form.pushed);
@@ -721,7 +707,9 @@ fn draw_rebase(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
             form.selected < last,
         ),
     ] {
-        draw_button(frame, p, rect, card, enabled && hover == Some(part), false);
+        Button::new(rect, hover == Some(part))
+            .enabled(enabled)
+            .tool(frame, p, card);
         let color = if enabled {
             p.text_muted
         } else {
@@ -808,7 +796,7 @@ fn draw_clone(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
     );
     let close = layout.close;
     let closing = hover == Some(DialogPart::Close);
-    draw_button(frame, p, close, card, closing, false);
+    Button::new(close, closing).tool(frame, p, card);
     icons::close(frame, center(close), 7.0, p.text_muted, close);
     let labels = [
         t!("git-clone-url"),
@@ -1049,7 +1037,7 @@ fn draw_location(
     icons::folder(frame, at, false, p.text_dim, layout.card);
 }
 
-/// 绘制底部的一个按钮（见 [`draw_action_button`]）。
+/// 绘制底部的一个按钮（见 [`Button::action`]）。
 fn draw_action(
     app: &App,
     frame: &mut Frame<'_>,
@@ -1070,5 +1058,7 @@ fn draw_action(
         ButtonRole::Normal
     };
     let hovered = hover == Some(part);
-    draw_action_button(app, frame, rect, text, role, enabled, hovered);
+    Button::new(rect, hovered)
+        .enabled(enabled)
+        .action(app, frame, text, role);
 }

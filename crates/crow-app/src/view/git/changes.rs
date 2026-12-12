@@ -127,7 +127,7 @@ pub(in crate::view) fn draw_change_popup(app: &mut App, frame: &mut Frame<'_>) {
     };
     let top = text_rect.y + (start - scroll) as f32 * lh;
     let card = Rect::new(x, top + 1.0, w, rows as f32 * lh - 2.0);
-    draw_card(frame, p, card, RADIUS_POPUP, p.popup_bg);
+    crate::view::Surface::Popup.draw(frame, p, card);
 
     // 标题栏：与行号栏标记同色的小色条、标题和淡色说明。
     let header = Rect::new(card.x, top, card.w, header_rows as f32 * lh);
@@ -154,7 +154,7 @@ pub(in crate::view) fn draw_change_popup(app: &mut App, frame: &mut Frame<'_>) {
             _ => true,
         };
         let hovered = enabled && app.pointer.hover == Hover::Change(target);
-        draw_button(frame, p, rect, card, hovered, false);
+        Button::new(rect, hovered).tool(frame, p, card);
         let color = match (enabled, hovered) {
             (false, _) => p.text_dim.alpha(0.5),
             (true, true) => p.text,

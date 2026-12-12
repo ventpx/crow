@@ -896,6 +896,23 @@ impl App {
             self.frame.dirty = false;
             return;
         }
+        // 连续绘制时先等交换链图像再推进布局、滚动和命中。等待期间事件循环仍可
+        // 处理输入，取到图像时直接画最新状态。首帧和显示窗口的第二帧保持同步。
+        #[cfg(target_os = "macos")]
+        let drawable_wait = if self.frame.presented >= 2
+            && let (Some(renderer), Some(proxy)) =
+                (&mut self.frame.renderer, self.link.proxy.clone())
+        {
+            let Some(wait) = renderer.prepare_drawable(move || {
+                let _ = proxy.send_event(UserEvent::DrawableReady);
+            }) else {
+                self.frame.dirty = false;
+                return;
+            };
+            wait
+        } else {
+            Duration::ZERO
+        };
         self.prepare_frame();
 
         self.caches.highlight_pending = false;
@@ -911,6 +928,9 @@ impl App {
         // GPU 呈现器在提交帧后请求 Wayland 的帧回调，避免获取图像失败时请求空帧。
         let drawn = self.draw_scrolled(&mut renderer);
         let elapsed = started.elapsed();
+        // 保留包含交换链等待的测量口径，避免把等待移出事件线程误报为出帧加速。
+        #[cfg(target_os = "macos")]
+        let elapsed = elapsed + drawable_wait;
         self.frame.renderer = Some(renderer);
         if !drawn {
             self.frame.frame_log.frame_skipped();

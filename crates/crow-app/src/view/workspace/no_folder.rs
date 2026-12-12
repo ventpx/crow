@@ -19,6 +19,6 @@ pub(super) fn draw_open_folder(
     );
     let label = t!("editor-welcome-open-folder");
     let rect = empty_action_rect(app, frame, area, top, label)?;
-    draw_action_button(app, frame, rect, label, ButtonRole::Primary, true, hovered);
+    Button::new(rect, hovered).action(app, frame, label, ButtonRole::Primary);
     Some(rect)
 }

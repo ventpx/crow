@@ -488,7 +488,7 @@ fn draw_branch_sides(
         (at, bottom) = (pill.right() + 8.0, pill.bottom());
     }
     let hovered = app.pointer.hover == Hover::Log(LogTarget::CompareSwap);
-    draw_button(frame, p, swap, area, hovered, false);
+    Button::new(swap, hovered).tool(frame, p, area);
     icons::swap(frame, center(swap), p.text_muted, area);
     hits.push((swap.intersect(area), LogTarget::CompareSwap));
     bottom + 4.0

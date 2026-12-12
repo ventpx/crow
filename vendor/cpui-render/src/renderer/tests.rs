@@ -359,6 +359,51 @@ fn pingfang_draws_as_the_ui_font() {
     assert!(lit > 100, "only {lit} pixels are colored");
 }
 
+/// A scale-dependent mask must not alter layout or leak pixels across a pane boundary.
+#[cfg(target_os = "macos")]
+#[test]
+fn pingfang_masks_keep_the_same_carets_and_selection_when_clipped() {
+    use crate::Direction;
+    let spec = FontSpec::Name("苹方-简".into());
+    let set = fonts(&[spec], &[]);
+    let text = "A中文B";
+    let font = Font::ui(14.0);
+    let dir = Direction::Ltr;
+    let mut reference = None;
+    for scale in [1.0, 1.25, 1.5, 2.0] {
+        let mut renderer =
+            Renderer::offscreen_with(64.0, 32.0, scale, Color::hex(0), &set).unwrap();
+        let mut whole = None;
+        for split in [false, true] {
+            let drawn = renderer.draw(|frame| {
+                let carets = [0, 1, 4, 7, 8].map(|i| {
+                    let x = frame.caret_x(font, text, dir, i);
+                    assert_eq!(frame.index_at(font, text, dir, x), i);
+                    x
+                });
+                let mut spans = Vec::new();
+                frame.selection_spans(font, text, dir, 1..7, |x, y| spans.push((x, y)));
+                let geometry = (carets, spans, frame.measure(font, text));
+                assert_eq!(reference.get_or_insert_with(|| geometry.clone()), &geometry);
+                let all = frame.bounds();
+                let mut paint = |clip| {
+                    frame.text_line(font, (4.25, 20.0), text, dir, Color::hex(0xeeeeee), clip);
+                };
+                if split {
+                    paint(Rect::new(0.0, 0.0, 64.0, 12.0));
+                    paint(Rect::new(0.0, 12.0, 64.0, 20.0));
+                } else {
+                    paint(all);
+                }
+            });
+            assert!(drawn);
+            let image = &renderer.snapshot().unwrap().pixels;
+            assert!(image.iter().any(|pixel| pixel & 255 != 0));
+            assert_eq!(whole.get_or_insert_with(|| image.clone()), image);
+        }
+    }
+}
+
 /// CJK is rasterized once across subpixel positions, Latin once per position.
 #[test]
 fn cjk_glyphs_are_rasterized_once_across_subpixel_positions() {
@@ -1138,8 +1183,7 @@ fn within_rounded_nests_clips_text_images_paths_and_matches_partial_redraws() {
 
     for transparent in [false, true] {
         let make = || {
-            let mut r = Renderer::offscreen(80.0, 60.0, 2.0, Color::hex(0xffffff))
-                .unwrap();
+            let mut r = Renderer::offscreen(80.0, 60.0, 2.0, Color::hex(0xffffff)).unwrap();
             r.set_transparent(transparent);
             if !transparent {
                 r.set_text_antialias(TextAntialias::Subpixel(SubpixelOrder::Rgb));
@@ -1195,5 +1239,8 @@ fn rounded_images_match_rounded_shape_coverage_at_fractional_scale() {
     });
     let image = renderer.snapshot().unwrap();
     assert_eq!(image.pixels, shape);
-    assert_ne!(image.pixels[20 * image.width as usize + 20], image.pixels[0]);
+    assert_ne!(
+        image.pixels[20 * image.width as usize + 20],
+        image.pixels[0]
+    );
 }

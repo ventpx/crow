@@ -80,8 +80,7 @@ pub(super) fn draw_history(
     if on_title {
         let button = end_slot(head);
         let on = app.pointer.hover == Hover::Commit(log_target);
-        draw_button(frame, p, button, clip, on, false);
-        let color = if on { p.text } else { p.text_muted };
+        let color = Button::new(button, on).tool(frame, p, clip);
         icons::history(frame, center(button), color, clip);
         hits.push((button, log_target));
     }
@@ -333,7 +332,7 @@ pub(in crate::view) fn draw_history_card(app: &App, frame: &mut Frame<'_>, i: us
     let bottom = (window.bottom() - height - 4.0).max(4.0);
     let rect = Rect::new(x.max(4.0), y.clamp(4.0, bottom), width, height);
     frame.with_opacity(opacity, |frame| {
-        crate::view::draw_card(frame, p, rect, RADIUS_POPUP, p.popup_bg);
+        Surface::Popup.draw(frame, p, rect);
         let left = rect.x + CARD_PAD;
         let inner = width - 2.0 * CARD_PAD;
         let mut y = rect.y + CARD_PAD;

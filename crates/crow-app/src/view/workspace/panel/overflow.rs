@@ -193,10 +193,10 @@ pub(in crate::view) fn draw_result_overflow(app: &App, frame: &mut Frame<'_>) {
     draw_text(app, frame, (x, row), &text, text_clip);
     let hover_on = |action| app.pointer.hover == Hover::RowAction(index, action);
     if let Some(rect) = replace {
-        draw_button(frame, p, rect, clip, hover_on(RowAction::Replace), false);
+        Button::new(rect, hover_on(RowAction::Replace)).tool(frame, p, clip);
         icons::replace_one(frame, center(rect), p.text_muted, clip);
     }
-    draw_button(frame, p, dismiss, clip, hover_on(RowAction::Dismiss), false);
+    Button::new(dismiss, hover_on(RowAction::Dismiss)).tool(frame, p, clip);
     icons::close(frame, center(dismiss), 6.5, p.text_muted, clip);
 }
 

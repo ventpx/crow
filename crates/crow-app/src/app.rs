@@ -57,7 +57,7 @@ pub(crate) use git::commit::{
 pub use hover::Hover;
 pub(crate) use input::context_menu::{
     CHECK_COLUMN, GRID_COLS, ICON_COLUMN, MenuIcon, POPUP_PAD, PopupCell, PopupLevel, PopupMenu,
-    PopupRow, folder_level, grid_below, grid_from_below,
+    PopupMetrics, PopupRow, folder_level, grid_below, grid_from_below,
 };
 pub use input::context_menu::{ContextMenu, MenuButton, MenuCommand};
 pub use input::palette::palette;
@@ -172,6 +172,9 @@ pub enum UserEvent {
     /// 菜单栏的「设置…」（或 ⌘,）被触发；设置已打开时关闭设置。
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     OpenSettings,
+    /// 本窗口等待的 Metal 交换链图像已返回。
+    #[cfg(target_os = "macos")]
+    DrawableReady,
     /// macOS 内容视图在按键以外收到的文本提交。
     #[cfg(target_os = "macos")]
     NativeText(String),

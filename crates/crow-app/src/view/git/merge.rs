@@ -177,7 +177,7 @@ pub(in crate::view) fn draw_merge_card(
     // 卡片高 36 逻辑像素：高于一行文字，按钮上下各留出少量间隙。
     let card = Rect::new(area.right() - 8.0 - width, top, width, 36.0);
 
-    draw_card(frame, p, card, RADIUS_BAR, p.popup_bg);
+    crate::view::Surface::Bar.draw(frame, p, card);
     let icon = (card.x + 16.0, icon_center_y(app, card, font));
     if count > 0 {
         icons::warning(frame, icon, p.warning, card);
@@ -198,14 +198,7 @@ pub(in crate::view) fn draw_merge_card(
     let y = card.y + (card.h - BUTTON_SMALL) / 2.0;
     for (&target, w) in buttons.iter().zip(widths) {
         let rect = Rect::new(x, y, w, BUTTON_SMALL);
-        draw_button(
-            frame,
-            p,
-            rect,
-            card,
-            app.pointer.hover == Hover::Merge(target),
-            false,
-        );
+        Button::new(rect, app.pointer.hover == Hover::Merge(target)).tool(frame, p, card);
         match target {
             MergeTarget::Previous => {
                 icons::chevron(
@@ -684,14 +677,7 @@ fn draw_merge_chrome(
             BUTTON_SMALL,
             BUTTON_SMALL,
         );
-        draw_button(
-            frame,
-            p,
-            rect,
-            bar,
-            app.pointer.hover == Hover::Merge(target),
-            false,
-        );
+        Button::new(rect, app.pointer.hover == Hover::Merge(target)).tool(frame, p, bar);
         icons::chevron(frame, center(rect), 8.0, direction, p.text_muted, bar);
         hits.push((rect, target));
         x -= 2.0;
@@ -718,7 +704,9 @@ fn draw_merge_chrome(
             let w = width(frame, text);
             let rect = Rect::new(x, y, w, SETTINGS_CONTROL_H);
             let hovered = app.pointer.hover == Hover::Merge(target);
-            draw_action_button(app, frame, rect, text, role, enabled, hovered);
+            Button::new(rect, hovered)
+                .enabled(enabled)
+                .action(app, frame, text, role);
             if enabled {
                 hits.push((rect, target));
             }

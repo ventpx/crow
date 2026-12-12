@@ -401,7 +401,7 @@ fn draw_edit_controls(
         let w = (frame.measure(Font::ui(app.fonts.ui), label) + 24.0).round();
         let button = Rect::new(right - w, y, w, KEYS_FIELD_H);
         let hovered = app.settings.hover == Some(part);
-        draw_action_button(app, frame, button, label, role, true, hovered);
+        Button::new(button, hovered).action(app, frame, label, role);
         parts.push((button, part));
         right = button.x - 8.0;
     }

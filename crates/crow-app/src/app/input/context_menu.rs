@@ -41,8 +41,8 @@ use command_label::command_label;
 pub(crate) use menu_icon::MenuIcon;
 pub use menus::*;
 pub(crate) use popup::{
-    CHECK_COLUMN, GRID_COLS, ICON_COLUMN, POPUP_PAD, PopupCell, PopupLevel, PopupMenu, PopupRow,
-    folder_level, grid_below, grid_from_below,
+    CHECK_COLUMN, GRID_COLS, ICON_COLUMN, POPUP_PAD, PopupCell, PopupLevel, PopupMenu,
+    PopupMetrics, PopupRow, folder_level, grid_below, grid_from_below,
 };
 
 /// 菜单项上显示的文字：标题、标题下方的一行小字，以及悬停提示。

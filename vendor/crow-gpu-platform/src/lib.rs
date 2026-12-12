@@ -4,8 +4,13 @@ use std::sync::Arc;
 
 use winit::window::Window;
 
+#[cfg(any(target_os = "macos", test))]
+mod drawable;
 #[cfg(target_os = "macos")]
 mod macos;
+
+#[cfg(target_os = "macos")]
+type Drawables = drawable::Queue<Result<wgpu::SurfaceTexture, wgpu::SurfaceError>>;
 
 mod path_geometry;
 
@@ -89,7 +94,11 @@ impl std::error::Error for AcquireError {}
 /// frame before resizing or acquiring the next frame.
 pub struct Presenter {
     window: Arc<Window>,
-    surface: wgpu::Surface<'static>,
+    surface: Arc<wgpu::Surface<'static>>,
+    #[cfg(target_os = "macos")]
+    drawables: Option<Drawables>,
+    #[cfg(target_os = "macos")]
+    last_present: Option<std::time::Instant>,
     info: wgpu::AdapterInfo,
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -152,13 +161,22 @@ impl Presenter {
             ..Default::default()
         }))
         .map_err(InitError::Device)?;
+        // On Metal, two drawables leave at most one submitted frame waiting for
+        // display. The event loop remains available while we wait for the next one.
+        let latency = if cfg!(target_os = "macos") { 1 } else { 2 };
+        if std::env::var_os("CROW_GPU_TIMING").is_some() {
+            eprintln!(
+                "CROW present_mode=Fifo requested_latency={latency} backend={:?}",
+                info.backend
+            );
+        }
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format: surface_format,
             width: 1,
             height: 1,
             present_mode: wgpu::PresentMode::Fifo,
-            desired_maximum_frame_latency: 2,
+            desired_maximum_frame_latency: latency,
             alpha_mode,
             // CPUI's packed pixels are already display-encoded. The render pass
             // needs an unorm view to avoid encoding them a second time.
@@ -170,7 +188,11 @@ impl Presenter {
         let size = window.inner_size();
         let mut presenter = Self {
             window,
-            surface,
+            surface: Arc::new(surface),
+            #[cfg(target_os = "macos")]
+            drawables: None,
+            #[cfg(target_os = "macos")]
+            last_present: None,
             info,
             device,
             queue,
@@ -213,11 +235,74 @@ impl Presenter {
             return;
         }
         self.size = (width, height);
+        #[cfg(target_os = "macos")]
+        if let Some(queue) = &mut self.drawables {
+            // wgpu requires every previous surface texture to be released before
+            // configuration. Defer an in-flight resize until acquisition finishes.
+            queue.discard_ready();
+            if queue.pending() {
+                return;
+            }
+        }
+        self.configure_size();
+    }
+
+    fn configure_size(&mut self) {
+        let (width, height) = self.size;
         let limit = self.device.limits().max_texture_dimension_2d;
         if width > 0 && height > 0 && width <= limit && height <= limit {
             self.config.width = width;
             self.config.height = height;
             self.surface.configure(&self.device, &self.config);
+        }
+    }
+
+    /// Starts a single acquisition for a burst of redraws. `None` means to
+    /// return to the event loop until `wake` is called. Isolated draws and
+    /// unsupported sizes follow the synchronous path.
+    #[cfg(target_os = "macos")]
+    pub fn prepare_drawable(
+        &mut self,
+        wake: impl Fn() + Send + 'static,
+    ) -> Option<std::time::Duration> {
+        use std::time::Duration;
+        if let Some(queue) = &mut self.drawables
+            && queue.pending()
+        {
+            return queue.prepare();
+        }
+        // Two refresh intervals at 60 Hz. After a pause the swap chain normally
+        // has a free slot, so avoid an extra wake for the first isolated input.
+        const BURST_GAP: Duration = Duration::from_millis(34);
+        if self.size != (self.config.width, self.config.height)
+            || self
+                .last_present
+                .is_none_or(|last| last.elapsed() >= BURST_GAP)
+        {
+            return Some(Duration::ZERO);
+        }
+        if self.drawables.is_none() {
+            let surface = self.surface.clone();
+            self.drawables = Drawables::spawn(move || surface.get_current_texture(), wake);
+        }
+        self.drawables
+            .as_mut()
+            .map_or(Some(Duration::ZERO), Drawables::prepare)
+    }
+
+    /// Accept a completed request on the window thread and report whether to redraw.
+    #[cfg(target_os = "macos")]
+    pub fn drawable_received(&mut self, visible: bool) -> bool {
+        self.drawables
+            .as_mut()
+            .is_some_and(|queue| queue.receive(visible))
+    }
+
+    /// Release any unconsumed drawable when hiding a window.
+    #[cfg(target_os = "macos")]
+    pub fn discard_drawable(&mut self) {
+        if let Some(queue) = &mut self.drawables {
+            queue.discard_ready();
         }
     }
 
@@ -239,7 +324,18 @@ impl Presenter {
                 limit,
             });
         }
-        match self.surface.get_current_texture() {
+        #[cfg(target_os = "macos")]
+        let prepared = self.drawables.as_mut().and_then(Drawables::take);
+        #[cfg(not(target_os = "macos"))]
+        let prepared = None;
+        let result = if self.size != (self.config.width, self.config.height) {
+            drop(prepared);
+            self.configure_size();
+            self.surface.get_current_texture()
+        } else {
+            prepared.unwrap_or_else(|| self.surface.get_current_texture())
+        };
+        match result {
             Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
                 self.surface.configure(&self.device, &self.config);
                 self.surface
@@ -259,9 +355,13 @@ impl Presenter {
     }
 
     /// Presents an acquired drawable after the caller submits commands to the queue.
-    pub fn present(&self, frame: wgpu::SurfaceTexture) {
+    pub fn present(&mut self, frame: wgpu::SurfaceTexture) {
         self.window.pre_present_notify();
         frame.present();
+        #[cfg(target_os = "macos")]
+        {
+            self.last_present = Some(std::time::Instant::now());
+        }
     }
 }
 

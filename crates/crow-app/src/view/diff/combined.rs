@@ -265,7 +265,7 @@ fn draw_section_header(
         for hit in [CombinedHit::OpenDiff(i), CombinedHit::OpenFile(i)] {
             let button = Rect::new(right - BUTTON, y, BUTTON, BUTTON);
             right = button.x - 2.0;
-            draw_button(frame, p, button, clip, hovered(hit), false);
+            Button::new(button, hovered(hit)).tool(frame, p, clip);
             let color = if hovered(hit) { p.text } else { p.text_muted };
             match hit {
                 CombinedHit::OpenFile(_) => icons::open_file(frame, center(button), color, clip),
@@ -357,7 +357,9 @@ fn draw_toolbar(app: &App, frame: &mut Frame<'_>, bar: Rect, hits: &mut Vec<(Rec
         }
         right = rect.x - 2.0;
         let hovered = app.pointer.hover == Hover::Combined(hit);
-        draw_button(frame, p, rect, bar, hovered, hit == CombinedHit::View);
+        Button::new(rect, hovered)
+            .selected(hit == CombinedHit::View)
+            .tool(frame, p, bar);
         let c = center(rect);
         let color = p.text_muted;
         match hit {

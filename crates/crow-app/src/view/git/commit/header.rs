@@ -20,7 +20,9 @@ pub(super) fn draw_header(
         let open = target == CommitTarget::More
             && app.overlays.menu_button == Some(crate::app::MenuButton::CommitMore);
         let hovered = app.pointer.hover == Hover::Commit(target);
-        draw_button(frame, p, rect, header, hovered, open);
+        Button::new(rect, hovered)
+            .selected(open)
+            .tool(frame, p, header);
         let color = if hovered || open {
             p.text
         } else {
@@ -118,7 +120,9 @@ pub(super) fn draw_context_pick(
         .sum();
     let pick = Rect::new(row.x, row.y, room_left + full.min(room) + tail, row.h);
     let hovered = app.pointer.hover == Hover::Commit(target);
-    draw_button(frame, p, pick, clip, hovered, open);
+    Button::new(pick, hovered)
+        .selected(open)
+        .tool(frame, p, clip);
     hits.push((pick, target));
     let lit = hovered || open;
     let cy = icon_center_y(app, row, size);
@@ -292,7 +296,7 @@ pub(super) fn draw_sync(
     let button = Rect::new(row.right() - width, row.y, width, row.h);
     let running = app.git.branch.running.is_some();
     let hovered = !running && app.pointer.hover == Hover::Commit(CommitTarget::Sync);
-    draw_button(frame, p, button, clip, hovered, false);
+    Button::new(button, hovered).tool(frame, p, clip);
     let done = app.git.branch.finished.filter(|_| !running);
     // 前半段换下的是刚停下的旋转图标，它继续转；后半段换上的是当前状态的图标。
     let leaving = running || done.is_some_and(|clock| clock.linear() < 0.5);
@@ -393,7 +397,7 @@ pub(super) fn draw_banner(
     let room = Rect::new(rect.x, rect.y, abort.x - 4.0 - rect.x, rect.h);
     ui_text_small(frame, app, x, rect, &text, p.text, clip.intersect(room));
     let hovered = app.pointer.hover == Hover::Commit(CommitTarget::Abort);
-    draw_button(frame, p, abort, clip, hovered, false);
+    Button::new(abort, hovered).tool(frame, p, clip);
     let w = frame.measure(Font::ui(size), t!("git-operation-abort"));
     let color = if hovered { p.text } else { p.text_muted };
     let text_x = (abort.x + (abort.w - w) / 2.0).round();
@@ -471,7 +475,7 @@ pub(super) fn draw_undo(
     // 「撤销」写成字：最常用的一项，放进菜单里看不出能撤销。平时用次要色，不比提交按钮显眼，
     // 悬停时才用强调色。
     let hovered = app.pointer.hover == Hover::Commit(CommitTarget::Undo);
-    draw_button(frame, p, undo, clip, hovered, false);
+    Button::new(undo, hovered).tool(frame, p, clip);
     let text = t!("git-commit-undo");
     let w = frame.measure(Font::ui(size), text);
     let x = (undo.x + (undo.w - w) / 2.0).round();
@@ -481,7 +485,9 @@ pub(super) fn draw_undo(
 
     let hovered = app.pointer.hover == Hover::Commit(CommitTarget::LastCommit);
     let open = app.overlays.menu_button == Some(crate::app::MenuButton::LastCommit);
-    draw_button(frame, p, more, clip, hovered, open);
+    Button::new(more, hovered)
+        .selected(open)
+        .tool(frame, p, clip);
     let color = if hovered || open {
         p.text
     } else {

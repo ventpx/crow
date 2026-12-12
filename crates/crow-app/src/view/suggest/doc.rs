@@ -112,7 +112,7 @@ fn card(app: &App, frame: &mut Frame<'_>, list: Rect, caret: Rect) -> Option<Tip
         .lsp_tip_scroll(hit.card, hit.stamp)
         .min(hit.max_scroll());
     let p = &*app.palette;
-    draw_card(frame, p, card, RADIUS_POPUP, p.popup_bg);
+    Surface::Popup.draw(frame, p, card);
     let text = (&*layout, None, false);
     let select = tip_span(app, &hit, 0);
     draw_tip_rows(

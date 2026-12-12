@@ -24,7 +24,7 @@ pub(super) fn draw_goto(app: &mut App, frame: &mut Frame<'_>) {
         let app = &*app;
         let p = &*app.palette;
         let bar = app.prompt_bar();
-        draw_card(frame, p, bar, RADIUS_BAR, p.popup_bg);
+        Surface::Bar.draw(frame, p, bar);
 
         // 跳转到行、储藏说明，或者输入新标签的名字。
         let (title, placeholder, hint) = match &app.bars.prompt_kind {
@@ -144,7 +144,7 @@ fn draw_picker_card(app: &mut App, frame: &mut Frame<'_>) {
         let app_mut = &mut *app;
         let p = &*app_mut.palette;
 
-        draw_card(frame, p, rect, RADIUS_BAR, p.popup_bg);
+        Surface::Bar.draw(frame, p, rect);
 
         // 输入框一行：左侧是放大镜，中间是输入区，右侧显示条目总数。放大镜与下方各行的文件
         // 图标处于同一条竖直轴线上。
@@ -473,7 +473,7 @@ fn draw_remote_rows(
                 Hover::PickerRow(r) | Hover::PickerPart(PickerPart::ForgetRemote(r)) if r == i);
             if selected || hovered {
                 let over = app.pointer.hover == Hover::PickerPart(forget);
-                draw_button(frame, p, close, clip, over, false);
+                Button::new(close, over).tool(frame, p, clip);
                 icons::close(frame, center(close), 6.5, p.text_muted, clip);
                 hits.push((close, forget));
             }
@@ -965,7 +965,7 @@ fn draw_folder_rows(
         );
         if selected || hovered {
             let over = app.pointer.hover == Hover::PickerPart(forget);
-            draw_button(frame, p, close, clip, over, false);
+            Button::new(close, over).tool(frame, p, clip);
             icons::close(frame, center(close), 6.5, p.text_muted, clip);
             hits.push((close, forget));
         }
@@ -1086,7 +1086,7 @@ pub(super) fn draw_conflict(
     let top = app.overlay_top() + NOTICE_MARGIN;
     let card = Rect::new(area.right() - NOTICE_MARGIN - width, top, width, 36.0);
 
-    draw_card(frame, p, card, RADIUS_BAR, p.popup_bg);
+    Surface::Bar.draw(frame, p, card);
     let icon = (
         card.x + NOTICE_ICON_X,
         text_icon_center_y(app, card, font, &message),
@@ -1108,7 +1108,7 @@ pub(super) fn draw_conflict(
     for (&action, w) in ConflictAction::ALL.iter().zip(labels) {
         let button = Rect::new(x, y, w, BUTTON_SMALL);
         let hovered = app.pointer.hover == Hover::ConflictButton(action);
-        draw_button(frame, p, button, card, hovered, false);
+        Button::new(button, hovered).tool(frame, p, card);
         ui_text(
             frame,
             app,
@@ -1160,7 +1160,7 @@ fn draw_notice(app: &App, frame: &mut Frame<'_>, notice: &Notice, top: f32) -> N
     let message_row = Rect::new(rect.x, rect.y + (NOTICE_H - line_h) / 2.0, rect.w, line_h);
 
     // 浮层统一用白底卡片，只用图标的颜色区分提示的种类，不整块铺底色。
-    draw_card(frame, p, rect, RADIUS_BAR, p.popup_bg);
+    Surface::Bar.draw(frame, p, rect);
     let icon = (
         rect.x + NOTICE_ICON_X,
         text_icon_center_y(app, message_row, size, &message),
@@ -1186,7 +1186,7 @@ fn draw_notice(app: &App, frame: &mut Frame<'_>, notice: &Notice, top: f32) -> N
             BUTTON_SMALL,
         );
         let hovered = app.pointer.hover == Hover::NoticeClose(notice.id);
-        draw_button(frame, p, close, rect, hovered, false);
+        Button::new(close, hovered).tool(frame, p, rect);
         let center = (close.x + close.w / 2.0, close.y + close.h / 2.0);
         icons::close(frame, center, 6.0, p.text_muted, close);
         close
@@ -1195,7 +1195,7 @@ fn draw_notice(app: &App, frame: &mut Frame<'_>, notice: &Notice, top: f32) -> N
         let w = button_w - 8.0;
         let button = Rect::new(rect.right() - close_w - 8.0 - w, y, w, BUTTON_SMALL);
         let hovered = app.pointer.hover == Hover::NoticeButton(notice.id);
-        draw_button(frame, p, button, rect, hovered, false);
+        Button::new(button, hovered).tool(frame, p, rect);
         ui_text(frame, app, button.x + 8.0, button, label, p.accent, rect);
         button
     });

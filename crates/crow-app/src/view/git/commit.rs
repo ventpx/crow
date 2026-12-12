@@ -228,16 +228,9 @@ fn draw_empty(
     };
     let enabled = app.git.branch.running.is_none();
     let hovered = app.pointer.hover == Hover::Commit(CommitTarget::NextStep);
-    draw_action_button(
-        app,
-        frame,
-        rect,
-        &label,
-        ButtonRole::Primary,
-        enabled,
-        hovered,
-    );
-    if enabled {
+    let button = Button::new(rect, hovered).enabled(enabled);
+    button.action(app, frame, &label, ButtonRole::Primary);
+    if let Some(rect) = button.hit() {
         hits.push((rect, CommitTarget::NextStep));
     }
 }
@@ -272,7 +265,9 @@ fn draw_no_repository(
             return;
         };
         let hovered = app.pointer.hover == Hover::Commit(target);
-        draw_action_button(app, frame, rect, label, role, enabled, hovered);
+        Button::new(rect, hovered)
+            .enabled(enabled)
+            .action(app, frame, label, role);
         if enabled {
             hits.push((rect, target));
         }
@@ -457,10 +452,7 @@ fn draw_list(
         return;
     }
     let scroll = drawn_scroll(app.commit_block_scroll());
-    let first = (scroll / COMMIT_ROW).floor().max(0.0) as usize;
-    let visible = (list.h / COMMIT_ROW).ceil() as usize + 1;
-
-    for i in (first..rows.len()).take(visible) {
+    for i in row_window(scroll, list.h, COMMIT_ROW, rows.len()) {
         let y = list.y + i as f32 * COMMIT_ROW - scroll;
         draw_row(app, frame, &cx, i, y, hits);
     }
@@ -954,15 +946,7 @@ fn draw_card(
         let border = p.text_dim.alpha(if hovered { 1.0 } else { 0.55 });
         let ink = if hovered { p.text } else { p.text_muted };
         let check = (amend.x + AMEND_CHECK, cy);
-        icons::checkbox(
-            frame,
-            check,
-            state,
-            p.accent,
-            border,
-            p.text_on_accent,
-            clip,
-        );
+        controls::checkbox(frame, p, check, state, border, clip);
         let x = amend.x + AMEND_TEXT;
         ui_text_small(frame, app, x, amend, &amend_text(app), ink, clip);
         hits.push((amend, CommitTarget::Amend));
@@ -1015,7 +999,9 @@ fn draw_card(
         hits.push((rect, CommitTarget::Generate));
     }
     if !joined {
-        draw_button(frame, p, menu, panel.intersect(card), menu_lit, open);
+        Button::new(menu, menu_lit)
+            .selected(open)
+            .tool(frame, p, panel.intersect(card));
         let arrow = if menu_lit { p.text } else { p.text_muted };
         icons::chevron(frame, center(menu), 6.0, Direction::Down, arrow, menu);
     } else {
@@ -1080,7 +1066,9 @@ fn draw_generate_button(app: &App, frame: &mut Frame<'_>, rect: Rect, clip: Rect
     let p = &*app.palette;
     let running = app.git.commit.generating.running();
     let hovered = app.pointer.hover == Hover::Commit(CommitTarget::Generate);
-    draw_button(frame, p, rect, clip, hovered, running);
+    Button::new(rect, hovered)
+        .selected(running)
+        .tool(frame, p, clip);
     let color = if hovered || running {
         p.text
     } else {

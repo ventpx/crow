@@ -14,7 +14,6 @@ use crate::app::git::log::{LogFileRow, PanelFold, RowName, dirs_open};
 use crate::app::{LabelCause, LabelView, TreeLabels};
 use crate::theme::TREE_INDENT;
 use crate::view::git::commit::{dir_parts, draw_name, file_parts, parts_width, shown_width};
-use crate::view::workspace::panel::over;
 use crate::view::workspace::sidebar::{FADE_FROM, NAME_FADE};
 use crow_editor::git::CommitFile;
 
@@ -283,34 +282,15 @@ pub(in crate::view) fn draw_files_title(
     let removed = format!("−{removed}");
     ui_text_small(frame, app, end + 6.0, row, &removed, p.git_deleted, room);
 
-    let ink = |part| match hovered == Some(part) {
-        true => p.text,
-        false => p.text_muted,
-    };
-    draw_button(
-        frame,
-        p,
-        layout,
-        area,
-        hovered == Some(TitlePart::Layout),
-        false,
-    );
+    let ink = Button::new(layout, hovered == Some(TitlePart::Layout)).tool(frame, p, area);
     let at = (cx, layout.y + layout.h / 2.0);
     match flat {
-        true => icons::tree_view(frame, at, ink(TitlePart::Layout), area),
-        false => icons::list_view(frame, at, ink(TitlePart::Layout), area),
+        true => icons::tree_view(frame, at, ink, area),
+        false => icons::list_view(frame, at, ink, area),
     }
     if let Some(button) = fold {
-        draw_button(
-            frame,
-            p,
-            button,
-            area,
-            hovered == Some(TitlePart::FoldAll),
-            false,
-        );
+        let ink = Button::new(button, hovered == Some(TitlePart::FoldAll)).tool(frame, p, area);
         let at = (button.x + button.w / 2.0, button.y + button.h / 2.0);
-        let ink = ink(TitlePart::FoldAll);
         // 图标是点击以后的样子，同搜索结果的标题行。
         match open {
             Some(true) => icons::collapse_all(frame, at, ink, area),

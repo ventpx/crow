@@ -45,6 +45,11 @@ mod terminal;
 mod tooltip;
 mod workspace;
 
+use controls::{
+    Button, ButtonRole, Surface, draw_card_frame, draw_check_option, draw_floating_bar,
+    draw_progress_button, draw_scrollbar, draw_search_options, draw_thumb, field_box,
+    fitted_button_w, over, row_color, row_window, tree_slots,
+};
 pub(crate) use editor::{MinimapCache, RulerCache};
 use fields::*;
 use find_bar::draw_search;
@@ -474,7 +479,7 @@ fn draw_move_card(app: &App, frame: &mut Frame<'_>, name: &str) -> (Rect, f32, f
         w,
         TREE_ROW,
     );
-    draw_card(frame, p, card, RADIUS_ROW, p.popup_bg);
+    Surface::Tip.draw(frame, p, card);
     let cy = icon_center_y(app, card, app.fonts.ui);
     let icon_x = card.x + 12.0;
     ui_text(frame, app, icon_x + 18.0, card, name, p.text, card);
@@ -583,41 +588,6 @@ fn tinted_label(
     }
     let c = if on { accent } else { color };
     label(frame, app, size, (x, row), &text[start..], c, clip)
-}
-
-/// 绘制输入框的外框：平时没有边框，只在底色 `base` 上铺一层略深的中性色。
-///
-/// 有焦点时改为编辑区底色并加一圈强调色外环，出错时外环为错误色。侧栏的搜索框、提交信息框和日志标签
-/// 的筛选框共用该函数。外环宽度为整数个物理像素（缩放倍数四舍五入，至少为 1）：输入框四边先对齐到
-/// 物理像素，再向外扩出外环，缩放倍数不是整数时四边的宽度才一致。
-fn field_box(
-    app: &App,
-    frame: &mut Frame<'_>,
-    rect: Rect,
-    base: Color,
-    focused: bool,
-    error: bool,
-) {
-    let p = &*app.palette;
-    let ring = if error {
-        Some(p.error)
-    } else if focused {
-        Some(p.accent)
-    } else {
-        None
-    };
-    match ring {
-        Some(color) => {
-            let scale = frame.scale();
-            let snap = |v: f32| (v * scale).round() / scale;
-            let (x, y) = (snap(rect.x), snap(rect.y));
-            let inner = Rect::new(x, y, snap(rect.right()) - x, snap(rect.bottom()) - y);
-            let ring = scale.round().max(1.0) / scale;
-            frame.rounded(inner.inset(-ring, -ring), RADIUS_ROW + ring, color);
-            frame.rounded(inner, RADIUS_ROW, p.editor_bg);
-        }
-        None => frame.rounded(rect, RADIUS_ROW, workspace::panel::over(base, p.hover)),
-    }
 }
 
 /// 在 `rect` 中绘制带放大镜的输入框 `field`（外框见 [`field_box`]，`base` 是它所在处的底色），
@@ -782,19 +752,6 @@ fn ui_text_small(
     label(frame, app, app.fonts.ui_small, (x, row), text, color, clip)
 }
 
-/// 返回列表行（文件树、搜索结果）的底色；不需要底色时返回 `None`。
-///
-/// 选中的行在有焦点时用强调的选中色，没有焦点时用不透明度减半的选中色，以便与悬停时的浅灰
-/// 区分。未选中但悬停的行用浅色，其余行没有底色。
-fn row_color(p: &Palette, selected: bool, focused: bool, hovered: bool) -> Option<Color> {
-    match (selected, hovered) {
-        (true, _) if focused => Some(p.selected),
-        (true, _) => Some(p.selected_unfocused),
-        (false, true) => Some(p.hover),
-        (false, false) => None,
-    }
-}
-
 /// 绘制文件图标，垂直中心在 `cy`，返回图标右边缘的 x 坐标。
 fn draw_file_icon(
     frame: &mut Frame<'_>,
@@ -812,192 +769,6 @@ fn draw_file_icon(
 
 fn center(rect: Rect) -> (f32, f32) {
     (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0)
-}
-
-/// 对话框、提示框底部按钮的种类。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ButtonRole {
-    /// 主按钮：强调色实底、白色文字，按回车等同于点击该按钮。
-    Primary,
-    /// 其他按钮：浅灰底。
-    Normal,
-    /// 危险操作（如「不保存」）：浅灰底，文字用错误色。
-    Destructive,
-}
-
-/// 按文字定宽的对话框、提示框按钮的宽度（逻辑像素）：文字（字号 `size`）加两边的留白，不窄于
-/// [`DIALOG_BUTTON_W`]。
-fn fitted_button_w(frame: &mut Frame<'_>, size: f32, text: &str) -> f32 {
-    (frame.measure(Font::ui(size), text) + 2.0 * DIALOG_BUTTON_PAD).max(DIALOG_BUTTON_W)
-}
-
-/// 绘制对话框、提示框底部的一个按钮，文字居中。
-///
-/// `enabled` 为假时按钮不响应悬停。主按钮不可用时改为灰底淡字，而不用减淡的强调色填充：
-/// 减淡后的强调色与可用状态不易区分。
-fn draw_action_button(
-    app: &App,
-    frame: &mut Frame<'_>,
-    rect: Rect,
-    text: &str,
-    role: ButtonRole,
-    enabled: bool,
-    hovered: bool,
-) {
-    let p = &*app.palette;
-    let hovered = enabled && hovered;
-    let ink = match role {
-        ButtonRole::Destructive => p.error,
-        _ => p.text,
-    };
-    let (fill, color) = match (role == ButtonRole::Primary, enabled, hovered) {
-        (true, false, _) => (p.hover, p.text_dim),
-        (true, true, false) => (p.accent_fill, p.text_on_accent),
-        (true, true, true) => (p.accent_fill.alpha(0.85), p.text_on_accent),
-        (false, false, _) => (p.hover, p.text_dim),
-        (false, _, false) => (p.hover, ink),
-        (false, _, true) => (p.selected_inactive, ink),
-    };
-    frame.rounded(rect, RADIUS_ROW, fill);
-    let w = frame.measure(Font::ui(app.fonts.ui), text);
-    let at = (center(rect).0 - w / 2.0).round();
-    ui_text(frame, app, at, rect, text, color, rect);
-}
-
-/// 绘制显示进度的主按钮，文字居中：灰底上从左向右铺强调色，宽度占按钮的 `fraction`（0 到 1）。
-///
-/// 强调色上的文字用白色，其余部分用正文色，文字跨过进度的边界时两侧各自清晰。进行中的按钮不可按，
-/// 不响应悬停。
-fn draw_progress_button(app: &App, frame: &mut Frame<'_>, rect: Rect, text: &str, fraction: f32) {
-    let p = &*app.palette;
-    frame.rounded(rect, RADIUS_ROW, p.hover);
-    let split = (rect.x + rect.w * fraction.clamp(0.0, 1.0)).round();
-    let filled = Rect::new(rect.x, rect.y, split - rect.x, rect.h);
-    let rest = Rect::new(split, rect.y, rect.right() - split, rect.h);
-    frame.rect_clipped(rect, RADIUS_ROW, p.accent_fill, filled);
-    let w = frame.measure(Font::ui(app.fonts.ui), text);
-    let at = (center(rect).0 - w / 2.0).round();
-    ui_text(frame, app, at, rect, text, p.text_on_accent, filled);
-    ui_text(frame, app, at, rect, text, p.text, rest);
-}
-
-/// 在 `row` 中绘制一行勾选项，返回名称右端的 x 坐标。
-///
-/// 勾选框的左边与 `row` 的左边对齐，名称跟在勾选框之后。
-fn draw_check_option(app: &App, frame: &mut Frame<'_>, row: Rect, text: &str, on: bool) -> f32 {
-    let p = &*app.palette;
-    let at = (row.x + 6.0, row.y + row.h / 2.0);
-    let state = on.then_some(true);
-    icons::checkbox(
-        frame,
-        at,
-        state,
-        p.accent,
-        p.text_dim,
-        p.text_on_accent,
-        row,
-    );
-    ui_text(frame, app, row.x + 20.0, row, text, p.text, row)
-}
-
-/// 绘制按钮底色：按下（`on`）时用中性的选中色，悬停时再叠加一层浅色；超出 `clip` 的部分不绘制。
-fn draw_button(
-    frame: &mut Frame<'_>,
-    p: &Palette,
-    rect: Rect,
-    clip: Rect,
-    hovered: bool,
-    on: bool,
-) {
-    if on {
-        frame.rect_clipped(rect, RADIUS_ROW, p.selected_inactive, clip);
-    }
-    if hovered {
-        frame.rect_clipped(rect, RADIUS_ROW, p.hover, clip);
-    }
-}
-
-/// 绘制选项开关（`Aa`、`ab`、`.*`）的底色：打开时用淡强调色，悬停时再叠加一层浅色。
-fn draw_toggle(
-    frame: &mut Frame<'_>,
-    p: &Palette,
-    rect: Rect,
-    clip: Rect,
-    hovered: bool,
-    on: bool,
-) {
-    if on {
-        frame.rect_clipped(rect, RADIUS_ROW, p.selected, clip);
-    }
-    draw_button(frame, p, rect, clip, hovered, false);
-}
-
-/// 绘制查找选项的三个开关：区分大小写 `Aa`、全字匹配 `ab`、正则 `.*`。
-///
-/// 查找条和搜索面板共用这一控件。`toggles` 的每一项依次为：位置、是否开启、鼠标是否悬停。
-fn draw_search_options(
-    app: &App,
-    frame: &mut Frame<'_>,
-    toggles: [(Rect, bool, bool); 3],
-    clip: Rect,
-) {
-    let p = &*app.palette;
-
-    for (i, (rect, on, hovered)) in toggles.into_iter().enumerate() {
-        draw_toggle(frame, p, rect, clip, hovered, on);
-        let color = if on { p.accent } else { p.text_muted };
-        let (cx, cy) = center(rect);
-
-        match i {
-            0 => {
-                let w = frame.measure(Font::ui(app.fonts.ui_small), "Aa");
-                ui_text_small(frame, app, cx - w / 2.0, rect, "Aa", color, clip);
-            }
-            1 => {
-                let w = frame.measure(Font::ui(app.fonts.ui_small), "ab");
-                let raised = Rect::new(rect.x, rect.y - 2.0, rect.w, rect.h);
-                ui_text_small(frame, app, cx - w / 2.0, raised, "ab", color, clip);
-                icons::word_bracket(frame, (cx, cy + 6.0), 13.0, color, clip);
-            }
-            _ => icons::regex(frame, (cx, cy), color, clip),
-        }
-    }
-}
-
-/// 绘制浮动卡片：柔和阴影、细边框和圆角底色。
-///
-/// `background` 必须不透明：卡片覆盖的区域不绘制阴影和边框，二者只显示在卡片外侧。
-///
-/// # Panics
-///
-/// 调试构建中 `background` 的不透明度小于 1 时触发断言。
-fn draw_card(frame: &mut Frame<'_>, p: &Palette, rect: Rect, radius: f32, background: Color) {
-    debug_assert!(background.a >= 1.0, "卡片的底色要不透明");
-    draw_card_frame(frame, p, rect, radius);
-    frame.rounded(rect, radius, background);
-}
-
-/// 绘制卡片外侧的阴影与细边框（`rect` 内部不绘制）；细边框画在一圈卡片底色上，不透出下方的
-/// 内容。
-fn draw_card_frame(frame: &mut Frame<'_>, p: &Palette, rect: Rect, radius: f32) {
-    let covered = frame.covered(rect, radius);
-    frame.shadow(rect, radius, 16.0, 4.0, p.shadow, Some(covered));
-    let edge = rect.inset(-1.0, -1.0);
-    frame.rect_except(edge, radius + 1.0, p.popup_bg, covered);
-    frame.rect_except(edge, radius + 1.0, p.popup_border, covered);
-}
-
-/// 绘制浮在预览内容上的工具栏或卡片 `rect`（含细边框）：阴影、细边框和底色，裁剪到 `clip`；
-/// 细边框画在卡片底色上，不透出下方的内容。
-fn draw_floating_bar(frame: &mut Frame<'_>, p: &Palette, rect: Rect, clip: Rect) {
-    frame.within(clip, |frame| {
-        let covered = frame.covered(rect, RADIUS_POPUP);
-        frame.shadow(rect, RADIUS_POPUP, 12.0, 4.0, p.shadow, Some(covered));
-        frame.rect_clipped(rect, RADIUS_POPUP, p.popup_bg, clip);
-        frame.rect_clipped(rect, RADIUS_POPUP, p.popup_border, clip);
-        let inner = rect.inset(1.0, 1.0);
-        frame.rect_clipped(inner, RADIUS_POPUP - 1.0, p.popup_bg, clip);
-    });
 }
 
 /// 卡片阴影超出卡片矩形的范围（逻辑像素）。
@@ -1091,38 +862,6 @@ fn draw_card_ghost(app: &mut App, frame: &mut Frame<'_>, card: Card) {
     {
         let curve = dialog_curve(false, clock);
         blend_card(frame, p, (rect, shot), card.radius(), curve);
-    }
-}
-
-/// 绘制区域 `area` 的竖直滚动条，返回本帧滑块的显示状态。
-///
-/// 滚动条平时隐藏，按 [`App::scrollbar_look`] 淡入、淡出和变色，`owner` 的含义见该方法。
-/// 内容高度不超过 `track` 时没有滑块，不绘制。
-fn draw_scrollbar(
-    app: &mut App,
-    frame: &mut Frame<'_>,
-    area: ScrollArea,
-    owner: u64,
-    track: Rect,
-    scroll: f32,
-    content: f32,
-) -> ThumbLook {
-    let thumb = scrollbar_thumb(track, scroll, content);
-    let look = app.scrollbar_look(area, owner, scroll, thumb.map(|_| track));
-
-    if let Some(thumb) = thumb {
-        draw_thumb(frame, &app.palette, thumb, look);
-    }
-    look
-}
-
-/// 绘制滚动条的滑块：宽 6 逻辑像素（`SCROLLBAR_THUMB`）的细条，颜色和不透明度按 `look`。
-///
-/// 鼠标位于滑块的可点击区域内或滑块正在被拖动时颜色加深；宽度不随颜色变化，鼠标进出时
-/// 滑块宽度保持一致。
-fn draw_thumb(frame: &mut Frame<'_>, p: &Palette, thumb: Rect, look: ThumbLook) {
-    if look.opacity > 0.0 {
-        frame.rounded(thumb, 3.0, look.color(p.scrollbar, p.scrollbar_active));
     }
 }
 

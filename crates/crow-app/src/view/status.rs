@@ -171,16 +171,13 @@ fn draw_group(
             }
         } else if let Some(item) = row.item.filter(|_| opacity >= 1.0) {
             // 可点击项与路径各段的样式相同：悬停时铺按钮底色，菜单打开时显示为按下状态。
-            draw_button(
-                frame,
-                p,
-                pill,
-                bar,
-                app.pointer.hover == Hover::Status(item),
-                app.overlays.menu_button == Some(MenuButton::Status(item))
-                    || (item == StatusItem::Branch
-                        && app.branch_picker_from(crate::app::GitAnchor::Status)),
-            );
+            Button::new(pill, app.pointer.hover == Hover::Status(item))
+                .selected(
+                    app.overlays.menu_button == Some(MenuButton::Status(item))
+                        || (item == StatusItem::Branch
+                            && app.branch_picker_from(crate::app::GitAnchor::Status)),
+                )
+                .tool(frame, p, bar);
             hits.push((pill, item));
         }
         // 内容靠右对齐（更新按钮除外，见下）。宽度过渡途中内容可能宽于占用宽度，超出部分不绘制，
@@ -434,8 +431,7 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
     let item = StatusItem::Settings;
     let (pill, center) = icon_slot(bar, &mut right, GEAR_INK, 1.0);
     let hovered = app.pointer.hover == Hover::Status(item);
-    draw_button(frame, p, pill, bar, hovered, false);
-    let color = if hovered { p.text } else { p.text_muted };
+    let color = Button::new(pill, hovered).tool(frame, p, bar);
     icons::gear(frame, center, color, bar);
     status_hits.push((pill, item));
 
@@ -451,7 +447,7 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
         let open = app.terminal.primary.open;
         let hovered = enabled && app.pointer.hover == Hover::Status(item);
         frame.with_opacity(opacity, |frame| {
-            draw_button(frame, p, pill, bar, hovered, false);
+            Button::new(pill, hovered).tool(frame, p, bar);
         });
         let color = if open || hovered {
             p.text
@@ -500,7 +496,9 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
         // 转发的菜单开着时按钮画成按下的样子。
         let pressed = app.overlays.menu_button == Some(MenuButton::Status(item));
         frame.with_opacity(opacity, |frame| {
-            draw_button(frame, p, pill, bar, hovered, pressed);
+            Button::new(pill, hovered)
+                .selected(pressed)
+                .tool(frame, p, bar);
         });
         // 打开着远端目录而连接已断开、或对端迟迟没有响应时用提醒色。
         let troubled = (app.editor.root().and_then(crow_backend::locate)).is_some_and(|at| {
@@ -529,7 +527,9 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
         let locked = doc.readonly_reason().is_some();
         let hovered = app.pointer.hover == Hover::Status(item);
         let pressed = app.overlays.menu_button == Some(MenuButton::Status(item));
-        draw_button(frame, p, pill, bar, hovered || locked, pressed);
+        Button::new(pill, hovered || locked)
+            .selected(pressed)
+            .tool(frame, p, bar);
         let color = if locked || hovered {
             p.text
         } else {
@@ -834,14 +834,9 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
                 let w = frame.measure(Font::ui(app.fonts.ui_small), name);
                 let pill = Rect::new(x - CRUMB_PAD, bar.y + 4.0, w + 2.0 * CRUMB_PAD, bar.h - 8.0);
                 let hovered = app.pointer.hover == Hover::Crumb(i);
-                draw_button(
-                    frame,
-                    p,
-                    pill,
-                    left,
-                    hovered,
-                    app.overlays.menu_button == Some(MenuButton::Crumb(i)),
-                );
+                Button::new(pill, hovered)
+                    .selected(app.overlays.menu_button == Some(MenuButton::Crumb(i)))
+                    .tool(frame, p, left);
                 if pill.x < left.right() {
                     let visible = pill.w.min(left.right() - pill.x);
                     hits.push((Rect::new(pill.x, pill.y, visible, pill.h), i));
@@ -987,7 +982,7 @@ fn draw_missed_notices(
     let (pill, center) = icon_slot(bar, right, MARK_INK, share);
     let hovered = missed.is_some() && app.pointer.hover == Hover::Status(item);
     frame.with_opacity(opacity, |frame| {
-        draw_button(frame, &app.palette, pill, bar, hovered, false);
+        Button::new(pill, hovered).tool(frame, &app.palette, bar);
         let kind = missed.unwrap_or(crate::app::NoticeKind::Warning);
         super::overlays::draw_kind_icon(app, frame, kind, center, bar);
     });
@@ -1018,7 +1013,7 @@ fn draw_other_terminal_toggle(
     let (pill, center) = icon_slot(bar, right, BOX_INK, share);
     let hovered = enabled && app.pointer.hover == Hover::Status(item);
     frame.with_opacity(opacity, |frame| {
-        draw_button(frame, p, pill, bar, hovered, false);
+        Button::new(pill, hovered).tool(frame, p, bar);
     });
     let lit = app.terminal.other.open || hovered;
     let color = if lit { p.text } else { p.text_muted };
@@ -1049,7 +1044,7 @@ fn draw_git_panel_toggle(
     let (pill, center) = icon_slot(bar, right, HISTORY_INK, share);
     let hovered = enabled && app.pointer.hover == Hover::Status(item);
     frame.with_opacity(opacity, |frame| {
-        draw_button(frame, p, pill, bar, hovered, false);
+        Button::new(pill, hovered).tool(frame, p, bar);
     });
     let lit = app.git_panel_shown() || hovered;
     let color = if lit { p.text } else { p.text_muted };

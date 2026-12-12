@@ -127,16 +127,10 @@ fn draw_search_bar(
     let hovered = |button| app.pointer.hover == Hover::Search(button);
     let expanded = parts.replace_field.w > 0.0;
     let can_replace = app.can_replace();
-    draw_card(frame, p, bar, RADIUS_BAR, p.popup_bg);
+    Surface::Bar.draw(frame, p, bar);
 
-    draw_button(
-        frame,
-        p,
-        parts.expand,
-        bar,
-        can_replace && hovered(SearchButton::Expand),
-        false,
-    );
+    let expand = Button::new(parts.expand, hovered(SearchButton::Expand)).enabled(can_replace);
+    expand.tool(frame, p, bar);
     let direction = if expanded {
         Direction::Down
     } else {
@@ -167,21 +161,9 @@ fn draw_search_bar(
     let mut caret = draw_find_field(app, frame, text_area, find, find_wrap, placeholder, focused);
 
     let toggles = [
-        (
-            parts.case_toggle,
-            search.case_sensitive,
-            hovered(SearchButton::Case),
-        ),
-        (
-            parts.word_toggle,
-            search.whole_word,
-            hovered(SearchButton::Word),
-        ),
-        (
-            parts.regex_toggle,
-            search.regex,
-            hovered(SearchButton::Regex),
-        ),
+        Button::new(parts.case_toggle, hovered(SearchButton::Case)).selected(search.case_sensitive),
+        Button::new(parts.word_toggle, hovered(SearchButton::Word)).selected(search.whole_word),
+        Button::new(parts.regex_toggle, hovered(SearchButton::Regex)).selected(search.regex),
     ];
     draw_search_options(app, frame, toggles, bar);
 
@@ -189,11 +171,6 @@ fn draw_search_bar(
 
     // 没有结果时，上一个、下一个、替换按钮都置灰，悬停也不响应。
     let can_step = search.total_matches() > 0;
-    let step = if can_step { p.text_muted } else { p.text_dim };
-    for button in [SearchButton::Prev, SearchButton::Next] {
-        let rect = parts.rect(button);
-        draw_button(frame, p, rect, bar, can_step && hovered(button), false);
-    }
     // 「只显示匹配的行」开关：开启时与三个选项开关一样铺强调色底色。差异标签里用不了（两侧
     // 按改动对齐），预览上也用不了（没有「行」），置灰。
     let on = app.bars.find.filter_lines;
@@ -201,31 +178,12 @@ fn draw_search_bar(
         && !app.combined_active()
         && !app.markdown_focused()
         && !app.markdown_live();
-    draw_toggle(
-        frame,
-        p,
-        parts.filter,
-        bar,
-        filter_usable && hovered(SearchButton::Filter),
-        on,
-    );
-    let filter_color = match (filter_usable, on) {
-        (false, _) => p.text_dim,
-        (true, true) => p.accent,
-        (true, false) => p.text_muted,
-    };
-    icons::filter(frame, center(parts.filter), filter_color, bar);
-    draw_button(
-        frame,
-        p,
-        parts.close,
-        bar,
-        hovered(SearchButton::Close),
-        false,
-    );
-    icons::chevron(frame, center(parts.prev), 8.0, Direction::Up, step, bar);
-    icons::chevron(frame, center(parts.next), 8.0, Direction::Down, step, bar);
-    icons::close(frame, center(parts.close), 7.0, p.text_muted, bar);
+    let filter = Button::new(parts.filter, hovered(SearchButton::Filter))
+        .enabled(filter_usable)
+        .selected(on);
+    let navigation = [SearchButton::Prev, SearchButton::Next, SearchButton::Close]
+        .map(|button| Button::new(parts.rect(button), hovered(button)));
+    controls::find_navigation(frame, p, bar, navigation, can_step, Some(filter));
 
     if !expanded {
         return caret;
@@ -256,7 +214,10 @@ fn draw_search_bar(
     // 「替换」「全部替换」是图标按钮，位于「下一个」「关闭」的正下方；没有结果时置灰。
     for button in [SearchButton::ReplaceOne, SearchButton::ReplaceAll] {
         let rect = parts.rect(button);
-        draw_button(frame, p, rect, bar, can_step && hovered(button), false);
+        Button::new(rect, hovered(button))
+            .enabled(can_step)
+            .tool(frame, p, bar);
+        let step = if can_step { p.text_muted } else { p.text_dim };
 
         if button == SearchButton::ReplaceOne {
             icons::replace_one(frame, center(rect), step, bar);

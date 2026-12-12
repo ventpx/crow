@@ -755,6 +755,15 @@ impl App {
                 self.open_settings();
             }
             #[cfg(target_os = "macos")]
+            UserEvent::DrawableReady => {
+                let visible = !self.unseen() && !self.window.hidden;
+                if let Some(renderer) = &mut self.frame.renderer
+                    && renderer.drawable_received(visible)
+                {
+                    self.request_redraw();
+                }
+            }
+            #[cfg(target_os = "macos")]
             UserEvent::NativeText(text) => {
                 if self.takes_text() {
                     self.on_ime(winit::event::Ime::Commit(text));

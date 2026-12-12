@@ -69,8 +69,7 @@ pub(super) fn draw_worktrees(
     if on_title {
         let add = end_slot(head);
         let on = app.pointer.hover == Hover::Commit(CommitTarget::WorktreeNew);
-        draw_button(frame, p, add, clip, on, false);
-        let color = if on { p.text } else { p.text_muted };
+        let color = Button::new(add, on).tool(frame, p, clip);
         icons::plus(frame, center(add), PLUS, color, clip);
         hits.push((add, CommitTarget::WorktreeNew));
     } else {
@@ -119,8 +118,7 @@ pub(super) fn draw_worktrees(
         if hovered {
             let more = end_slot(row);
             let on = app.pointer.hover == Hover::Commit(CommitTarget::WorktreeMenu(i));
-            draw_button(frame, p, more, clip, on, false);
-            let color = if on { p.text } else { p.text_muted };
+            let color = Button::new(more, on).tool(frame, p, clip);
             icons::more(frame, center(more), color, clip);
             hits.push((more, CommitTarget::WorktreeMenu(i)));
             right = more.x - 6.0;

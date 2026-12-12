@@ -110,11 +110,24 @@ impl PopupRow {
     }
 }
 
+/// 每级菜单只缓存一份与窗口可用空间无关的测量值。
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PopupMetrics {
+    pub revision: u64,
+    pub scale: f32,
+    pub sizes: (f32, f32),
+    pub lead: (f32, f32),
+    pub width: f32,
+    pub height: f32,
+}
+
 /// 打开着的一级菜单：最外层的菜单，或者展开的子菜单。
 #[derive(Debug, Clone, Default)]
 pub(crate) struct PopupLevel {
     /// 各行。
     pub rows: Vec<PopupRow>,
+    /// 菜单内容变动时随各行位置一起失效。
+    pub metrics: Option<PopupMetrics>,
     /// 子菜单展开自哪一行（上一级菜单里的下标）；最外层为 `None`。
     pub parent: Option<usize>,
     /// 鼠标或键盘停在的那一行。
@@ -135,6 +148,24 @@ pub(crate) struct PopupLevel {
     pub content: f32,
     /// 目录菜单：尚未读好的远端目录，以及是否已在后台读取；读好后换上各行。
     pub loading: Option<(PathBuf, bool)>,
+}
+
+impl PopupLevel {
+    /// 筛选结果和异步目录读取可以换成相同行数的不同内容。
+    fn replace_rows(&mut self, rows: Vec<PopupRow>) {
+        self.rows = rows;
+        self.metrics = None;
+        self.row_rects.clear();
+        self.cell_rects.clear();
+    }
+
+    /// 行按纵坐标排序，点在共用边界时归下方那一行。截断的行不接收点击。
+    fn hit_row(&self, x: f32, y: f32) -> Option<usize> {
+        let index = self.row_rects.partition_point(|row| row.bottom() <= y);
+        let row = self.row_rects.get(index)?;
+        (row.contains(x, y) && row.y >= self.rect.y && row.bottom() <= self.rect.bottom() + 0.5)
+            .then_some(index)
+    }
 }
 
 /// 窗口内绘制的菜单。
@@ -233,7 +264,7 @@ impl PopupMenu {
         };
         self.query = query;
         let level = &mut self.levels[0];
-        level.rows = rows;
+        level.replace_rows(rows);
         level.scroll = 0.0;
         level.hover = level.rows.iter().position(PopupRow::selectable);
     }
@@ -282,10 +313,7 @@ impl PopupMenu {
             if !level.rect.contains(x, y) {
                 return None;
             }
-            let row = level.row_rects.iter().position(|r| {
-                r.contains(x, y) && r.y >= level.rect.y && r.bottom() <= level.rect.bottom() + 0.5
-            });
-            Some((l, row))
+            Some((l, level.hit_row(x, y)))
         })
     }
 
@@ -468,7 +496,7 @@ impl App {
                 level.loading.as_ref().is_some_and(|(path, _)| *path == dir)
             };
             if let Some(level) = popup.levels.iter_mut().find(waiting) {
-                level.rows = entry_rows(entries);
+                level.replace_rows(entry_rows(entries));
                 level.loading = None;
             }
         }
@@ -846,4 +874,56 @@ enum Outcome {
     Open(PathBuf),
     /// 关掉菜单。
     Dismiss,
+}
+
+#[cfg(test)]
+mod geometry_tests {
+    use super::*;
+
+    #[test]
+    fn menu_hit_uses_the_same_half_open_bounds_as_the_drawn_rows() {
+        let mut level = PopupLevel {
+            rect: Rect::new(2.5, 12., 180., 56.),
+            row_rects: vec![
+                Rect::new(2.5, 3., 180., 24.),
+                Rect::new(2.5, 27., 180., 9.),
+                Rect::new(2.5, 36., 180., 24.),
+                Rect::new(2.5, 60., 180., 24.),
+            ],
+            ..Default::default()
+        };
+        for n in 0..340 {
+            let y = n as f32 / 4.0;
+            let original = level.row_rects.iter().position(|r| {
+                r.contains(3., y) && r.y >= level.rect.y && r.bottom() <= level.rect.bottom() + 0.5
+            });
+            assert_eq!(level.hit_row(3., y), original);
+        }
+        assert_eq!(level.hit_row(3., 36.), Some(2));
+        assert_eq!(level.hit_row(3., 60.), None);
+        level.row_rects.clear();
+        assert_eq!(level.hit_row(3., 36.), None);
+    }
+
+    #[test]
+    fn equal_length_replacements_drop_menu_measurements_and_hits() {
+        let mut level = PopupLevel {
+            rows: vec![PopupRow::Separator],
+            metrics: Some(PopupMetrics {
+                revision: 1,
+                scale: 1.,
+                sizes: (13., 11.),
+                lead: (12., 0.),
+                width: 160.,
+                height: 20.,
+            }),
+            row_rects: vec![Rect::new(0., 0., 160., 9.)],
+            cell_rects: vec![(0, 0, Rect::new(0., 0., 15., 9.))],
+            ..Default::default()
+        };
+        level.replace_rows(vec![PopupRow::Query("中文".into())]);
+        assert!(level.metrics.is_none());
+        assert!(level.row_rects.is_empty());
+        assert!(level.cell_rects.is_empty());
+    }
 }

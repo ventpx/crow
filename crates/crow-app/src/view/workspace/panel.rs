@@ -49,15 +49,12 @@ pub(super) fn draw_view_tabs(app: &App, frame: &mut Frame<'_>) {
         last.0.right() - first.0.x + 4.0,
         first.0.h + 4.0,
     );
-    frame.rect_clipped(track, RADIUS_TAB, p.hover, clip);
-    let track_bg = over(p.sidebar_bg, p.hover);
-    let (raised, edge) = segment_colors(p, track_bg);
 
     // 凸起的那一段：切换视图时从上一个视图的位置滑过来（`Sidebar::view_slide`），先绘制，
     // 图标压在上面。
     let at = |view: SidebarView| tabs.iter().find(|t| t.1 == view).map(|t| t.0);
-    if let Some(to) = at(app.panels.sidebar.view) {
-        let slot = match app
+    let slot = at(app.panels.sidebar.view).map(|to| {
+        match app
             .panels
             .sidebar
             .view_slide
@@ -65,10 +62,9 @@ pub(super) fn draw_view_tabs(app: &App, frame: &mut Frame<'_>) {
         {
             Some((from, clock)) => Rect::new(clock.between(from.x, to.x), to.y, to.w, to.h),
             None => to,
-        };
-        frame.rect_clipped(slot, RADIUS_ROW, edge, clip);
-        frame.rect_clipped(slot.inset(0.5, 0.5), RADIUS_ROW - 0.5, raised, clip);
-    }
+        }
+    });
+    let (track_bg, raised) = controls::segment_track(frame, p, track, p.sidebar_bg, slot, clip);
 
     for &(rect, view) in &tabs {
         let on = app.panels.sidebar.view == view;
@@ -105,28 +101,6 @@ pub(super) fn draw_view_tabs(app: &App, frame: &mut Frame<'_>) {
         }
     }
 }
-
-/// 分段控件里凸起那一段的底色和细边：浅色配色是叠了 [`SEGMENT_LIGHT`] 白色的卡片底色、淡黑边；
-/// 深色配色是比底槽 `track` 亮一档的灰、淡白边。
-///
-/// 都是不透明色，叠在底槽上不会透出下面。浅色配色的卡片近白时凸起的一段接近纯白；卡片带颜色
-/// （例如米色）时同样偏向该颜色，不显得突兀。
-pub(in crate::view) fn segment_colors(p: &Palette, track: Color) -> (Color, Color) {
-    let white = Color::hex(0xFFFFFF);
-    if p.dark {
-        let raised = over(track, white.alpha(0.09));
-        (raised, over(track, white.alpha(0.14)))
-    } else {
-        let raised = over(p.editor_bg, white.alpha(SEGMENT_LIGHT));
-        (raised, over(track, Color::hex(0x000000).alpha(0.08)))
-    }
-}
-
-/// 浅色配色中分段控件凸起的一段在卡片底色上叠加的白色不透明度（0 到 1）。
-///
-/// 取自调参：内置浅色配色的卡片叠加后每个通道与纯白相差不超过 6（最暖的 `#F7F4EE` 为
-/// `#FDFCFA`）；米色卡片 `#F2E5BC` 叠加后为 `#FBF7EB`，仍明显亮于底槽。
-const SEGMENT_LIGHT: f32 = 0.7;
 
 /// 在图标按钮 `button` 的右上角、图标外面绘制一个强调色的小圆点，表示有未提交的改动；外面
 /// 一圈按钮底色 `ring`，与按钮底色隔开。
@@ -206,14 +180,12 @@ fn draw_panel_header(app: &App, frame: &mut Frame<'_>, parts: &PanelParts) {
             PanelTool::OpenDialog => app.editor.workspace.is_some(),
             PanelTool::Clear | PanelTool::CollapseAll => has_results,
         };
-        let hovered = enabled && app.pointer.hover == Hover::Panel(PanelButton::Tool(tool));
-        draw_button(frame, p, rect, header, hovered, false);
-
-        let color = match (enabled, hovered) {
-            (false, _) => p.text_dim,
-            (true, true) => p.text,
-            (true, false) => p.text_muted,
-        };
+        let button = Button::new(
+            rect,
+            app.pointer.hover == Hover::Panel(PanelButton::Tool(tool)),
+        )
+        .enabled(enabled);
+        let color = button.tool(frame, p, header);
         let c = center(rect);
 
         match tool {
@@ -254,14 +226,7 @@ fn draw_panel_inputs(
     draw_field_box(app, frame, parts.query, focused, error);
 
     // 输入框左端是展开替换的箭头。
-    draw_button(
-        frame,
-        p,
-        parts.expand,
-        panel,
-        hovered(PanelButton::Expand),
-        false,
-    );
+    Button::new(parts.expand, hovered(PanelButton::Expand)).tool(frame, p, panel);
     // 箭头按替换行展开的比例从朝右旋转到朝下。
     let turned = g.replace_share() * FRAC_PI_2;
     icons::chevron_turned(
@@ -295,13 +260,9 @@ fn draw_panel_inputs(
     });
 
     let toggles = [
-        (
-            parts.case_toggle,
-            g.case_sensitive,
-            hovered(PanelButton::Case),
-        ),
-        (parts.word_toggle, g.whole_word, hovered(PanelButton::Word)),
-        (parts.regex_toggle, g.regex, hovered(PanelButton::Regex)),
+        Button::new(parts.case_toggle, hovered(PanelButton::Case)).selected(g.case_sensitive),
+        Button::new(parts.word_toggle, hovered(PanelButton::Word)).selected(g.whole_word),
+        Button::new(parts.regex_toggle, hovered(PanelButton::Regex)).selected(g.regex),
     ];
     draw_search_options(app, frame, toggles, panel);
 
@@ -312,14 +273,9 @@ fn draw_panel_inputs(
         || (folder && (g.include_ignored || g.open_only))
         || !g.include.text().is_empty()
         || !g.exclude.text().is_empty();
-    draw_button(
-        frame,
-        p,
-        button,
-        panel,
-        hovered(PanelButton::Details),
-        g.details_open,
-    );
+    Button::new(button, hovered(PanelButton::Details))
+        .selected(g.details_open)
+        .tool(frame, p, panel);
     let color = if active { p.accent } else { p.text_muted };
     icons::filter(frame, center(button), color, panel);
 
@@ -346,14 +302,9 @@ fn draw_panel_inputs(
                 let button = parts.replace_all;
                 let enabled = g.engine.total() > 0;
 
-                draw_button(
-                    frame,
-                    p,
-                    button,
-                    panel,
-                    enabled && hovered(PanelButton::ReplaceAll),
-                    false,
-                );
+                Button::new(button, hovered(PanelButton::ReplaceAll))
+                    .enabled(enabled)
+                    .tool(frame, p, panel);
 
                 let color = if enabled { p.text_muted } else { p.text_dim };
                 icons::replace_all(frame, center(button), color, panel);
@@ -407,12 +358,16 @@ fn draw_panel_inputs(
                 if folder {
                     let button = parts.ignored_toggle;
                     let on = g.include_ignored;
-                    draw_button(frame, p, button, panel, hovered(PanelButton::Ignored), on);
+                    Button::new(button, hovered(PanelButton::Ignored))
+                        .selected(on)
+                        .tool(frame, p, panel);
                     let color = if on { p.accent } else { p.text_muted };
                     icons::ignored_files(frame, center(button), color, panel);
                     let button = parts.open_toggle;
                     let on = g.open_only;
-                    draw_button(frame, p, button, panel, hovered(PanelButton::OpenOnly), on);
+                    Button::new(button, hovered(PanelButton::OpenOnly))
+                        .selected(on)
+                        .tool(frame, p, panel);
                     let color = if on { p.accent } else { p.text_muted };
                     icons::open_files(frame, center(button), color, panel);
                 }
@@ -561,8 +516,8 @@ fn draw_results(app: &mut App, frame: &mut Frame<'_>, parts: &PanelParts) {
     let shared = &*app;
     if let Some(motion) = &shared.panels.global.motion {
         let (block, hidden) = (motion.block(), motion.hidden());
-        for (v, &kind) in motion.rows.iter().enumerate() {
-            let (row, clip) = crate::layout::tree_row_slot(area, scroll, v, Some(block), hidden);
+        for (v, row, clip) in tree_slots(area, scroll, motion.rows.len(), Some(block), hidden) {
+            let kind = motion.rows[v];
             let clip = clip.intersect(area);
             if clip.h <= 0.0 || row.bottom() < area.y || row.y > area.bottom() {
                 continue;
@@ -572,9 +527,7 @@ fn draw_results(app: &mut App, frame: &mut Frame<'_>, parts: &PanelParts) {
             });
         }
     } else {
-        let first = (scroll / TREE_ROW).floor().max(0.0) as usize;
-        let visible = (area.h / TREE_ROW).ceil() as usize + 1;
-        for index in first..(first + visible).min(rows) {
+        for index in row_window(scroll, area.h, TREE_ROW, rows) {
             let row = shared.result_row_rect(index);
             let kind = shared.panels.global.rows()[index];
             draw_result_row(shared, frame, &cx, Some(index), kind, row);
@@ -678,19 +631,12 @@ fn draw_result_row(
             |action| index.is_some_and(|i| app.pointer.hover == Hover::RowAction(i, action));
 
         if let Some(rect) = replace_rect {
-            draw_button(frame, p, rect, area, hover_on(RowAction::Replace), false);
+            Button::new(rect, hover_on(RowAction::Replace)).tool(frame, p, area);
 
             icons::replace_one(frame, center(rect), p.text_muted, area);
         }
 
-        draw_button(
-            frame,
-            p,
-            dismiss_rect,
-            area,
-            hover_on(RowAction::Dismiss),
-            false,
-        );
+        Button::new(dismiss_rect, hover_on(RowAction::Dismiss)).tool(frame, p, area);
 
         icons::close(frame, center(dismiss_rect), 6.5, p.text_muted, area);
     }
@@ -867,19 +813,6 @@ fn draw_match_row(
     }
 
     ui_text(frame, app, x, row, after, p.text_muted, clip);
-}
-
-/// 返回 `fg` 叠在不透明的 `bg` 上得到的颜色，结果不透明。
-///
-/// 用于绘制与下层完全相同的底色，以遮盖其上的文本。
-pub(in crate::view) fn over(bg: Color, fg: Color) -> Color {
-    let mix = |b: f32, f: f32| b + (f - b) * fg.a;
-    Color {
-        r: mix(bg.r, fg.r),
-        g: mix(bg.g, fg.g),
-        b: mix(bg.b, fg.b),
-        a: 1.0,
-    }
 }
 
 /// 返回面板内按钮的悬停提示（按钮矩形和提示文本）；没有提示时返回 `None`。

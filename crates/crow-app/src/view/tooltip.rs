@@ -554,7 +554,7 @@ fn draw_tip_card(
         width,
         height,
     );
-    draw_card(frame, p, rect, RADIUS_ROW, p.popup_bg);
+    Surface::Tip.draw(frame, p, rect);
     for (i, &(line, body)) in lines.iter().enumerate() {
         let row = tip_row(rect, i);
         let color = if body { p.text } else { p.text_dim };
@@ -767,7 +767,7 @@ fn draw_language_tip(
     };
     let scroll = app.lsp_tip_scroll(card, hit.stamp).min(hit.max_scroll());
     let p = &*app.palette;
-    draw_card(frame, p, rect, RADIUS_POPUP, p.popup_bg);
+    Surface::Popup.draw(frame, p, rect);
     let select = tip_span(app, &hit, 0);
     let text = (&*layout, emphasis, signature);
     draw_tip_rows(

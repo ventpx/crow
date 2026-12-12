@@ -176,8 +176,7 @@ pub(super) fn draw_row_actions(
         let rect = strip.rect(i);
         let hit = rect.intersect(clip);
         let on = matches!(app.pointer.hover, Hover::Commit(_)) && hit.contains(x, y);
-        draw_button(frame, p, rect, clip, on, false);
-        let color = if on { p.text } else { p.text_muted };
+        let color = Button::new(rect, on).tool(frame, p, clip);
         draw_action_icon(frame, target, center(rect), color, clip);
         hits.push((hit, target));
     }

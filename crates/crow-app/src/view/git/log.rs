@@ -366,7 +366,9 @@ fn draw_header(
     } else {
         parts.list_header
     };
-    draw_button(frame, p, details_toggle, details_clip, hovered, details_on);
+    Button::new(details_toggle, hovered)
+        .selected(details_on)
+        .tool(frame, p, details_clip);
     let ink = if hovered || details_on {
         p.text
     } else {
@@ -382,12 +384,12 @@ fn draw_header(
     hits.push((details_toggle, LogTarget::DetailsToggle));
     let refresh = parts.refresh_button();
     let hovered = app.pointer.hover == Hover::Log(LogTarget::Refresh);
-    draw_button(frame, p, refresh, parts.list_header, hovered, false);
+    Button::new(refresh, hovered).tool(frame, p, parts.list_header);
     icons::refresh(frame, center(refresh), p.text_muted, refresh);
     hits.push((refresh, LogTarget::Refresh));
     let options = parts.columns_button();
     let hovered = app.pointer.hover == Hover::Log(LogTarget::Columns);
-    draw_button(frame, p, options, parts.list_header, hovered, false);
+    Button::new(options, hovered).tool(frame, p, parts.list_header);
     icons::more(frame, center(options), p.text_muted, options);
     hits.push((options, LogTarget::Columns));
     let count = view.commits.len();

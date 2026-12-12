@@ -15,6 +15,7 @@ pub(crate) struct Target {
     pub window: Arc<Window>,
     pub platform: crow_gpu_platform::Presenter,
     pub scene: Scene,
+    pub drawable_wait: Duration,
     canvas: Option<Canvas>,
     blit: wgpu::RenderPipeline,
     direct: Option<wgpu::RenderPipeline>,
@@ -56,6 +57,7 @@ impl Target {
             window,
             platform,
             scene: Scene::default(),
+            drawable_wait: Duration::ZERO,
             canvas: None,
             blit,
             direct: None,
@@ -79,6 +81,7 @@ impl Target {
         frame: wgpu::SurfaceTexture,
         cpu_timing: Option<(Duration, Duration)>,
     ) -> bool {
+        let drawable_wait = std::mem::take(&mut self.drawable_wait);
         let (width, height) = self.platform.size();
         let device = self.platform.device();
         if let Some(timing) = self.timing.as_mut() {
@@ -197,6 +200,7 @@ impl Target {
                     size,
                     direct,
                     acquire,
+                    drawable_wait,
                     record,
                     encode,
                     submit,

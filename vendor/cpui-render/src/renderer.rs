@@ -906,10 +906,41 @@ impl Renderer {
         }
     }
 
+    /// On a fast sequence of Metal frames, wait for the drawable off the event
+    /// loop. Return to the loop on `None` and call [`Self::drawable_received`]
+    /// after the window's wake callback. The duration includes the deferred wait.
+    #[cfg(target_os = "macos")]
+    pub fn prepare_drawable(
+        &mut self,
+        wake: impl Fn() + Send + 'static,
+    ) -> Option<std::time::Duration> {
+        match &mut self.target {
+            Target::Gpu(target) => {
+                let wait = target.platform.prepare_drawable(wake)?;
+                target.drawable_wait = wait;
+                Some(wait)
+            }
+            Target::Image(_) => Some(std::time::Duration::ZERO),
+        }
+    }
+
+    /// Returns true if the wake event requires a redraw of this window.
+    #[cfg(target_os = "macos")]
+    pub fn drawable_received(&mut self, visible: bool) -> bool {
+        match &mut self.target {
+            Target::Gpu(target) => target.platform.drawable_received(visible),
+            Target::Image(_) => false,
+        }
+    }
+
     /// Sets whether the window is fully invisible (covered, minimized, or on another desktop).
     ///
     /// Returning to visibility invalidates the frame.
     pub fn set_occluded(&mut self, occluded: bool) {
+        #[cfg(target_os = "macos")]
+        if occluded && let Target::Gpu(target) = &mut self.target {
+            target.platform.discard_drawable();
+        }
         if !occluded {
             self.stale = true;
         }

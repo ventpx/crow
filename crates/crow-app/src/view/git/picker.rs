@@ -54,13 +54,7 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>) {
         return;
     }
     let parts = picker_parts(app, rect);
-    draw_card(
-        frame,
-        &app.palette,
-        rect,
-        RADIUS_POPUP,
-        app.palette.popup_bg,
-    );
+    crate::view::Surface::Popup.draw(frame, &app.palette, rect);
     draw_search(app, frame, parts.bar);
 
     let mut hits = Vec::new();
@@ -483,7 +477,7 @@ impl Line {
             let fill = p.text_on_accent.alpha(ON_BAND);
             frame.rect_clipped(button, RADIUS_ROW, fill, self.clip);
         } else {
-            draw_button(frame, p, button, self.clip, hovered, false);
+            Button::new(button, hovered).tool(frame, p, self.clip);
         }
     }
 }
@@ -890,8 +884,7 @@ fn draw_footer(
         let w = TEXT_LEFT - GUTTER + frame.measure(Font::ui(size), &text) + 8.0;
         let button = Rect::new(x, y, w, BUTTON_SMALL);
         let hovered = app.pointer.hover == Hover::PickerPart(part);
-        draw_button(frame, p, button, foot, hovered, false);
-        let color = if hovered { p.text } else { p.text_muted };
+        let color = Button::new(button, hovered).tool(frame, p, foot);
         // 图标与文字按同一字号垂直居中。
         let icon = (x + ICON_CENTER - GUTTER, icon_center_y(app, button, size));
         icons::plus(frame, icon, 8.0, color, foot);

@@ -128,7 +128,7 @@ fn slid(rect: Rect, above: bool, away: f32) -> Rect {
 fn draw_places(app: &App, frame: &mut Frame<'_>, rect: Rect, view: &PlacesView) -> Option<Rect> {
     let p = &*app.palette;
     let parts = PickerParts::places(rect);
-    draw_card(frame, p, rect, RADIUS_BAR, p.popup_bg);
+    Surface::Bar.draw(frame, p, rect);
 
     let caret = draw_header(app, frame, &parts, view);
     if rect.h <= BAR_HEIGHT {
@@ -191,7 +191,7 @@ fn draw_header(
     };
     let dock = crate::app::workspace::picker::places_dock_button(bar);
     let hovered = app.pointer.hover == Hover::PickerPart(PickerPart::DockPlaces);
-    draw_button(frame, p, dock, bar, hovered, false);
+    Button::new(dock, hovered).tool(frame, p, bar);
     let kind = app
         .overlays
         .picker

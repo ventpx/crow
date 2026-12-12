@@ -200,6 +200,9 @@ fn overlap_area(base: u32, count: u32, pixel: vec2<f32>) -> f32 {
 fn sample_outline(draw: Draw, pixel: vec2<f32>, size: vec2<f32>) -> u32 {
     var coverage = 0.0;
     var widened = 0.0;
+    let union_strokes = draw.operation.y == 5u && (u32(draw.settings.y) & 256u) != 0u;
+    var winding_min = 0i;
+    var winding_max = 0i;
     let glyph = draw.operation.y == 5u;
     let base = draw.operation.z + select(0u, 1u, glyph);
     var fill_edges = draw.operation.w;
@@ -211,6 +214,12 @@ fn sample_outline(draw: Draw, pixel: vec2<f32>, size: vec2<f32>) -> u32 {
         let a = (bitcast<vec2<f32>>(vec2<u32>(data[edge], data[edge + 1u])) - pixel) / size;
         let b = (bitcast<vec2<f32>>(vec2<u32>(data[edge + 2u], data[edge + 3u])) - pixel) / size;
         let area = directed_edge_area(a, b);
+        if union_strokes && i < fill_edges {
+            // A full edge contributes its sign everywhere in the pixel. A partial
+            // edge contributes either its sign or zero. Most pixels need no union pass.
+            winding_min += i32(floor(area));
+            winding_max += i32(ceil(area));
+        }
         if i < fill_edges {
             coverage += area;
         } else {
@@ -218,7 +227,8 @@ fn sample_outline(draw: Draw, pixel: vec2<f32>, size: vec2<f32>) -> u32 {
         }
     }
     var fill_area = abs(coverage);
-    if glyph && u32(draw.settings.y) >= 256u && fill_area > 0.0 {
+    let correct_overlap = winding_min < -1i || winding_max > 1i;
+    if correct_overlap && fill_area > 0.0 {
         fill_area = max(0.0, fill_area - overlap_area(base, fill_edges, pixel));
     }
     var area = max(fill_area, abs(widened));
@@ -232,16 +242,26 @@ fn outline(draw: Draw, pixel: vec2<f32>) -> u32 {
     return sample_outline(draw, pixel, vec2<f32>(1.0));
 }
 
+// The last 64 words of a binding containing outlines hold four gamma samples each.
+fn glyph_alpha(coverage: u32) -> u32 {
+    let word = data[arrayLength(&data) - 64u + (coverage >> 2u)];
+    return (word >> ((coverage & 3u) * 8u)) & 255u;
+}
+
 fn glyph_coverage(draw: Draw, pixel: vec2<f32>) -> vec3<u32> {
-    let local = pixel - draw.settings.zw;
-    let gamma = u32(draw.settings.x);
+    let local = pixel - draw.settings.zw + vec2<f32>(0.0, draw.settings.x);
     let mode = u32(draw.settings.y) & 255u;
     if mode < 2u {
         var covered = outline(draw, local);
         if mode == 1u {
             covered = select(0u, 255u, covered >= 128u);
         }
-        return vec3<u32>(data[gamma + covered]);
+        let alpha = glyph_alpha(covered);
+        let power = u32(draw.settings.y) >> 9u;
+        if power != 0u && alpha > 0u && alpha < 255u {
+            return vec3<u32>(u32(round(255.0 * pow(f32(alpha) / 255.0, f32(power) / 255.0))));
+        }
+        return vec3<u32>(alpha);
     }
     let order = (mode - 2u) % 4u;
     let filter_index = (mode - 2u) / 4u;
@@ -264,7 +284,7 @@ fn glyph_coverage(draw: Draw, pixel: vec2<f32>) -> vec3<u32> {
                 filtered += weight * sample_outline(draw, position, size);
             }
         }
-        result[channel] = data[gamma + ((filtered + 128u) >> 8u)];
+        result[channel] = glyph_alpha((filtered + 128u) >> 8u);
     }
     return result;
 }

@@ -69,17 +69,10 @@ fn queued_frames_preserve_capture_order_after_upload_slots_wrap() {
     );
 }
 
-#[test]
-fn the_warm_atlas_omits_outline_bytes_without_changing_pixels() {
-    use super::{atlas::Identity, paths::GlyphOutline};
-    use crate::text::{antialias::Raster, glyphs::GlyphKey};
-
-    let (device, queue) = crow_gpu_platform::offscreen_device().unwrap();
-    let canvas = Canvas::new(&device, 24, 8).unwrap();
-    let mut scene = Scene::default();
-    scene.clear(0xff00_0000);
-    let raster = Raster::Grayscale;
-    let identity = |glyph| Identity {
+fn identity(glyph: u16) -> super::atlas::Identity {
+    use super::atlas::Identity;
+    use crate::text::glyphs::GlyphKey;
+    Identity {
         revision: 1,
         key: GlyphKey {
             slot: 0,
@@ -89,12 +82,61 @@ fn the_warm_atlas_omits_outline_bytes_without_changing_pixels() {
             oblique: false,
             widen: 0,
             dark: true,
-            raster,
+            raster: crate::text::antialias::Raster::Grayscale,
             hinted: false,
         },
         optical: 0,
         layer: 0,
-    };
+        adjustment: Default::default(),
+    }
+}
+
+/// Read back two consecutive frames from the same atlas, including the warm path.
+fn glyph_frames(scene: &Scene) -> (Vec<u32>, [u64; 2]) {
+    let (device, queue) = crow_gpu_platform::offscreen_device().unwrap();
+    let canvas = Canvas::new(&device, 24, 8).unwrap();
+    let bytes = canvas.pixels().size();
+    let readback = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("Glyph atlas results"),
+        size: 2 * bytes,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut recorded = [0; 2];
+    let mut submitted = None;
+    for (index, count) in recorded.iter_mut().enumerate() {
+        let mut encoder = device.create_command_encoder(&Default::default());
+        assert!(canvas.encode_with_queue(scene, &device, &queue, &mut encoder));
+        *count = canvas.upload_bytes();
+        encoder.copy_buffer_to_buffer(canvas.pixels(), 0, &readback, index as u64 * bytes, bytes);
+        submitted = Some(queue.submit([encoder.finish()]));
+    }
+    let slice = readback.slice(..);
+    let (signal, ready) = std::sync::mpsc::sync_channel(1);
+    slice.map_async(wgpu::MapMode::Read, move |result| {
+        signal.send(result).unwrap();
+    });
+    device
+        .poll(wgpu::PollType::Wait {
+            submission_index: submitted,
+            timeout: None,
+        })
+        .unwrap();
+    ready.recv().unwrap().unwrap();
+    let mapped = slice.get_mapped_range();
+    let pixels: &[u32] = bytemuck::cast_slice(&mapped);
+    let (cold, warm) = pixels.split_at(pixels.len() / 2);
+    assert_eq!(cold, warm);
+    (warm.to_vec(), recorded)
+}
+
+#[test]
+fn the_warm_atlas_omits_outline_bytes_without_changing_pixels() {
+    use super::paths::GlyphOutline;
+    use crate::text::antialias::Raster;
+    let mut scene = Scene::default();
+    scene.clear(0xff00_0000);
+    let raster = Raster::Grayscale;
     let square = [
         [0.0, 0.0, 8.0, 0.0],
         [8.0, 0.0, 8.0, 8.0],
@@ -127,39 +169,8 @@ fn the_warm_atlas_omits_outline_bytes_without_changing_pixels() {
         false,
         &gamma,
     );
-    let bytes = canvas.pixels().size();
-    let readback = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("Glyph atlas results"),
-        size: 2 * bytes,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    let mut recorded = [0; 2];
-    let mut submitted = None;
-    for (index, count) in recorded.iter_mut().enumerate() {
-        let mut encoder = device.create_command_encoder(&Default::default());
-        assert!(canvas.encode_with_queue(&scene, &device, &queue, &mut encoder));
-        *count = canvas.upload_bytes();
-        encoder.copy_buffer_to_buffer(canvas.pixels(), 0, &readback, index as u64 * bytes, bytes);
-        submitted = Some(queue.submit([encoder.finish()]));
-    }
+    let (warm, recorded) = glyph_frames(&scene);
     assert!(recorded[0] - recorded[1] >= 1024, "{recorded:?}");
-    let slice = readback.slice(..);
-    let (signal, ready) = std::sync::mpsc::sync_channel(1);
-    slice.map_async(wgpu::MapMode::Read, move |result| {
-        signal.send(result).unwrap();
-    });
-    device
-        .poll(wgpu::PollType::Wait {
-            submission_index: submitted,
-            timeout: None,
-        })
-        .unwrap();
-    ready.recv().unwrap().unwrap();
-    let mapped = slice.get_mapped_range();
-    let pixels: &[u32] = bytemuck::cast_slice(&mapped);
-    let (cold, warm) = pixels.split_at(pixels.len() / 2);
-    assert_eq!(cold, warm);
     assert_eq!(
         warm[..24],
         [0xff00_aa00; 8]
@@ -168,6 +179,71 @@ fn the_warm_atlas_omits_outline_bytes_without_changing_pixels() {
             .chain([0xff00_0000; 8])
             .collect::<Vec<_>>()
     );
+}
+
+#[test]
+fn clipped_masks_and_packed_gamma_survive_atlas_reuse() {
+    use super::paths::GlyphOutline;
+    use crate::text::antialias::Raster;
+
+    let mut scene = Scene::default();
+    scene.clear(0xff00_0000);
+    let clip = [0, 0, 24, 8];
+    let gamma = std::array::from_fn(|i| {
+        if (80..84).contains(&i) {
+            100 + 20 * (i - 80) as u8
+        } else {
+            i as u8
+        }
+    });
+    let mut record = |id, x, width, clip| {
+        let outline = GlyphOutline::new(
+            &[
+                [0.0, 0.0, width, 0.0],
+                [width, 0.0, width, 1.0],
+                [width, 1.0, 0.0, 1.0],
+                [0.0, 1.0, 0.0, 0.0],
+            ],
+            &[],
+        );
+        scene.glyph(
+            id,
+            [x, 1, x + 1, 2],
+            clip,
+            0xffff_ffff,
+            &outline,
+            (x, 1),
+            Raster::Grayscale,
+            true,
+            &gamma,
+        );
+    };
+    // Four adjacent samples share a single packed gamma word.
+    for i in 0..4 {
+        record(
+            identity(i),
+            i32::from(i),
+            (80.0 + f32::from(i)) / 256.0,
+            clip,
+        );
+    }
+    record(identity(4), 24, 1.0, clip);
+    record(identity(5), 6, 1.0, [6, 1, 6, 2]);
+    // Only the lifted glyph reaches the last visible pixel row.
+    record(identity(6), 7, 1.0, [0, 0, 24, 1]);
+    let mut lifted = identity(6);
+    lifted.adjustment.lift = 64;
+    record(lifted, 8, 1.0, [0, 0, 24, 1]);
+    assert_eq!(scene.glyphs().len(), 5);
+    let (pixels, [cold, warm]) = glyph_frames(&scene);
+    assert!(cold >= warm + 256);
+    assert_eq!(
+        &pixels[24..28],
+        &[0xff64_6464, 0xff78_7878, 0xff8c_8c8c, 0xffa0_a0a0]
+    );
+    assert_eq!(pixels[7], 0xff00_0000);
+    assert_eq!(pixels[8], 0xff40_4040);
+    assert_eq!(pixels[32], 0xff00_0000);
 }
 
 #[test]

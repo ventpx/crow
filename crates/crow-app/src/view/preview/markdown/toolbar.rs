@@ -6,7 +6,6 @@ use crate::app::App;
 use crate::app::Hover;
 use crate::app::preview::markdown::toolbar::Tool;
 use crate::icons;
-use crate::theme::RADIUS_POPUP;
 
 /// 按钮的边长（逻辑像素）。
 const BUTTON: f32 = 28.0;
@@ -62,7 +61,7 @@ pub(in crate::view) fn draw_selection_toolbar(app: &mut App, frame: &mut Frame<'
     }
     let card = Rect::new(x, y.round(), w, h);
     let p = &*app.palette;
-    crate::view::draw_card(frame, p, card, RADIUS_POPUP, p.popup_bg);
+    crate::view::Surface::Popup.draw(frame, p, card);
     let active = app.active_tools();
     let mut x = card.x + GAP;
     for tool in Tool::ALL {

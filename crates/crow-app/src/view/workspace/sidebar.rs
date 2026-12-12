@@ -204,14 +204,9 @@ pub(super) fn draw_context_bar(app: &mut App, frame: &mut Frame<'_>, bar: &Conte
         BUTTON_SMALL,
     );
     let open = app.overlays.menu_button == Some(MenuButton::Project);
-    draw_button(
-        frame,
-        p,
-        hit,
-        clip,
-        app.pointer.hover == Hover::ProjectName,
-        open,
-    );
+    Button::new(hit, app.pointer.hover == Hover::ProjectName)
+        .selected(open)
+        .tool(frame, p, clip);
     if bar.opened {
         draw_badge(app, frame, badge_rect, &bar.project, clip);
     }
@@ -289,10 +284,9 @@ fn draw_tree_tools(app: &App, frame: &mut Frame<'_>) {
     for (button, tool, shown) in tools {
         let kept = app.hits.tree_tools.iter().any(|&(_, t)| t == tool);
         let hovered = kept && app.pointer.hover == Hover::TreeTool(tool);
-        let color = if hovered { p.text } else { p.text_muted };
         // 透明度比位置变化得快：滑到「⋯」上时已经接近透明，几个图标叠在一起也不会混成一片。
         frame.with_opacity(shown * shown, |frame| {
-            draw_button(frame, p, button, clip, hovered, false);
+            let color = Button::new(button, hovered).tool(frame, p, clip);
             draw_tree_tool_icon(frame, tool, center(button), color, button.intersect(clip));
         });
     }
@@ -301,13 +295,10 @@ fn draw_tree_tools(app: &App, frame: &mut Frame<'_>) {
         // 菜单打开时按钮显示为按下状态。
         let open = app.overlays.menu_button == Some(MenuButton::TreeMore);
         let hovered = app.hits.tree_more.is_some() && app.pointer.hover == Hover::TreeMore;
-        let color = if hovered || open {
-            p.text
-        } else {
-            p.text_muted
-        };
         frame.with_opacity(more_shown * more_shown, |frame| {
-            draw_button(frame, p, more, clip, hovered, open);
+            let color = Button::new(more, hovered)
+                .selected(open)
+                .tool(frame, p, clip);
             icons::more(frame, center(more), color, more.intersect(clip));
         });
     }
@@ -481,16 +472,12 @@ fn draw_tree(app: &mut App, frame: &mut Frame<'_>) {
         }
     }
 
-    let first = (scroll / TREE_ROW).floor().max(0.0) as usize;
-    let visible = (tree.h / TREE_ROW).ceil() as usize + 1 + (hidden / TREE_ROW).ceil() as usize;
     // 横向滚动使缩进、图标和名称一起左移；底色的圆角矩形不动。
     let shift = -app.panels.tree.scroll_x;
     let mut segments = Vec::new();
     let mut widest: f32 = 0.0;
 
-    for v in first..(first + visible).min(total) {
-        let (row, row_clip) = tree_row_slot(tree, scroll, v, block, hidden);
-
+    for (v, row, row_clip) in tree_slots(tree, scroll, total, block, hidden) {
         // 输入行（重命名时是原条目所在的行）改为绘制输入框，不绘制条目。
         if editing == Some(v) {
             if let Some(entry) = name_input.as_mut() {
@@ -745,7 +732,7 @@ fn draw_tree_entry(
     // 收回途中名字还连着编辑区上方那一段，到最后才淡出，名字不会先变暗、再缩回来。
     let reach = NAME_FADE * stage(view.progress, FADE_FROM, 1.0);
     if cut && !expand && reach > 0.0 {
-        let solid = background.map_or(p.sidebar_bg, |c| panel::over(p.sidebar_bg, c));
+        let solid = background.map_or(p.sidebar_bg, |c| over(p.sidebar_bg, c));
         let edge = Rect::new(text_right - reach, row.y, reach, row.h);
         frame.within(clip, |frame| fade(frame, edge, solid, false));
     }
@@ -840,7 +827,7 @@ fn draw_name_input(
     }
     // 用悬停的浅色而不是选中色：重命名时文件名主干是选中的，选中色底上看不出文字的选区。
     // 先和侧栏底色混合成不透明的颜色，遮住底下的红线。
-    let fill = super::panel::over(p.sidebar_bg, p.hover);
+    let fill = over(p.sidebar_bg, p.hover);
     frame.rect_corners(pill, radii, fill, row_clip);
 
     // 缩进和图标按普通行的位置放置，与上下相邻的条目对齐。
@@ -1416,6 +1403,6 @@ pub(in crate::view) fn draw_sidebar_button(app: &App, frame: &mut Frame<'_>) {
     let open = app.sidebar_open();
 
     let hovered = app.pointer.hover == Hover::SidebarButton;
-    draw_button(frame, p, button, app.layout.window, hovered, false);
+    Button::new(button, hovered).tool(frame, p, app.layout.window);
     icons::sidebar(frame, center(button), open, p.text_muted, button);
 }
