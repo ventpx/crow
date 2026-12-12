@@ -878,6 +878,25 @@ impl App {
         drawn
     }
 
+    /// 连续绘制时每个窗口只等一张图像。等待期间照常处理输入，收到 `DrawableReady` 后绘制最新状态。
+    /// 保留首帧和显示窗口时第二帧的同步路径。
+    #[cfg(target_os = "macos")]
+    pub(super) fn prepare_drawable(&mut self) -> Option<Duration> {
+        if self.frame.presented >= 2
+            && let (Some(renderer), Some(proxy)) =
+                (&mut self.frame.renderer, self.link.proxy.clone())
+        {
+            let wait = renderer.prepare_drawable(move || {
+                let _ = proxy.send_event(UserEvent::DrawableReady);
+            });
+            if wait.is_none() {
+                self.frame.dirty = false;
+            }
+            return wait;
+        }
+        Some(Duration::ZERO)
+    }
+
     /// 绘制一帧并提交。
     ///
     /// 窗口看不见时跳过绘制；当前标签还在后台读取时保留上一帧；绘制后重新判断悬停目标，
@@ -896,22 +915,10 @@ impl App {
             self.frame.dirty = false;
             return;
         }
-        // 连续绘制时先等交换链图像再推进布局、滚动和命中。等待期间事件循环仍可
-        // 处理输入，取到图像时直接画最新状态。首帧和显示窗口的第二帧保持同步。
+        // 系统也可能直接要求重绘。拿到图像后才推进布局、滚动和命中。
         #[cfg(target_os = "macos")]
-        let drawable_wait = if self.frame.presented >= 2
-            && let (Some(renderer), Some(proxy)) =
-                (&mut self.frame.renderer, self.link.proxy.clone())
-        {
-            let Some(wait) = renderer.prepare_drawable(move || {
-                let _ = proxy.send_event(UserEvent::DrawableReady);
-            }) else {
-                self.frame.dirty = false;
-                return;
-            };
-            wait
-        } else {
-            Duration::ZERO
+        let Some(drawable_wait) = self.prepare_drawable() else {
+            return;
         };
         self.prepare_frame();
 

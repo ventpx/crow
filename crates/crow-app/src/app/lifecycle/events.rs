@@ -1023,11 +1023,18 @@ impl App {
             }
         }
 
-        if self.frame.dirty
-            && !self.unseen()
-            && let Some(window) = &self.window.handle
-        {
-            window.request_redraw();
+        if self.frame.dirty && !self.unseen() && self.window.handle.is_some() {
+            // 在请求系统重绘前就开始取图，避免为等同一张图像反复唤醒窗口。
+            #[cfg(target_os = "macos")]
+            if !self.window.hidden
+                && self.holding_frame(now).is_none()
+                && self.prepare_drawable().is_none()
+            {
+                return wake;
+            }
+            if let Some(window) = &self.window.handle {
+                window.request_redraw();
+            }
         }
 
         wake
