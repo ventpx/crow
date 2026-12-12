@@ -82,6 +82,8 @@ impl Scene {
         };
         let mut draw = self.glyphs[glyph].draw;
         draw.operation[0] = argb;
+        // Stable within this scene until atlas preparation replaces it with a GPU offset.
+        draw.operation[2] = glyph as u32;
         draw.area = area;
         draw.clip = clip;
         draw.settings[2] = origin.0 as f32;

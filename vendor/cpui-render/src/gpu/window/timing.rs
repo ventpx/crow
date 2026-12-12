@@ -21,6 +21,7 @@ pub(super) struct FrameTiming {
     pub encode: Duration,
     pub submit: Duration,
     pub present: Duration,
+    pub raster_pixels: u64,
     pub upload_bytes: u64,
 }
 
@@ -32,7 +33,7 @@ impl FrameTiming {
         eprintln!(
             "CROW gpu_frame={serial} size={}x{} gpu_status={status} gpu_mode={mode} \
              acquire_us={:.3} drawable_wait_us={:.3} record_us={:.3} encode_us={:.3} submit_us={:.3} present_us={:.3} \
-             upload_bytes={} \
+             upload_bytes={} raster_pixels={} \
              raster_gpu_us={raster:.3} blit_gpu_us={blit:.3} frame_gpu_us={:.3}",
             self.size.0,
             self.size.1,
@@ -43,6 +44,7 @@ impl FrameTiming {
             us(self.submit),
             us(self.present),
             self.upload_bytes,
+            self.raster_pixels,
             raster + blit,
         );
     }

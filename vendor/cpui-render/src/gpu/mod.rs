@@ -122,7 +122,7 @@ impl Canvas {
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
     ) -> bool {
-        self.encode_impl(scene, device, None, encoder, None)
+        self.encode_impl(scene, device, None, encoder, None, None)
     }
 
     /// Records a scene using queue-ordered, reusable input buffers.
@@ -136,7 +136,29 @@ impl Canvas {
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
     ) -> bool {
-        self.encode_impl(scene, device, Some(queue), encoder, None)
+        self.encode_impl(scene, device, Some(queue), encoder, None, None)
+    }
+
+    fn encode_retained(
+        &self,
+        scene: &mut Scene,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        update: scene::damage::Update,
+    ) -> bool {
+        use scene::damage::Update;
+        match update {
+            Update::Reuse => {
+                self.upload_bytes.set(0);
+                true
+            }
+            Update::Patch(rect) => {
+                scene.restrict_to(rect);
+                self.encode_impl(scene, device, Some(queue), encoder, None, Some(rect))
+            }
+            Update::Seed | Update::Full => self.encode_with_queue(scene, device, queue, encoder),
+        }
     }
 
     fn direct_pipeline(
@@ -156,7 +178,7 @@ impl Canvas {
         pass: surface_pass::SurfacePass<'_>,
     ) -> bool {
         debug_assert!(scene.can_render_direct());
-        self.encode_impl(scene, device, Some(queue), encoder, Some(pass))
+        self.encode_impl(scene, device, Some(queue), encoder, Some(pass), None)
     }
 
     /// Bytes of CPU-generated scene data uploaded by the latest successful encode.
@@ -171,6 +193,7 @@ impl Canvas {
         queue: Option<&wgpu::Queue>,
         encoder: &mut wgpu::CommandEncoder,
         mut direct: Option<surface_pass::SurfacePass<'_>>,
+        damage: Option<[u32; 4]>,
     ) -> bool {
         let max = device.limits().max_storage_buffer_binding_size as usize;
         let size = u64::from(scene.capture_words()) * u64::from(PIXEL_BYTES);
@@ -181,15 +204,15 @@ impl Canvas {
             return false;
         };
 
-        // A capture divides drawing into consecutive passes. The first pass initializes every
-        // pixel. Later passes load the existing destination to preserve the blend order.
+        // Start from the base color even for a patch. Only passes after a capture
+        // may blend over the existing destination inside the region.
         let mut spans = Vec::with_capacity(scene.cuts().len() + 1);
         let mut start = 0;
         let ends = scene.cuts().iter().map(|cut| cut.before);
         for end in ends.chain(std::iter::once(scene.draws().len())) {
             let draws = &scene.draws()[start..end];
             let bounds = if spans.is_empty() {
-                Some([0, 0, self.width, self.height])
+                Some(damage.unwrap_or([0, 0, self.width, self.height]))
             } else {
                 Scene::visible_bounds(draws, self.width, self.height)
             };

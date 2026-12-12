@@ -885,11 +885,18 @@ impl Renderer {
     ///
     /// Drawing may stop before then, so schedule a wake-up.
     pub fn purgeable_at(&self) -> Option<crate::Instant> {
-        None
+        match &self.target {
+            Target::Gpu(target) => target.purgeable_at,
+            Target::Image(_) => None,
+        }
     }
 
-    /// Compatibility hook for callers scheduling idle buffer reclamation.
-    pub fn make_idle_purgeable(&mut self) {}
+    /// Discard idle window pixels without affecting offscreen images or font caches.
+    pub fn make_idle_purgeable(&mut self) {
+        if let Target::Gpu(target) = &mut self.target {
+            target.release_idle_pixels();
+        }
+    }
 
     /// Returns and resets the count of presentation buffers whose content the system reclaimed
     /// while purgeable. The GPU backend returns zero.
@@ -1093,6 +1100,7 @@ impl Renderer {
                 target.draw(
                     drawable.expect("window drawable acquired before recording"),
                     timing.map(|(acquire, start)| (acquire, start.elapsed())),
+                    self.stale,
                 )
             }
             Target::Image(images) => {

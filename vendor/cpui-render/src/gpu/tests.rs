@@ -391,3 +391,145 @@ fn direct_surface_composition_matches_packed_pixels_in_both_texture_orders() {
     scene.capture([0, 0, 4, 4]).unwrap();
     assert!(!scene.can_render_direct());
 }
+
+#[test]
+fn retained_pixels_require_a_successful_seed_and_unchanged_resources() {
+    use super::scene::damage::{History, Update};
+    let mut history = History::default();
+    let mut scene = Scene::default();
+    let size = (80, 60);
+    let area = [10, 12, 15, 18];
+    scene.set_target(size);
+    for value in [23, 192] {
+        scene.clear(0xff00_0020);
+        scene.image(area, area, (1, 1), &[value, 120, 85, 255], 255);
+        assert_eq!(history.plan(&scene, size), Update::Full);
+        assert_eq!(history.plan(&scene, size), Update::Seed);
+        // Abandon the encoder without submitting.
+        assert_eq!(history.plan(&scene, size), Update::Seed);
+        history.submitted(Update::Seed);
+        assert_eq!(history.plan(&scene, size), Update::Reuse);
+        history.submitted(Update::Reuse);
+    }
+    scene.rect([0, 0, 80, 60], [0, 0, 80, 60], 0x6600_00aa, [0.0; 4]);
+    assert_eq!(history.plan(&scene, size), Update::Full);
+    assert_eq!(history.plan(&scene, (80, 65)), Update::Full);
+    assert_eq!(history.plan(&scene, size), Update::Full);
+    history.invalidate();
+    assert_eq!(history.plan(&scene, size), Update::Full);
+    scene.capture(area).unwrap();
+    for _ in 0..2 {
+        assert_eq!(history.plan(&scene, size), Update::Full);
+    }
+    scene.clear(0xff00_0020);
+    for _ in 0..16_385 {
+        scene.rect(area, area, 0xffff_ffff, [0.0; 4]);
+    }
+    for _ in 0..2 {
+        assert_eq!(history.plan(&scene, size), Update::Full);
+    }
+}
+
+#[test]
+fn moving_and_erasing_a_caret_over_glyphs_matches_every_full_frame() {
+    use super::paths::GlyphOutline;
+    use super::scene::damage::{History, Update};
+    use crate::text::antialias::Raster;
+
+    let (device, queue) = crow_gpu_platform::offscreen_device().unwrap();
+    let (w, h) = (80, 48);
+    let all = [0, 0, w as i32, h as i32];
+    let full = Canvas::new(&device, w, h).unwrap();
+    let retained = Canvas::new(&device, w, h).unwrap();
+    let mut history = History::default();
+    let mut scene = Scene::default();
+    let bytes = full.pixels().size();
+    let cases = [
+        (None, 1, Update::Full),
+        (Some(27), 1, Update::Seed),
+        (Some(34), 1, Update::Patch([27, 17, 36, 31])),
+        (None, 1, Update::Patch([34, 17, 36, 31])),
+        (None, 1, Update::Reuse),
+        (Some(31), 1, Update::Patch([31, 17, 33, 31])),
+        // The same two glyphs are already in the list. Switching the last
+        // instance must still damage it even with identical bounds and edge count.
+        (Some(31), 2, Update::Patch([28, 20, 36, 28])),
+        (Some(31), 3, Update::Full),
+    ];
+    let readback = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("Full and incremental frames"),
+        size: bytes * 2 * cases.len() as u64,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    for (i, (caret, last, expected)) in cases.into_iter().enumerate() {
+        scene.clear(0xff18_2030);
+        scene.checker(all, all, 4, [0xff22_3344, 0xff88_9977]);
+        scene.rect([21, 14, 42, 29], all, 0x7788_6633, [4.0; 4]);
+        let gamma = std::array::from_fn(|v| v as u8);
+        for (id, x) in [(1, 0), (2, 8), (last, 28)] {
+            let width = 4.0 + f32::from(id);
+            let outline = GlyphOutline::new(
+                &[
+                    [0.0, 0.0, width, 0.0],
+                    [width, 0.0, width, 8.0],
+                    [width, 8.0, 0.0, 8.0],
+                    [0.0, 8.0, 0.0, 0.0],
+                ],
+                &[],
+            );
+            scene.glyph(
+                identity(id),
+                [x, 20, x + 8, 28],
+                all,
+                0xffee_ddcc,
+                &outline,
+                (x, 20),
+                Raster::Grayscale,
+                false,
+                &gamma,
+            );
+        }
+        if let Some(x) = caret {
+            scene.rect([x, 14, x + 2, 35], [20, 17, 45, 31], 0xcc44_99ff, [0.0; 4]);
+        }
+        // A common suffix also covers part of the changed pixels.
+        scene.rect([22, 25, 48, 32], all, 0x4488_aaee, [3.0; 4]);
+        for x in 0..70 {
+            scene.rect([x, 36, x + 1, 42], all, 0xff12_3456, [0.0; 4]);
+        }
+        let mut encoder = device.create_command_encoder(&Default::default());
+        assert!(full.encode_with_queue(&scene, &device, &queue, &mut encoder));
+        let update = history.plan(&scene, (w, h));
+        assert_eq!(update, expected);
+        assert!(retained.encode_retained(&mut scene, &device, &queue, &mut encoder, update));
+        if matches!(update, Update::Patch(_)) {
+            assert!(retained.upload_bytes() < full.upload_bytes());
+        } else if update == Update::Reuse {
+            assert_eq!(retained.upload_bytes(), 0);
+        }
+        for (j, canvas) in [&full, &retained].into_iter().enumerate() {
+            encoder.copy_buffer_to_buffer(
+                canvas.pixels(),
+                0,
+                &readback,
+                (2 * i + j) as u64 * bytes,
+                bytes,
+            );
+        }
+        queue.submit([encoder.finish()]);
+        history.submitted(update);
+    }
+    let slice = readback.slice(..);
+    let (signal, ready) = std::sync::mpsc::sync_channel(1);
+    slice.map_async(wgpu::MapMode::Read, move |result| {
+        signal.send(result).unwrap()
+    });
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    ready.recv().unwrap().unwrap();
+    let mapped = slice.get_mapped_range();
+    for (i, pair) in mapped.chunks_exact(2 * bytes as usize).enumerate() {
+        let (expected, actual) = pair.split_at(bytes as usize);
+        assert!(expected == actual, "frame {i} differs");
+    }
+}

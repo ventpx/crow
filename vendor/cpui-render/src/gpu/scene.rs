@@ -8,6 +8,7 @@ use super::paths::GlyphOutline;
 
 use super::TILE;
 
+pub(super) mod damage;
 mod effects;
 mod primitives;
 mod text;

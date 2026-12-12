@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use wgpu::util::DeviceExt;
 use winit::window::Window;
 
+use super::scene::damage::{History, Update};
 use super::{Canvas, Scene, surface_pass::SurfacePass};
 use timing::{FrameTiming, Timing};
 
@@ -17,6 +18,8 @@ pub(crate) struct Target {
     pub scene: Scene,
     pub drawable_wait: Duration,
     canvas: Option<Canvas>,
+    history: History,
+    pub purgeable_at: Option<crate::Instant>,
     blit: wgpu::RenderPipeline,
     direct: Option<wgpu::RenderPipeline>,
     blit_bindings: Option<((u32, u32), wgpu::BindGroup)>,
@@ -59,6 +62,8 @@ impl Target {
             scene: Scene::default(),
             drawable_wait: Duration::ZERO,
             canvas: None,
+            history: History::default(),
+            purgeable_at: None,
             blit,
             direct: None,
             blit_bindings: None,
@@ -68,7 +73,26 @@ impl Target {
 
     pub fn resize(&mut self, width: u32, height: u32) {
         if self.platform.size() != (width, height) {
+            self.history.invalidate();
+            self.blit_bindings = None;
             self.platform.resize(width, height);
+        }
+    }
+
+    /// Called from the existing event-loop deadline. Keep the atlas and pipelines
+    /// warm, but release the window-sized storage and its presentation binding.
+    pub fn release_idle_pixels(&mut self) {
+        if self.purgeable_at.take().is_none() {
+            return;
+        }
+        self.history = History::default();
+        self.blit_bindings = None;
+        if let Some(canvas) = &mut self.canvas {
+            let device = self.platform.device();
+            // The next draw resizes before encoding. A minimal valid buffer also
+            // handles a window that happens to return at exactly 1 x 1.
+            canvas.resize(device, 1, 1);
+            let _ = device.poll(wgpu::PollType::Poll);
         }
     }
 
@@ -80,6 +104,7 @@ impl Target {
         &mut self,
         frame: wgpu::SurfaceTexture,
         cpu_timing: Option<(Duration, Duration)>,
+        stale: bool,
     ) -> bool {
         let drawable_wait = std::mem::take(&mut self.drawable_wait);
         let (width, height) = self.platform.size();
@@ -107,7 +132,11 @@ impl Target {
         let queue = self.platform.queue();
         let view = self.platform.view(&frame);
         let size = (width, height);
-        let direct = self.scene.can_render_direct();
+        if stale {
+            self.history.invalidate();
+        }
+        let update = self.history.plan(&self.scene, size);
+        let direct = update == Update::Full && self.scene.can_render_direct();
         let mut presentation_upload = 0;
         if direct {
             let pipeline = self
@@ -124,7 +153,7 @@ impl Target {
                 return false;
             }
         } else {
-            if !canvas.encode_with_queue(&self.scene, device, queue, &mut encoder) {
+            if !canvas.encode_retained(&mut self.scene, device, queue, &mut encoder, update) {
                 return false;
             }
             if self
@@ -190,7 +219,14 @@ impl Target {
         queue.submit([frame_commands]);
         let after_submit =
             after_encode.map(|(encode, start)| (encode, start.elapsed(), Instant::now()));
+        self.history.submitted(update);
         self.platform.present(frame);
+        // Longer than a normal caret blink. Continuous input moves this one
+        // deadline, and a direct-only window never schedules it.
+        self.purgeable_at = self
+            .blit_bindings
+            .as_ref()
+            .map(|_| crate::Instant::now() + Duration::from_secs(1));
         if let (Some(timing), Some((acquire, record)), Some((encode, submit, start))) =
             (self.timing.as_mut(), cpu_timing, after_submit)
         {
@@ -205,6 +241,7 @@ impl Target {
                     encode,
                     submit,
                     present: start.elapsed(),
+                    raster_pixels: update.pixels(size),
                     upload_bytes: canvas.upload_bytes() + presentation_upload,
                 },
             );
