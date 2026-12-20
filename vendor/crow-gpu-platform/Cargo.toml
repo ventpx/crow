@@ -7,6 +7,10 @@ publish.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+# Exercise the same shaders in headless CI without changing window presentation.
+ci-software-adapter = []
+
 [dependencies]
 pollster = "0.4"
 winit.workspace = true

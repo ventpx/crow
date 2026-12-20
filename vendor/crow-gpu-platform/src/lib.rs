@@ -307,7 +307,7 @@ fn create_offscreen_device() -> Result<(wgpu::Device, wgpu::Queue), InitError> {
     let adapter = pollster::block_on(instance.request_adapter(&Default::default()))
         .map_err(InitError::Adapter)?;
     let info = adapter.get_info();
-    if info.device_type == wgpu::DeviceType::Cpu {
+    if info.device_type == wgpu::DeviceType::Cpu && !cfg!(feature = "ci-software-adapter") {
         return Err(InitError::SoftwareAdapter(info));
     }
     pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
