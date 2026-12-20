@@ -12,6 +12,7 @@ impl App {
     /// 所在的编辑区或输入框。
     pub(in crate::app) fn on_ime(&mut self, ime: Ime) {
         if matches!(ime, Ime::Preedit(..) | Ime::Commit(_)) {
+            self.dismiss_shortcut_hints();
             self.dismiss_hover_card();
             self.dismiss_lsp_hover();
         }

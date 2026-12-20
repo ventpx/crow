@@ -670,7 +670,7 @@ fn a_stopped_rebase_shows_its_progress_and_can_skip_the_commit() {
 }
 
 #[test]
-fn conflict_double_click_removes_only_the_preview_it_opened() {
+fn conflict_double_click_opens_the_file_without_creating_a_preview() {
     let dir = search_folder("git-conflict-double-click");
     if !conflicted_repo(&dir) {
         return;
@@ -704,10 +704,9 @@ fn conflict_double_click_removes_only_the_preview_it_opened() {
             .unwrap();
         let at = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
         app.pointer.last_click = None;
+        let active = app.editor.active().map(|d| d.id);
         click(&mut app, at);
-        let preview = app.editor.active().unwrap();
-        assert!(preview.diff.is_some());
-        let preview = preview.id;
+        assert_eq!(app.editor.active().map(|d| d.id), active);
         app.pointer.last_click.as_mut().unwrap().at = std::time::Instant::now();
         click(&mut app, at);
         assert_eq!(
@@ -715,8 +714,15 @@ fn conflict_double_click_removes_only_the_preview_it_opened() {
             Some(path.as_path())
         );
         assert_eq!(app.conflicts(app.editor.active.unwrap()).len(), 1);
-        assert_eq!(app.editor.document(preview).is_some(), existing);
-        assert_eq!(separate, existing.then_some(preview));
+        settle_commit_click(&mut app);
+        let diffs: Vec<_> = app
+            .editor
+            .documents
+            .iter()
+            .filter(|d| d.diff.is_some())
+            .map(|d| d.id)
+            .collect();
+        assert_eq!(diffs, separate.into_iter().collect::<Vec<_>>());
     }
 }
 
@@ -733,6 +739,7 @@ fn other_repository_conflict_double_click_discards_a_late_diff() {
     assert!(make_repo(&other));
     app.git.repositories = vec![root.clone(), other.clone()];
     app.git_set_root(Some(other));
+    app.toggle_all_repositories();
     app.run_action(Action::ShowCommit);
     paint(&mut app);
     let path = root.join("src/main.rs");
@@ -746,12 +753,21 @@ fn other_repository_conflict_double_click_discards_a_late_diff() {
         .flatten()
         .unwrap();
     let target = CommitTarget::OtherFile(0, index);
-    app.press_commit(target);
+    let rect = app
+        .hits
+        .commit
+        .iter()
+        .find(|(_, t)| *t == target)
+        .unwrap()
+        .0;
+    let at = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+    click(&mut app, at);
+    settle_commit_click(&mut app);
     assert!(app.editor.active().unwrap().diff.is_some());
     let seq = app.git.preview_seq;
     app.close_tab(app.editor.active.unwrap());
-    app.pointer.last_click.as_mut().unwrap().at = std::time::Instant::now();
-    app.press_commit(target);
+    double_click(&mut app, at);
+    settle_commit_click(&mut app);
     let doc = app.editor.active().unwrap();
     assert_eq!(doc.path.as_deref(), Some(path.as_path()));
     let id = doc.id;

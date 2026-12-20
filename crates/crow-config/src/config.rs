@@ -25,6 +25,10 @@ pub use transfer::{Imported, export_config, import_config};
 /// 写作 `false`。
 pub const NO_TOOL: &str = "";
 
+/// 在格式化设置中显式选择「自动」，写为 JSON 的 `true`。命令会去掉首尾空白，
+/// 因此单个空格不会与用户命令或 [`NO_TOOL`] 重合。
+pub const AUTO_TOOL: &str = " ";
+
 /// 用户配置。
 ///
 /// 每一项都是可选的，`None`（集合类型为空）表示用户没写过，使用默认值。
@@ -480,7 +484,7 @@ pub struct Config {
     pub format_on_save_exclude: Vec<String>,
     /// 各语言的格式化命令，键是语言的 id。
     ///
-    /// 没写的语言自动选择工具，值为 [`NO_TOOL`] 的语言不格式化。
+    /// 默认不使用格式化工具。值为 [`AUTO_TOOL`] 时自动选择，[`NO_TOOL`] 显式停用。
     pub format_commands: BTreeMap<String, String>,
     /// 保存时先修复（在格式化之前），默认为否。
     pub fix_on_save: Option<bool>,

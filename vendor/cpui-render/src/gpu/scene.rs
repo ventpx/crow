@@ -94,7 +94,7 @@ impl Draw {
     }
 
     pub(super) fn capture_offset(&self) -> Option<u32> {
-        matches!(self.operation[1], 9 | 10 | 12).then_some(self.operation[2])
+        matches!(self.operation[1], 9 | 10 | 12 | 15).then_some(self.operation[2])
     }
 }
 
@@ -250,6 +250,29 @@ impl Scene {
         edges: &[[f32; 4]],
         even_odd: bool,
     ) {
+        self.record_outline(area, clip, argb, edges, u8::from(even_odd));
+    }
+
+    /// Round caps from separate strokes may cover the same fraction of a pixel.
+    pub(crate) fn strokes(
+        &mut self,
+        area: PixelRect,
+        clip: PixelRect,
+        argb: u32,
+        edges: &[[f32; 4]],
+        multiple: bool,
+    ) {
+        self.record_outline(area, clip, argb, edges, if multiple { 2 } else { 0 });
+    }
+
+    fn record_outline(
+        &mut self,
+        area: PixelRect,
+        clip: PixelRect,
+        argb: u32,
+        edges: &[[f32; 4]],
+        fill: u8,
+    ) {
         if edges.is_empty() {
             return;
         }
@@ -264,7 +287,7 @@ impl Scene {
             area,
             clip,
             operation: [argb, 1, offset, edges.len() as u32],
-            settings: [if even_odd { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0],
+            settings: [f32::from(fill), 0.0, 0.0, 0.0],
         });
     }
 

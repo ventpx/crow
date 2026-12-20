@@ -359,6 +359,48 @@ fn pingfang_draws_as_the_ui_font() {
     assert!(lit > 100, "only {lit} pixels are colored");
 }
 
+/// The native grayscale correction depends on foreground luminance. Alternating the same
+/// glyph at one phase must reuse only the corresponding mask, including on the next frame.
+#[cfg(target_os = "macos")]
+#[test]
+fn pingfang_light_and_dim_ink_keep_distinct_cached_edges() {
+    let spec = FontSpec::Name("苹方-简".into());
+    let face = text::font::Face::open(&spec.resolve().unwrap()).unwrap();
+    if face.system.is_none() {
+        return;
+    }
+    let set = fonts(&[spec], &[]);
+    for scale in [1.0, 1.25, 1.5, 2.0] {
+        let mut renderer =
+            Renderer::offscreen_with(48.0, 24.0, scale, Color::hex(0), &set).unwrap();
+        let draw = |renderer: &mut Renderer, colors: [u32; 2]| {
+            renderer.draw(|frame| {
+                for (x, ink) in [4.0, 28.0].into_iter().zip(colors) {
+                    frame.text(
+                        Font::ui(12.0),
+                        (x, 18.0),
+                        "清",
+                        Color::hex(ink),
+                        frame.bounds(),
+                    );
+                }
+            });
+            let image = renderer.snapshot().unwrap();
+            let mut sum = [0u32; 2];
+            for row in image.pixels.chunks_exact(image.width as usize) {
+                for (i, half) in row.chunks_exact(row.len() / 2).enumerate() {
+                    sum[i] += half.iter().map(|p| p & 255).sum::<u32>();
+                }
+            }
+            sum
+        };
+        let [bright, dim] = draw(&mut renderer, [0xffffff, 0x404040]);
+        let reversed = draw(&mut renderer, [0x404040, 0xffffff]);
+        assert_eq!(reversed, [dim, bright]);
+        assert!(dim > 0 && bright * 64 > dim * 255, "scale {scale}");
+    }
+}
+
 /// A scale-dependent mask must not alter layout or leak pixels across a pane boundary.
 #[cfg(target_os = "macos")]
 #[test]
@@ -404,9 +446,9 @@ fn pingfang_masks_keep_the_same_carets_and_selection_when_clipped() {
     }
 }
 
-/// CJK is rasterized once across subpixel positions, Latin once per position.
+/// Grayscale CJK follows the quarter-pixel pen on macOS. Other desktops keep one wide-glyph mask.
 #[test]
-fn cjk_glyphs_are_rasterized_once_across_subpixel_positions() {
+fn cjk_glyphs_cache_the_platforms_subpixel_positions() {
     let mut renderer = Renderer::offscreen(80.0, 30.0, 2.0, Color::hex(0)).unwrap();
     let mut cached_after = |text: &str| {
         renderer.draw(|frame| {
@@ -419,8 +461,12 @@ fn cjk_glyphs_are_rasterized_once_across_subpixel_positions() {
         renderer.fonts.0.borrow().cached()
     };
     let before = cached_after("");
-    assert_eq!(cached_after("中") - before, 1);
-    assert!(cached_after("W") - before > 2);
+    let after_cjk = cached_after("中");
+    assert_eq!(
+        after_cjk - before,
+        if cfg!(target_os = "macos") { 4 } else { 1 }
+    );
+    assert_eq!(cached_after("W") - after_cjk, 4);
 }
 
 #[test]

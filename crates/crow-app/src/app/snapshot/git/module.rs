@@ -330,7 +330,7 @@ fn shoot_themes() {
                 .iter()
                 .position(|e| e.path == main);
             paint(&mut app);
-            app.press_commit(CommitTarget::File(index.unwrap()));
+            click_commit_target(&mut app, CommitTarget::File(index.unwrap()));
             // 在右侧双击选中一个词，光标位于右侧。
             paint(&mut app);
             let view = app.editor.active().unwrap().diff.as_deref().unwrap();

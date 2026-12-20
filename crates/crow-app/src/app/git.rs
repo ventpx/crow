@@ -262,6 +262,8 @@ pub(crate) struct GitState {
     pub root: Option<PathBuf>,
     /// 打开的目录中可用的仓库（见 [`App::git_discover`]）；有多个时由位置选择器列出。
     pub repositories: Vec<PathBuf>,
+    /// 单仓库模式下离开提交侧栏时的位置。切回侧栏时恢复，文件历史等操作仍可跟随编辑器。
+    pub(in crate::app) commit_repository: Option<PathBuf>,
     /// 上次跟随的标签（[`App::git_follow_active`]）；只在切换标签时查找文件所在的仓库。
     followed: Option<DocumentId>,
     /// 用户对该目录仓库列表的调整：手动添加的仓库和从列表中移除的仓库。
@@ -362,8 +364,6 @@ pub(crate) struct GitState {
     stepped: Option<(DocumentId, PathBuf)>,
     /// 最近一次预览请求的序号。
     pub(super) preview_seq: u64,
-    /// 冲突文件单击发起的预览，用于在双击打开文件时取消。
-    conflict_preview: Option<diffs::ConflictPreview>,
     /// 本次运行中已询问过是否信任的仓库配置指纹（[`git::Risks::fingerprint`]）。
     ///
     /// 用户选择不信任后本次运行不再询问，下次启动时重新询问。
@@ -431,6 +431,7 @@ impl Default for GitState {
         GitState {
             root: None,
             repositories: Vec::new(),
+            commit_repository: None,
             followed: None,
             edits: Default::default(),
             added: Arc::default(),
@@ -477,7 +478,6 @@ impl Default for GitState {
             combined: None,
             stepped: None,
             preview_seq: 0,
-            conflict_preview: None,
             asked_trust: Vec::new(),
             trust_due: false,
             sender,
@@ -568,7 +568,7 @@ impl GitState {
             cancel.cancel();
         }
         self.again = false;
-        self.conflict_preview = None;
+        self.preview_seq += 1;
         self.recheck_due = None;
         self.refs_wanted = false;
         self.root = None;
@@ -620,6 +620,7 @@ impl App {
     /// 仓库由后台查找（[`App::git_scan_repositories`]）加入。
     pub(super) fn git_folder_changed(&mut self) {
         self.git.repositories.clear();
+        self.git.commit_repository = None;
         self.load_repository_edits();
         self.git.followed = None;
         // 切换到同一仓库的另一个工作树时，已读取的状态仍然有效，切换后可立即显示。

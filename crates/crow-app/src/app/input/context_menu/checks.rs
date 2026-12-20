@@ -166,7 +166,6 @@ impl App {
             }) => Some((*task, *id)),
             _ => None,
         };
-        let language = tool.map(|(_, id)| id);
         let vim_key = match &self.overlays.context_menu {
             Some(ContextMenu {
                 target: MenuTarget::VimKey(c),
@@ -174,8 +173,8 @@ impl App {
             }) => Some(*c),
             _ => None,
         };
-        let configured = tool.and_then(|(task, id)| self.user_command(task, id));
-        let configured = configured.as_deref();
+        let configured = tool.and_then(|(task, id)| self.configured_command(None, task, id));
+        let configured = configured.map(String::as_str);
         Some(match command {
             MenuCommand::SkipOnSave(i) => crow_syntax::languages().get(i).is_some_and(|l| {
                 self.config
@@ -311,13 +310,15 @@ impl App {
                     _ => list.is_empty(),
                 }
             }
-            MenuCommand::ToolAuto => language.is_some() && configured.is_none(),
+            MenuCommand::ToolAuto => {
+                configured == Some(crow_config::AUTO_TOOL)
+                    || (matches!(tool, Some((Task::Fix, _))) && configured.is_none())
+            }
             MenuCommand::ToolPreset(i) => {
                 configured.is_some_and(|c| PRESETS.get(i).is_some_and(|p| p.command == c))
             }
-            MenuCommand::ToolCustom => configured.is_some_and(|c| {
-                c != crow_config::NO_TOOL && PRESETS.iter().all(|p| p.command != c)
-            }),
+            MenuCommand::ToolCustom => configured
+                .is_some_and(|c| !c.trim().is_empty() && PRESETS.iter().all(|p| p.command != c)),
             _ => return None,
         })
     }

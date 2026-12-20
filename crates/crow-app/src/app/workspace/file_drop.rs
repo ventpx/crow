@@ -43,7 +43,9 @@ impl App {
     ///
     /// 文件树显示搜索面板或侧栏收起时，落在侧栏位置上也算打开。
     pub(in crate::app) fn drop_zone(&self, x: f32, y: f32) -> DropZone {
-        if let Some(group) = self.terminal_drop_group(x, y) {
+        if self.terminal_dock_at(x, y).is_some()
+            && let Some(group) = self.terminal_drop_group(x, y)
+        {
             return DropZone::Terminal(group);
         }
         let on_tree =
@@ -102,9 +104,7 @@ impl App {
             Some(DropZone::Terminal(group)) => {
                 // 光标的移动事件都发给了发起拖动的窗口，本窗口记着的位置是旧的。
                 self.pointer.mouse = (x, y);
-                for path in &paths {
-                    self.drop_path_on_terminal(group, path);
-                }
+                self.drop_paths_on_terminal(group, (x, y), &paths);
             }
             Some(DropZone::Open(_)) | None => {}
         }
@@ -181,7 +181,7 @@ impl App {
         let into = match self.drop_zone(x, y) {
             DropZone::Tree(dir) => Some(dir),
             DropZone::Terminal(group) => {
-                self.drop_path_on_terminal(group, path);
+                self.drop_paths_on_terminal(group, (x, y), &[path]);
                 return;
             }
             DropZone::Open(Some(PaneDrop {

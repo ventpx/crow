@@ -8,6 +8,11 @@ use crate::layout::PanelButton;
 impl App {
     /// 根据鼠标位置和拖动状态更新鼠标指针的样式；鼠标在其他窗格上时按那个窗格判断。
     pub(in crate::app) fn update_cursor_icon(&mut self) {
+        let (x, y) = self.pointer.mouse;
+        if let Some(icon) = self.shortcut_hint_pointer(x, y) {
+            self.set_cursor_icon(icon);
+            return;
+        }
         self.in_hovered_pane(Self::place_cursor_icon);
     }
 
@@ -16,6 +21,15 @@ impl App {
         // 提示框和菜单可叠加于设置与对话框之上，故先行判断，打开期间一律显示箭头。
         if self.modal_open() {
             self.set_cursor_icon(CursorIcon::Default);
+            return;
+        }
+        if self.dragged_commit_file().is_some() {
+            let icon = if self.terminal_drop_group(x, y).is_some() {
+                CursorIcon::Copy
+            } else {
+                CursorIcon::NotAllowed
+            };
+            self.set_cursor_icon(icon);
             return;
         }
         if matches!(self.pointer.drag, Drag::DiffSplit { .. }) {
@@ -174,8 +188,12 @@ impl App {
             }
         } else if self.active_terminal_list_edge().is_some() {
             CursorIcon::ColResize
-        } else if self.active_terminal_split().is_some() {
-            if self.terminal_group_right() {
+        } else if let Some(index) = self.active_terminal_split() {
+            if self
+                .terminal_pane_dividers()
+                .get(index)
+                .is_some_and(|d| d.column)
+            {
                 CursorIcon::RowResize
             } else {
                 CursorIcon::ColResize

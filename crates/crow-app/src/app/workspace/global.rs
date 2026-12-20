@@ -448,6 +448,13 @@ impl App {
         }
 
         let from = std::mem::replace(&mut self.panels.sidebar.view, view);
+        if from == SidebarView::Commit {
+            self.git.commit_repository = self
+                .git
+                .root
+                .clone()
+                .filter(|_| !self.commit_all_repositories());
+        }
         self.panels.sidebar.view_slide = self
             .clock(crate::app::animation::VIEW_SLIDE)
             .map(|clock| (from, clock));

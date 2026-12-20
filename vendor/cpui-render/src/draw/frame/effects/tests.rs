@@ -2,6 +2,23 @@
 
 use crate::{Capture, Color, Frame, Rect, Renderer};
 
+#[test]
+fn backdrop_blur_samples_across_the_clip_and_preserves_rounded_corners() {
+    let mut renderer = renderer(24.0, 16.0);
+    renderer.draw(|frame| {
+        frame.rect(Rect::new(12.0, 0.0, 12.0, 16.0), Color::hex(0xffffff));
+        frame.within(Rect::new(12.0, 0.0, 12.0, 16.0), |frame| {
+            frame.blur_backdrop(Rect::new(3.0, 1.0, 12.0, 14.0), 6.0, 4.0);
+        });
+    });
+    let image = renderer.snapshot().unwrap();
+    let level = |x, y| image.pixels[y * 24usize + x] & 255u32;
+    assert_eq!(level(11, 8), 0);
+    assert!((120..220).contains(&level(12, 8)));
+    assert_eq!(level(14, 1), 255);
+    assert_eq!(level(15, 8), 255);
+}
+
 fn renderer(width: f32, height: f32) -> Renderer {
     Renderer::offscreen(width, height, 1.0, Color::hex(0x000000)).expect("a font is installed")
 }

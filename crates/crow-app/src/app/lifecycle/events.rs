@@ -399,6 +399,7 @@ impl ApplicationHandler<UserEvent> for App {
             // 重新可见时立即重绘一帧。测量时窗口透明，系统将其视为不可见，此时仍然绘制。
             WindowEvent::Occluded(occluded) => {
                 if occluded {
+                    self.dismiss_shortcut_hints();
                     self.cancel_touch();
                 }
                 self.update_foreground(!occluded && self.window.focused);
@@ -501,6 +502,7 @@ impl App {
     /// 按下的修饰键变为 `state`：按下新的修饰键时收起悬停卡片，指针在语言提示卡片上或其中有
     /// 选区时保留。
     pub(in crate::app) fn modifiers_changed(&mut self, state: winit::keyboard::ModifiersState) {
+        self.shortcut_hint_modifiers(state);
         if !state.difference(self.pointer.modifiers).is_empty() && !self.lsp_tip_held() {
             self.dismiss_hover_card();
         }
@@ -513,6 +515,7 @@ impl App {
         self.update_foreground(focused);
         // 离开窗口时停止录制按键，菜单项的快捷键随之恢复，不影响别的窗口和应用。
         if !focused {
+            self.dismiss_shortcut_hints();
             self.cancel_touch();
             self.set_recording(false);
         }
@@ -843,6 +846,8 @@ impl App {
             committed,
             self.hint_tick(now),
             self.touch_tick(now),
+            self.shortcut_hint_tick(now),
+            self.commit_file_preview_tick(now),
         ]
         .into_iter()
         .flatten()

@@ -80,6 +80,27 @@ impl Scene {
         Some((area, pixels))
     }
 
+    pub(crate) fn blur_backdrop(
+        &mut self,
+        capture: &CapturedPixels,
+        area: PixelRect,
+        clip: PixelRect,
+        radius: f32,
+        spread: i32,
+        opacity: f32,
+    ) {
+        if let Some(offset) = self.capture_source(capture) {
+            let bounds = self.data.len() as u32;
+            self.data.extend(capture.area.map(|v| v as u32));
+            self.draws.push(Draw {
+                area,
+                clip,
+                operation: [0, 15, offset, bounds],
+                settings: [radius, spread as f32, opacity, 0.0],
+            });
+        }
+    }
+
     pub(crate) fn restore(&mut self, capture: &CapturedPixels, tint: u32) {
         if let Some(offset) = self.capture_source(capture) {
             self.draws.push(Draw {

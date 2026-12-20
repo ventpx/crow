@@ -47,6 +47,7 @@ fn command_and_shift_clicks_select_several_changes_for_one_check_and_rollback() 
 
     // ⌘ 单击追加选择：只改选区，右侧预览不换。
     click_file(&mut app, &files[0], ModifiersState::empty());
+    settle_commit_click(&mut app);
     let preview = app.editor.active().unwrap().title.clone();
     click_file(&mut app, &files[2], command_modifiers());
     assert_eq!(app.commit_selection(), [files[0].clone(), files[2].clone()]);

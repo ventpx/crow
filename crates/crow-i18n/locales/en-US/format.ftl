@@ -9,6 +9,7 @@ format-cancelled = Cancelled
 format-tool-custom = Custom
 format-tool-from-project = Specified by project settings (.crow/config.json)
 format-tool-auto = Auto
+format-tool-auto-lsp = Uses a language server for manual formatting when supported
 format-tool-auto-reason = Auto · based on { $reason }
 format-tool-auto-installed = Auto · installed
 format-tool-auto-with-reason = { $name } ({ $reason })
@@ -130,6 +131,7 @@ format-failed-named = Couldn’t { $task ->
 ## Errors while running tools.
 
 format-unknown-language = Couldn’t recognize the file’s language
+format-no-formatter-configured = Choose a formatter for { $language } in Settings
 format-no-fixer-configured = The project has no { $language } fixer configured ({ $names }); you can specify one in Settings
 format-no-auto-tool = { $language } has no { $task ->
         [fix] fixer

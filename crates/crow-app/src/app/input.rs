@@ -9,6 +9,7 @@ pub(super) mod context_menu;
 pub(super) mod keyboard;
 pub(super) mod mouse;
 pub(super) mod palette;
+pub(super) mod shortcut_hints;
 pub(super) mod tap;
 pub(super) mod touch;
 

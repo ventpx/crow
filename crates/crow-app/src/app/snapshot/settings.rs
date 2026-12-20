@@ -59,6 +59,42 @@ fn settings_is_a_modal_over_the_whole_window() {
 }
 
 #[test]
+fn about_logo_has_rounded_corners_during_and_after_its_animation() {
+    use crate::app::{animation::Clock, setup::LOGO_BUILD};
+    for (theme, dark) in [("light", false), ("dark", true)] {
+        let mut app = blank_app(dark);
+        app.open_settings();
+        app.settings_show_page(SettingsPage::About);
+        app.settings.motion = None;
+        let layout = app.settings_layout();
+        let row = layout.row(Setting::Version).unwrap();
+        let logo = crate::layout::ProductParts::new(row.row).logo;
+        let midway = Clock::stopped(LOGO_BUILD, LOGO_BUILD / 2);
+        for (phase, clock) in [("animated", Some((midway, 0.0))), ("static", None)] {
+            app.motion.about_logo = clock;
+            shoot_if_asked(&mut app, &format!("about-{theme}-{phase}"));
+            let image = app.frame.renderer.as_ref().unwrap().snapshot().unwrap();
+            let at = |x: f32, y: f32| {
+                image.pixels[(y * SCALE) as usize * image.width as usize + (x * SCALE) as usize]
+            };
+            let background = at(logo.x - 2.0, logo.y);
+            let inset = logo.w * 0.13;
+            for x in [logo.x + inset, logo.right() - inset] {
+                for y in [logo.y + inset, logo.bottom() - inset] {
+                    assert_eq!(at(x, y), background, "{theme} {phase}");
+                }
+            }
+            let center = logo.x + logo.w / 2.0;
+            assert_eq!(at(center, logo.y + 1.0), background, "{theme} {phase}");
+            assert!(
+                near(at(center, logo.y + logo.h * 0.25), Color::hex(0x131313)),
+                "{theme} {phase}"
+            );
+        }
+    }
+}
+
+#[test]
 fn settings_keyboard_walks_every_item_and_adjusts() {
     let dir = search_folder("settings-keys");
     let mut app = app_with(&dir, false);

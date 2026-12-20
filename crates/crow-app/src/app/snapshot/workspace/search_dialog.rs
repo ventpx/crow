@@ -196,7 +196,10 @@ fn pinned_lists_take_their_own_tabs() {
     paint(&mut app);
     let hits: Vec<HeaderHit> = app.hits.terminal.iter().map(|&(_, hit)| hit).collect();
     assert!(hits.contains(&HeaderHit::SearchDialog));
-    assert!(!hits.contains(&HeaderHit::New) && !hits.contains(&HeaderHit::Split));
+    assert!(
+        !hits.contains(&HeaderHit::New)
+            && !hits.iter().any(|hit| matches!(hit, HeaderHit::Split(_)))
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

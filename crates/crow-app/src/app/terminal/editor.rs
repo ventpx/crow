@@ -80,18 +80,25 @@ impl App {
         true
     }
 
-    /// 拖进窗口的文件在 `(x, y)` 松手时所落入的终端栏。落在面板里且该栏有终端标签时返回栏序号。
+    /// 拖进窗口的文件在 `(x, y)` 松手时所落入的终端栏。位于停靠栏或编辑器中可见的终端且该栏有标签时返回栏序号。
     pub(in crate::app) fn terminal_drop_group(&self, x: f32, y: f32) -> Option<usize> {
-        self.terminal_dock_at(x, y)?;
         self.terminal_group_at(x, y)
             .filter(|&at| !self.terminal.group_tabs(at).is_empty())
     }
 
-    /// 文件拖到了第 `group` 个终端栏（见 [`Self::terminal_drop_group`]）：在光标处插入加好引号的
-    /// 路径，后面跟一个空格。远端的文件插入在远端主机上的路径。松在不在用的一栏上时先改用那一栏。
-    pub(in crate::app) fn drop_path_on_terminal(&mut self, group: usize, path: &Path) {
+    /// 在放下位置的终端窗格插入路径。各项沿用所在主机的路径和引号规则，后跟一个空格。
+    pub(in crate::app) fn drop_paths_on_terminal(
+        &mut self,
+        group: usize,
+        (x, y): (f32, f32),
+        paths: &[impl AsRef<Path>],
+    ) {
         self.focus_terminal_group(group);
-        let text = dropped_path_text(path);
+        self.focus_terminal_pane_at(x, y);
+        let mut text = String::new();
+        for path in paths {
+            text.push_str(&dropped_path_text(path.as_ref()));
+        }
         self.terminal_input(text.into_bytes());
         self.focus = Focus::Terminal;
         self.request_redraw();

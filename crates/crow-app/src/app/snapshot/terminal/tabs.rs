@@ -3,6 +3,7 @@
 use super::*;
 use crate::app::terminal::HeaderHit;
 use crate::app::terminal::python::TermPython;
+use crow_editor::panes::Axis;
 
 fn tab_hit(app: &App, index: usize) -> Rect {
     app.hits
@@ -215,25 +216,28 @@ fn a_split_terminal_tab_shows_its_terminals_side_by_side() {
         MenuTarget::Terminal(first, None),
     ] {
         app.open_context_menu(target, (whole.x + 20.0, whole.y + 20.0));
-        assert!(menu_commands(&app).contains(&(MenuCommand::SplitTerminal, true)));
+        for axis in [Axis::Row, Axis::Column] {
+            assert!(menu_commands(&app).contains(&(MenuCommand::SplitTerminal(axis), true)));
+        }
         app.overlays.context_menu = None;
     }
     app.open_context_menu(MenuTarget::TerminalTab(first), (whole.x, whole.y));
     let wanted = app.terminal.want.len();
-    app.run_menu_command(MenuCommand::SplitTerminal);
+    app.run_menu_command(MenuCommand::SplitTerminal(Axis::Row));
     // 再拆一次：两个请求各记着要加进的标签。
-    app.split_terminal();
+    app.run_action(crate::keymap::Action::SplitTerminal);
     assert_eq!(app.terminal.want.len(), wanted + 2);
-    assert_eq!(app.terminal.want_into[wanted..], [Some(first), Some(first)]);
+    assert_eq!(
+        app.terminal.want_into[wanted..],
+        [Some((first, Some(Axis::Row))), Some((first, None))]
+    );
     // 测试里没有辅助进程建它们：撤掉这两个请求，下面自己放一个终端。
     app.terminal.want.truncate(wanted);
     app.terminal.want_shells.truncate(wanted);
     app.terminal.want_into.truncate(wanted);
 
     let size = app.terminal_size();
-    let (mut all, at) = app.terminal.take_group(0);
-    all.push(TermTab::new(99, size));
-    app.terminal.put_group(0, all, at + 1);
+    app.terminal.tabs[0].insert_pane(TermTab::new(99, size), None);
     app.relayout();
     paint(&mut app);
     assert_eq!(app.terminal.tabs.len(), 1);
@@ -262,9 +266,8 @@ fn a_split_terminal_tab_shows_its_terminals_side_by_side() {
     assert_eq!((tab.id, tab.pane_count()), (first, 1));
 
     // 标签上的 × 只关掉标签正显示的终端，另一个留在标签里。
-    let (mut all, at) = app.terminal.take_group(0);
-    all.push(TermTab::new(98, size));
-    app.terminal.put_group(0, all, at);
+    app.terminal.tabs[0].insert_pane(TermTab::new(98, size), None);
+    app.terminal.tabs[0].rotate_pane(0);
     paint(&mut app);
     let close = (app.hits.terminal.iter())
         .find(|(_, hit)| *hit == HeaderHit::Close(0))

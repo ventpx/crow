@@ -20,6 +20,7 @@ catalog![
     "common",
     "commands",
     "editor",
+    "vim-guide",
     "workspace",
     "git",
     "terminal",

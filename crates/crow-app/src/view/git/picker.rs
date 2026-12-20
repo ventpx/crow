@@ -856,8 +856,7 @@ pub(in crate::view) fn meta_room(total: f32, taken: f32) -> Option<f32> {
     (room >= META_MIN).then_some(room)
 }
 
-/// 绘制工作树选择器列表下方的底栏：上沿一条分隔线，里面是新建工作树，图标和字的位置与各行相同。
-/// 分支选择器没有底栏：新建的入口在搜索框下面的操作里（见 [`draw_actions`]）。
+/// 位置选择器的底栏：仓库列表提供显示范围开关，工作树列表提供新建入口。
 fn draw_footer(
     app: &App,
     frame: &mut Frame<'_>,
@@ -872,32 +871,38 @@ fn draw_footer(
     draw_divider(frame, p, foot, foot.y, foot);
 
     let size = app.fonts.ui_small;
-    let entries = [(
-        PickerPart::NewWorktree,
-        t!("git-branch-picker-new-worktree"),
-    )];
-    let mut x = foot.x + GUTTER;
+    let (part, text) = if app.picker_lists_repositories() {
+        (
+            PickerPart::ShowAllRepositories,
+            t!("menu-commit-all-repositories"),
+        )
+    } else {
+        (
+            PickerPart::NewWorktree,
+            t!("git-branch-picker-new-worktree"),
+        )
+    };
+    let x = foot.x + GUTTER;
     let y = foot.bottom() - GUTTER - BUTTON_SMALL;
-    for (part, text) in entries {
-        let room = foot.w - 2.0 * GUTTER - (TEXT_LEFT - GUTTER) - 8.0;
-        let text = fit(frame, text, size, room, false);
-        let w = TEXT_LEFT - GUTTER + frame.measure(Font::ui(size), &text) + 8.0;
-        let button = Rect::new(x, y, w, BUTTON_SMALL);
-        let hovered = app.pointer.hover == Hover::PickerPart(part);
-        let color = Button::new(button, hovered).tool(frame, p, foot);
-        // 图标与文字按同一字号垂直居中。
-        let icon = (x + ICON_CENTER - GUTTER, icon_center_y(app, button, size));
-        icons::plus(frame, icon, 8.0, color, foot);
-        ui_text_small(
+    let room = foot.w - 2.0 * GUTTER - (TEXT_LEFT - GUTTER) - 8.0;
+    let text = fit(frame, text, size, room, false);
+    let w = TEXT_LEFT - GUTTER + frame.measure(Font::ui(size), &text) + 8.0;
+    let button = Rect::new(x, y, w, BUTTON_SMALL);
+    let hovered = app.pointer.hover == Hover::PickerPart(part);
+    let color = Button::new(button, hovered).tool(frame, p, foot);
+    let icon = (foot.x + ICON_CENTER, icon_center_y(app, button, size));
+    if part == PickerPart::ShowAllRepositories {
+        controls::checkbox(
             frame,
-            app,
-            x + TEXT_LEFT - GUTTER,
-            button,
-            &text,
-            color,
+            p,
+            icon,
+            app.commit_all_repositories().then_some(true),
+            p.text_dim,
             foot,
         );
-        hits.push((button, part));
-        x += w + BUTTON_GAP;
+    } else {
+        icons::plus(frame, icon, 8.0, color, foot);
     }
+    ui_text_small(frame, app, foot.x + TEXT_LEFT, button, &text, color, foot);
+    hits.push((button, part));
 }

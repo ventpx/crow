@@ -39,7 +39,7 @@ pub(super) fn changes(
 }
 
 impl App {
-    /// 未配置格式化程序时，使用支持相应范围的语言服务器。
+    /// 显式选择「自动」时，优先使用支持相应范围的语言服务器。
     pub(in crate::app) fn lsp_format(&mut self, selection: bool) -> bool {
         let Some(doc) = self.editor.active() else {
             return false;
@@ -55,13 +55,10 @@ impl App {
             return false;
         }
         let lang = doc.highlighter.language().id;
-        if self
-            .user_command(crow_editor::format::Task::Format, lang)
-            .is_some()
-            || self
-                .project_format()
-                .is_some_and(|config| config.format_commands.contains_key(lang))
-        {
+        let project = self.project_format();
+        let command =
+            self.configured_command(project.as_ref(), crow_editor::format::Task::Format, lang);
+        if command.map(String::as_str) != Some(crow_config::AUTO_TOOL) {
             return false;
         }
         let tab_size = self.editor.active_tab_width();

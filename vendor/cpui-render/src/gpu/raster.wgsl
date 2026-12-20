@@ -127,6 +127,33 @@ fn rounded(draw: Draw, position: vec2<f32>) -> u32 {
     return u32(clamp(0.5 - distance, 0.0, 1.0) * 255.0);
 }
 
+fn blur_backdrop(draw: Draw, p: vec2<i32>, color: vec4<u32>) -> vec4<u32> {
+    let distance = rounded_distance(draw.area, draw.settings.x, vec2<f32>(p) + 0.5);
+    let coverage = clamp(0.5 - distance, 0.0, 1.0) * draw.settings.z;
+    if coverage <= 0.0 { return color; }
+    let bounds = draw.operation.w;
+    let origin = vec2<i32>(i32(data[bounds]), i32(data[bounds + 1u]));
+    let size = vec2<i32>(i32(data[bounds + 2u]), i32(data[bounds + 3u])) - origin;
+    // Stratify samples inside the disk. Staggering both axes keeps fine text
+    // from reappearing as a regular grid when the device scale increases.
+    var sum = vec4<f32>(0.0);
+    var total = 0.0;
+    for (var y = 0; y < 8; y++) {
+        for (var x = 0; x < 8; x++) {
+            let cell = vec2<i32>((3 * y + 1) % 8, (5 * x + 2) % 8);
+            let jitter = (vec2<f32>(cell) + 0.5) / 8.0;
+            let uv = (vec2<f32>(f32(x), f32(y)) + jitter) * 0.25 - 1.0;
+            let falloff = max(0.0, 1.0 - dot(uv, uv));
+            let weight = falloff * falloff;
+            let tap = p - origin + vec2<i32>(round(uv * draw.settings.y));
+            let at = vec2<u32>(clamp(tap, vec2<i32>(0), size - 1));
+            sum += vec4<f32>(layer_pixel(draw.operation.z, u32(size.x), at)) * weight;
+            total += weight;
+        }
+    }
+    return layer_lerp(color, vec4<u32>(round(sum / total)), u32(round(coverage * 256.0)));
+}
+
 fn wallpaper_color(draw: Draw, p: vec2<i32>) -> u32 {
     let base = draw.operation.z;
     let span = bitcast<vec4<i32>>(vec4<u32>(data[base + 4u], data[base + 5u],
@@ -152,8 +179,8 @@ fn wallpaper_color(draw: Draw, p: vec2<i32>) -> u32 {
     return 0xff000000u | (out_color.x << 16u) | (out_color.y << 8u) | out_color.z;
 }
 
-// The area integral is exact where the winding is 0 or 1. Native system glyph
-// contours can overlap, so subtract the excess stroke area from their coverage.
+// Native glyph contours and round caps of adjoining icon strokes can overlap.
+// Remove the excess winding so each covered part of the pixel counts once.
 fn overlap_area(base: u32, count: u32, pixel: vec2<f32>) -> f32 {
     var excess = 0.0;
     for (var row = 0u; row < 8u; row++) {
@@ -200,7 +227,8 @@ fn overlap_area(base: u32, count: u32, pixel: vec2<f32>) -> f32 {
 fn sample_outline(draw: Draw, pixel: vec2<f32>, size: vec2<f32>) -> u32 {
     var coverage = 0.0;
     var widened = 0.0;
-    let union_strokes = draw.operation.y == 5u && (u32(draw.settings.y) & 256u) != 0u;
+    let union_strokes = (draw.operation.y == 1u && draw.settings.x == 2.0)
+        || (draw.operation.y == 5u && (u32(draw.settings.y) & 256u) != 0u);
     var winding_min = 0i;
     var winding_max = 0i;
     let glyph = draw.operation.y == 5u;
@@ -232,7 +260,7 @@ fn sample_outline(draw: Draw, pixel: vec2<f32>, size: vec2<f32>) -> u32 {
         fill_area = max(0.0, fill_area - overlap_area(base, fill_edges, pixel));
     }
     var area = max(fill_area, abs(widened));
-    if draw.operation.y == 1u && draw.settings.x != 0.0 {
+    if draw.operation.y == 1u && draw.settings.x == 1.0 {
         area = 1.0 - abs(1.0 - (area - 2.0 * floor(area * 0.5)));
     }
     return u32(min(255.0, floor(min(area, 1.0) * 256.0)));
@@ -503,6 +531,10 @@ fn shade(position: vec2<u32>, tile: u32, base: u32) -> vec4<u32> {
                 argb = wallpaper_color(draw, p);
                 let distance = rounded_distance(draw.area, draw.settings.x, vec2<f32>(p) + 0.5);
                 coverage = u32(clamp(0.5 + distance, 0.0, 1.0) * 255.0);
+            }
+            case 15u: {
+                if STAGED { color = blur_backdrop(draw, p, color); }
+                continue;
             }
             default: {}
         }

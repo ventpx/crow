@@ -4,6 +4,7 @@ use super::*;
 
 pub(super) mod dialogs;
 pub(super) mod menus;
+mod shortcut_hints;
 mod touch;
 
 #[test]

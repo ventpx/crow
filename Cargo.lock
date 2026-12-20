@@ -589,6 +589,7 @@ name = "cpui-render"
 version = "0.1.4"
 dependencies = [
  "bytemuck",
+ "crow-gpu-platform",
  "fontconfig",
  "harfrust",
  "libc",
@@ -604,7 +605,6 @@ dependencies = [
  "unicode-segmentation",
  "web-time",
  "wgpu",
- "crow-gpu-platform",
  "winit",
  "yeslogic-fontconfig-sys",
  "zeno",
@@ -643,6 +643,256 @@ name = "crossbeam-utils"
 version = "0.8.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
+
+[[package]]
+name = "crow"
+version = "0.0.0"
+dependencies = [
+ "crow-app",
+]
+
+[[package]]
+name = "crow-app"
+version = "0.0.0"
+dependencies = [
+ "arboard",
+ "block2 0.6.2",
+ "cpui-icons",
+ "cpui-render",
+ "crow-backend",
+ "crow-config",
+ "crow-core",
+ "crow-editor",
+ "crow-emoji",
+ "crow-i18n",
+ "crow-lsp",
+ "crow-preview",
+ "crow-pty",
+ "crow-search",
+ "crow-syntax",
+ "crow-typeset",
+ "crow-version",
+ "crow-vim",
+ "ed25519-dalek",
+ "libc",
+ "notify",
+ "objc2 0.6.5",
+ "objc2-core-foundation",
+ "png",
+ "rfd",
+ "ropey",
+ "roxmltree",
+ "security-framework",
+ "sha2",
+ "tempfile",
+ "unicode-segmentation",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
+ "windows-sys 0.59.0",
+ "winit",
+ "x11-dl",
+ "zbus",
+]
+
+[[package]]
+name = "crow-backend"
+version = "0.0.0"
+dependencies = [
+ "libc",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "crow-config"
+version = "0.0.0"
+dependencies = [
+ "crow-backend",
+ "crow-i18n",
+ "crow-syntax",
+]
+
+[[package]]
+name = "crow-core"
+version = "0.0.0"
+dependencies = [
+ "crow-emoji",
+ "ropey",
+ "unicode-segmentation",
+ "unicode-width",
+]
+
+[[package]]
+name = "crow-editor"
+version = "0.0.0"
+dependencies = [
+ "chardetng",
+ "crow-backend",
+ "crow-config",
+ "crow-core",
+ "crow-i18n",
+ "crow-lsp",
+ "crow-preview",
+ "crow-search",
+ "crow-syntax",
+ "encoding_rs",
+ "fancy-regex",
+ "ignore",
+ "libc",
+ "memchr",
+ "memmap2",
+ "notify",
+ "png",
+ "regex",
+ "ropey",
+ "rustix 1.1.5",
+ "tempfile",
+]
+
+[[package]]
+name = "crow-emoji"
+version = "0.0.0"
+
+[[package]]
+name = "crow-gpu-platform"
+version = "0.1.0"
+dependencies = [
+ "objc2 0.6.5",
+ "objc2-core-graphics",
+ "pollster",
+ "wgpu",
+ "winit",
+ "zeno",
+]
+
+[[package]]
+name = "crow-i18n"
+version = "0.0.0"
+dependencies = [
+ "fluent-bundle",
+ "fluent-syntax",
+ "sys-locale",
+ "unic-langid",
+]
+
+[[package]]
+name = "crow-lsp"
+version = "0.0.0"
+dependencies = [
+ "globset",
+ "libc",
+ "notify",
+ "ropey",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "crow-preview"
+version = "0.0.0"
+dependencies = [
+ "bytemuck",
+ "chardetng",
+ "crow-backend",
+ "crow-gpu-platform",
+ "crow-i18n",
+ "encoding_rs",
+ "gif",
+ "image-webp",
+ "memchr",
+ "miniz_oxide 0.8.9",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "png",
+ "pulldown-cmark",
+ "roxmltree",
+ "windows 0.62.2",
+ "zeno",
+ "zune-jpeg",
+]
+
+[[package]]
+name = "crow-pty"
+version = "0.0.0"
+dependencies = [
+ "crow-emoji",
+ "crow-version",
+ "libc",
+ "unicode-width",
+ "vte",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "crow-search"
+version = "0.0.0"
+dependencies = [
+ "chardetng",
+ "crow-backend",
+ "crow-core",
+ "encoding_rs",
+ "fancy-regex",
+ "ignore",
+ "memchr",
+ "regex",
+]
+
+[[package]]
+name = "crow-server"
+version = "0.0.0"
+dependencies = [
+ "crow-backend",
+ "crow-search",
+ "crow-watch",
+]
+
+[[package]]
+name = "crow-syntax"
+version = "0.0.0"
+dependencies = [
+ "crow-core",
+ "limn-hl",
+ "memchr",
+ "regex-automata",
+ "ropey",
+]
+
+[[package]]
+name = "crow-typeset"
+version = "0.0.0"
+dependencies = [
+ "cpui-render",
+ "crow-core",
+ "crow-emoji",
+ "crow-i18n",
+ "crow-preview",
+ "crow-syntax",
+ "icu_segmenter",
+]
+
+[[package]]
+name = "crow-version"
+version = "0.0.0"
+
+[[package]]
+name = "crow-vim"
+version = "0.0.0"
+dependencies = [
+ "crow-core",
+ "fancy-regex",
+ "regex",
+ "ropey",
+]
+
+[[package]]
+name = "crow-watch"
+version = "0.0.0"
+dependencies = [
+ "crow-backend",
+ "crow-config",
+ "notify",
+]
 
 [[package]]
 name = "crunchy"
@@ -3643,256 +3893,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "crow"
-version = "0.0.0"
-dependencies = [
- "crow-app",
-]
-
-[[package]]
-name = "crow-app"
-version = "0.0.0"
-dependencies = [
- "arboard",
- "block2 0.6.2",
- "cpui-icons",
- "cpui-render",
- "ed25519-dalek",
- "libc",
- "notify",
- "objc2 0.6.5",
- "objc2-core-foundation",
- "png",
- "rfd",
- "ropey",
- "roxmltree",
- "security-framework",
- "sha2",
- "tempfile",
- "unicode-segmentation",
- "wayland-backend",
- "wayland-client",
- "wayland-protocols",
- "crow-backend",
- "crow-config",
- "crow-core",
- "crow-editor",
- "crow-emoji",
- "crow-i18n",
- "crow-lsp",
- "crow-preview",
- "crow-pty",
- "crow-search",
- "crow-syntax",
- "crow-typeset",
- "crow-version",
- "crow-vim",
- "windows 0.62.2",
- "windows-core 0.62.2",
- "windows-sys 0.59.0",
- "winit",
- "x11-dl",
- "zbus",
-]
-
-[[package]]
-name = "crow-backend"
-version = "0.0.0"
-dependencies = [
- "libc",
- "windows-sys 0.59.0",
-]
-
-[[package]]
-name = "crow-config"
-version = "0.0.0"
-dependencies = [
- "crow-backend",
- "crow-i18n",
- "crow-syntax",
-]
-
-[[package]]
-name = "crow-core"
-version = "0.0.0"
-dependencies = [
- "ropey",
- "unicode-segmentation",
- "unicode-width",
- "crow-emoji",
-]
-
-[[package]]
-name = "crow-editor"
-version = "0.0.0"
-dependencies = [
- "chardetng",
- "crow-backend",
- "crow-config",
- "crow-core",
- "crow-i18n",
- "crow-lsp",
- "crow-preview",
- "crow-search",
- "crow-syntax",
- "encoding_rs",
- "fancy-regex",
- "ignore",
- "libc",
- "memchr",
- "memmap2",
- "notify",
- "png",
- "regex",
- "ropey",
- "rustix 1.1.5",
- "tempfile",
-]
-
-[[package]]
-name = "crow-emoji"
-version = "0.0.0"
-
-[[package]]
-name = "crow-gpu-platform"
-version = "0.1.0"
-dependencies = [
- "objc2 0.6.5",
- "objc2-core-graphics",
- "pollster",
- "wgpu",
- "winit",
- "zeno",
-]
-
-[[package]]
-name = "crow-i18n"
-version = "0.0.0"
-dependencies = [
- "fluent-bundle",
- "fluent-syntax",
- "sys-locale",
- "unic-langid",
-]
-
-[[package]]
-name = "crow-lsp"
-version = "0.0.0"
-dependencies = [
- "globset",
- "libc",
- "notify",
- "ropey",
- "windows-sys 0.59.0",
-]
-
-[[package]]
-name = "crow-preview"
-version = "0.0.0"
-dependencies = [
- "bytemuck",
- "chardetng",
- "encoding_rs",
- "gif",
- "image-webp",
- "memchr",
- "miniz_oxide 0.8.9",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "png",
- "pulldown-cmark",
- "roxmltree",
- "crow-backend",
- "crow-gpu-platform",
- "crow-i18n",
- "windows 0.62.2",
- "zeno",
- "zune-jpeg",
-]
-
-[[package]]
-name = "crow-pty"
-version = "0.0.0"
-dependencies = [
- "libc",
- "unicode-width",
- "vte",
- "crow-emoji",
- "crow-version",
- "windows-sys 0.59.0",
-]
-
-[[package]]
-name = "crow-search"
-version = "0.0.0"
-dependencies = [
- "chardetng",
- "encoding_rs",
- "fancy-regex",
- "ignore",
- "memchr",
- "regex",
- "crow-backend",
- "crow-core",
-]
-
-[[package]]
-name = "crow-server"
-version = "0.0.0"
-dependencies = [
- "crow-backend",
- "crow-search",
- "crow-watch",
-]
-
-[[package]]
-name = "crow-syntax"
-version = "0.0.0"
-dependencies = [
- "limn-hl",
- "memchr",
- "regex-automata",
- "ropey",
- "crow-core",
-]
-
-[[package]]
-name = "crow-typeset"
-version = "0.0.0"
-dependencies = [
- "cpui-render",
- "icu_segmenter",
- "crow-core",
- "crow-emoji",
- "crow-i18n",
- "crow-preview",
- "crow-syntax",
-]
-
-[[package]]
-name = "crow-version"
-version = "0.0.0"
-
-[[package]]
-name = "crow-vim"
-version = "0.0.0"
-dependencies = [
- "fancy-regex",
- "regex",
- "ropey",
- "crow-core",
-]
-
-[[package]]
-name = "crow-watch"
-version = "0.0.0"
-dependencies = [
- "notify",
- "crow-backend",
- "crow-config",
-]
-
-[[package]]
 name = "windows"
 version = "0.58.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4383,12 +4383,12 @@ checksum = "b9cc00251562a284751c9973bace760d86c0276c471b4be569fe6b068ee97a56"
 name = "xtask"
 version = "0.0.0"
 dependencies = [
- "png",
  "crow-config",
  "crow-preview",
  "crow-syntax",
  "crow-version",
  "crow-vim",
+ "png",
 ]
 
 [[package]]

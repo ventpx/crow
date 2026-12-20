@@ -673,14 +673,13 @@ impl Frame<'_> {
         );
         let transform = zeno::Transform::scale(self.scale, self.scale);
         let style = zeno::Style::Stroke(crate::vector::round_stroke(width, self.scale));
-        let (edges, even_odd) =
-            crate::vector::gpu_edges((&points, &verbs), style, transform, shift);
-        self.gpu.outline(
+        let (edges, _) = crate::vector::gpu_edges((&points, &verbs), style, transform, shift);
+        self.gpu.strokes(
             gpu_path_bounds(&edges),
             gpu_rect(clip),
             color.argb(),
             &edges,
-            even_odd,
+            shapes.len() > 1,
         );
     }
 
@@ -1369,21 +1368,23 @@ impl Frame<'_> {
         }
 
         let s = self.scale;
-        // Quarter-pixel positions; full-width characters and emoji snap to whole pixels.
-        let quarters = if full_width(c) || self.glyphs.fonts.is_emoji_slot(slot) {
-            round_half_up(x * s) * 4.0
-        } else {
-            round_half_up(x * s * 4.0)
-        };
-        let snapped = (quarters / 4.0).floor();
-        let subpixel = (quarters - snapped * 4.0) as u8;
-        let baseline_px = pixel_round(baseline * s);
-        let clip = self.clip(clip);
-
         // Quantize the size as measuring does, so glyphs match their advances.
         let (_, logical) = crate::text::quantize(size);
         let (quarters, size_px) = crate::text::quantize(logical * s);
         let (raster, hinted) = (self.glyphs).raster(slot, quarters, self.antialias, self.opaque);
+        // Preserve the fractional pen for antialiased CJK on macOS, matching the four
+        // horizontal phases used for the rest of the line. Bitmap emoji stay on the grid.
+        let phased_cjk = cfg!(target_os = "macos") && raster == Raster::Grayscale;
+        let quarters_x = if (!phased_cjk && full_width(c)) || self.glyphs.fonts.is_emoji_slot(slot)
+        {
+            round_half_up(x * s) * 4.0
+        } else {
+            round_half_up(x * s * 4.0)
+        };
+        let snapped = (quarters_x / 4.0).floor();
+        let subpixel = (quarters_x - snapped * 4.0) as u8;
+        let baseline_px = pixel_round(baseline * s);
+        let clip = self.clip(clip);
         let key = GlyphKey {
             slot,
             glyph,
@@ -1471,8 +1472,7 @@ fn gpu_path_bounds(edges: &[[f32; 4]]) -> crate::gpu::PixelRect {
     ]
 }
 
-/// East Asian wide characters snap to whole pixels, so thousands of ideographs are not cached
-/// once per subpixel position.
+/// East Asian wide characters use a single cache phase on platforms with whole-pixel CJK placement.
 fn full_width(c: char) -> bool {
     matches!(c as u32,
         0x1100..=0x115F | 0x2E80..=0x303E | 0x3041..=0x33FF | 0x3400..=0x4DBF

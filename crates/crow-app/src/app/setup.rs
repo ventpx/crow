@@ -49,7 +49,7 @@ const LAYERS: [&str; 3] = [
 ];
 
 /// 翼部从左到右显露时裁剪矩形右边缘的起止位置（SVG 用户单位）。
-const WING_SPAN: (f32, f32) = (150.0, 782.0);
+const WING_SPAN: (f32, f32) = (175.0, 755.0);
 
 /// 头部显露前距离终点的距离（SVG 用户单位）。
 const CROWN_DROP: f32 = 64.0;
@@ -303,7 +303,7 @@ mod tests {
         };
         let wing = logo_frame(size, 0.68);
         assert!(white(&wing, 45..size as usize) > 100);
-        assert_eq!(white(&wing, 0..40), 0);
-        assert!(white(&logo_frame(size, 0.92), 0..40) > 10);
+        assert_eq!(white(&wing, 24..37), 0);
+        assert!(white(&logo_frame(size, 0.92), 24..37) > 10);
     }
 }

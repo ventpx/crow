@@ -23,6 +23,10 @@ pub(crate) struct Taps {
 impl App {
     /// 记录单按的修饰键；连按两下时录入快捷键或执行对应的命令。
     pub(in crate::app) fn track_tap(&mut self, key: &Key, state: ElementState, repeat: bool) {
+        if state == ElementState::Pressed && *key != Key::Named(super::shortcut_hints::PRIMARY_KEY)
+        {
+            self.dismiss_shortcut_hints();
+        }
         let bit = match key {
             Key::Named(NamedKey::Shift) => Mods::SHIFT,
             Key::Named(NamedKey::Control) => Mods::CTRL,

@@ -3,9 +3,9 @@
 use super::*;
 use crate::view::git::track::{self, Count};
 
-/// 绘制第二行右端的三个按钮（左边是共用的项目和分支）：「日志」「刷新」「⋯」。
+/// 绘制标题行右端的「日志」「刷新」「全部折叠」和「⋯」按钮。
 ///
-/// 三个按钮都只有图标，做什么写在悬停提示里。
+/// 按钮都只有图标，悬停时显示名称。
 /// 读取期间「刷新」的图标旋转，至少转满一圈（见 `App::commit_refreshing`）。「⋯」的下拉菜单
 /// 里有同步、储藏、远程仓库和显示方式。
 pub(super) fn draw_header(
@@ -77,7 +77,7 @@ pub(super) fn context_widths(app: &App, frame: &mut Frame<'_>, row: Rect) -> (f3
     let right = row.right() - if sync > 0.0 { sync + BUTTON_GAP } else { 0.0 };
     let head = frame.measure(Font::ui(size), &head_label(app));
     let branch = LOCATION_LEAD.1 + head + CONTEXT_PICK_TAIL;
-    let button = |text: f32| LOCATION_PICK_LEAD.1 + text + CONTEXT_PICK_PAD;
+    let button = |text: f32| LOCATION_PICK_LEAD.1 + text + CONTEXT_PICK_TAIL;
     let full = button(frame.measure(Font::ui(size), &app.git_current_repository_name()));
     let kept = full
         .min((right - row.x) * LOCATION_SHARE)
@@ -88,7 +88,7 @@ pub(super) fn context_widths(app: &App, frame: &mut Frame<'_>, row: Rect) -> (f3
     (full.min(room).max(0.0), sync)
 }
 
-/// 绘制 Git 上下文一行左边的按钮：图标、名字，宽度贴合文字；`chevron` 为真时名字后面有下拉箭头。
+/// 绘制 Git 上下文一行左边的下拉按钮，图标、名字和箭头共用一个点击区域。
 ///
 /// `(center, room)` 是图标中心离按钮左边的距离和文字的左边距。`names` 是名字的各段和各自的颜色；
 /// 不超过 `right`，放不下时从末尾截短。返回按钮的右边缘。
@@ -98,27 +98,24 @@ pub(super) fn draw_context_pick(
     frame: &mut Frame<'_>,
     row: Rect,
     (icon_at, room_left): (f32, f32),
-    (right, chevron): (f32, bool),
+    right: f32,
     target: CommitTarget,
     open: bool,
-    icon: impl FnOnce(&mut Frame<'_>, (f32, f32), Color),
+    icon: impl FnOnce(&mut Frame<'_>, (f32, f32), Color, Rect),
     names: &[(&str, Color)],
     clip: Rect,
     hits: &mut Vec<(Rect, CommitTarget)>,
 ) -> f32 {
     let p = &*app.palette;
     let size = app.fonts.ui_small;
-    let tail = if chevron {
-        CONTEXT_PICK_TAIL
-    } else {
-        CONTEXT_PICK_PAD
-    };
-    let room = (right - row.x - room_left - tail).max(0.0);
+    let room = (right - row.x - room_left - CONTEXT_PICK_TAIL).max(0.0);
     let full: f32 = names
         .iter()
         .map(|(text, _)| frame.measure(Font::ui(size), text))
         .sum();
-    let pick = Rect::new(row.x, row.y, room_left + full.min(room) + tail, row.h);
+    let width = (room_left + full.min(room) + CONTEXT_PICK_TAIL).min((right - row.x).max(0.0));
+    let pick = Rect::new(row.x, row.y, width, row.h);
+    let clip = clip.intersect(pick);
     let hovered = app.pointer.hover == Hover::Commit(target);
     Button::new(pick, hovered)
         .selected(open)
@@ -130,6 +127,7 @@ pub(super) fn draw_context_pick(
         frame,
         (pick.x + icon_at, cy),
         if lit { p.text } else { p.text_muted },
+        clip,
     );
     let mut x = pick.x + room_left;
     let limit = x + room;
@@ -142,16 +140,12 @@ pub(super) fn draw_context_pick(
             break;
         }
     }
-    if chevron {
-        icons::chevron(frame, (x + 9.0, cy), 5.5, Direction::Down, p.text_dim, clip);
-    }
+    icons::chevron(frame, (x + 9.0, cy), 5.5, Direction::Down, p.text_dim, clip);
     pick.right()
 }
 
 /// 仓库按钮与分支按钮之间分隔符所占的宽度（逻辑像素）：一个「/」，两侧紧贴两个按钮。
 const PATH_SEPARATOR: f32 = 8.0;
-/// 没有下拉箭头的上下文按钮里文字右边到按钮右边的留白（逻辑像素）。
-const CONTEXT_PICK_PAD: f32 = 6.0;
 /// 仓库按钮里图标中心和文字左边离按钮左边的距离（逻辑像素）：图标与项目徽章的中心对齐，文字
 /// 紧跟图标，相隔 6。
 const LOCATION_PICK_LEAD: (f32, f32) = (BADGE_CENTER, BADGE_CENTER + 12.0);
@@ -193,10 +187,10 @@ pub(super) fn draw_branch_row(
             frame,
             row,
             LOCATION_PICK_LEAD,
-            ((row.x + location).min(right), false),
+            (row.x + location).min(right),
             CommitTarget::Location,
             app.picker_lists_repositories(),
-            |frame, center, color| icons::folder_small(frame, center, color, clip),
+            icons::folder_small,
             &[(name.as_str(), p.text_muted)],
             clip,
             hits,
@@ -215,10 +209,10 @@ pub(super) fn draw_branch_row(
         frame,
         row,
         lead,
-        (right, true),
+        right,
         CommitTarget::Branch,
         app.branch_picker_from(crate::app::GitAnchor::Branch),
-        |frame, center, color| icons::branch_small(frame, center, color, clip),
+        icons::branch_small,
         &names,
         clip,
         hits,

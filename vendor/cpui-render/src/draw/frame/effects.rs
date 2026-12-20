@@ -64,6 +64,28 @@ impl std::fmt::Debug for Capture {
 }
 
 impl Frame<'_> {
+    /// Softens the pixels already behind a rounded rectangle. The filter samples up
+    /// to `spread` logical pixels around each destination pixel (at most 32 physical pixels).
+    pub fn blur_backdrop(&mut self, rect: Rect, radius: f32, spread: f32) {
+        let area = self.area(rect);
+        let clip = area.intersect(self.limit);
+        if clip.is_empty() || spread <= 0.0 || self.opacity <= 0.0 {
+            return;
+        }
+        let pad = (spread * self.scale).ceil().clamp(1.0, 32.0) as i32;
+        let source = [clip.x0 - pad, clip.y0 - pad, clip.x1 + pad, clip.y1 + pad];
+        if let Some((_, pixels)) = self.gpu.capture(source) {
+            self.gpu.blur_backdrop(
+                &pixels,
+                [area.x0, area.y0, area.x1, area.y1],
+                [clip.x0, clip.y0, clip.x1, clip.y1],
+                (radius * self.scale).clamp(0.0, area.max_radius()),
+                pad,
+                self.opacity,
+            );
+        }
+    }
+
     /// Runs `paint` with its colors mixed toward the solid `backdrop`, keeping `amount` (0–1) of
     /// their own.
     ///

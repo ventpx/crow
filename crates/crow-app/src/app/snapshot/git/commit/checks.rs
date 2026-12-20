@@ -119,6 +119,7 @@ fn commit_view_commits_only_the_checked_files() {
     assert!(!app.git.commit.checked(&status.entries[1]));
     let row = target(&app, CommitTarget::File(0));
     click(&mut app, (row.x + row.w / 2.0, row.y + 4.0));
+    settle_commit_click(&mut app);
     assert_eq!(
         app.editor.active().unwrap().title.as_deref(),
         Some("main.rs · 差异")
@@ -674,7 +675,7 @@ fn the_changes_list_has_keys_for_diff_source_and_rollback() {
     // 选中改过的文件：差异在预览标签中，焦点仍在列表上。
     let status = app.git.status.as_ref().unwrap();
     let index = status.entries.iter().position(|e| e.path == main);
-    app.press_commit(CommitTarget::File(index.unwrap()));
+    click_commit_target(&mut app, CommitTarget::File(index.unwrap()));
     assert_eq!(app.focus, Focus::CommitList);
     // 显示差异：焦点移到差异上。焦点不在列表时这个键不归列表处理。
     assert!(app.on_shortcut(key(Action::ChangesShowDiff)));

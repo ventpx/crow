@@ -179,7 +179,10 @@ fn a_selection_can_be_formatted_on_its_own() {
     app.wait_formatting();
     assert!(text(&app).ends_with("// --style=llvm\n"), "{}", text(&app));
 
-    // 自动选择的工具没有区段参数：提示原因，不改为格式化整个文件。
+    // 显式开启自动选择后，工具没有区段参数时提示原因。
+    app.config
+        .format_commands
+        .insert("rust".into(), crow_config::AUTO_TOOL.into());
     app.open_path(&dir.join("src/main.rs"));
     let before = text(&app);
     app.select(0, 5);
@@ -306,7 +309,10 @@ fn failures_explain_themselves_and_leave_the_text_alone() {
     assert_eq!(app.status.message.as_deref(), Some("此标签页为只读"));
     app.open_path(&dir.join("src/main.rs"));
 
-    // 看不出用哪种工具、候选工具都没安装：提示可安装哪些工具，「安装方法」打开安装说明。
+    app.config
+        .format_commands
+        .insert("javascript".into(), crow_config::AUTO_TOOL.into());
+    // 显式开启自动选择、候选工具都没安装：提示可安装哪些工具，「安装方法」打开安装说明。
     app.open_path(&dir.join("app.js"));
     app.format_active();
     app.wait_formatting();
@@ -329,7 +335,7 @@ fn failures_explain_themselves_and_leave_the_text_alone() {
     app.wait_formatting();
     assert_eq!(
         app.notices.text(),
-        Some("无法格式化：Makefile 无可自动使用的格式化工具，请在设置中指定命令")
+        Some("无法格式化：请在设置中为 Makefile 选择格式化工具")
     );
     assert_eq!(
         app.notices.action().cloned(),
@@ -384,6 +390,22 @@ fn project_tools_run_only_after_asking() {
     let mut app = app_with(&dir, false);
     app.open_path(&dir.join("app.js"));
 
+    app.format_active();
+    app.wait_formatting();
+    assert_eq!(
+        app.notices.text(),
+        Some("无法格式化：请在设置中为 JavaScript 选择格式化工具")
+    );
+    assert_eq!(text(&app), "let a = 1\n");
+    app.config.format_on_save = Some(true);
+    assert!(!app.formats_on_save(app.editor.active().unwrap().id));
+    assert!(
+        app.commit_tool(&dir.join("app.js"), None, Task::Format)
+            .is_none()
+    );
+    app.config
+        .format_commands
+        .insert("javascript".into(), crow_config::AUTO_TOOL.into());
     // 尚未询问用户：不运行项目中的工具（测试中无法弹出确认框），并提示原因。
     app.format_active();
     assert_eq!(app.formatting_count(), 0);

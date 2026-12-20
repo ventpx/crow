@@ -45,8 +45,8 @@ The labels are defined in [labels.json](labels.json).
 
 ## Setting Up
 
-crow builds with Rust 1.99.1; `rust-toolchain.toml` selects the toolchain and installs rustfmt and
-clippy.
+crow builds with Rust 1.99.1; `rust-toolchain.toml` selects the toolchain and installs Clippy.
+Install rustfmt with `rustup component add rustfmt` to run the formatting check locally.
 
 ```bash
 cargo run --release                 # build and run

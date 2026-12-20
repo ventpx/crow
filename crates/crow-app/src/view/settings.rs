@@ -705,7 +705,14 @@ fn draw_product(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Re
         }
         _ => app.product_logo(size),
     };
-    frame.pixels((logo.x, logo.y), size, size, pixels, clip);
+    frame.pixels_filtered_rounded(
+        logo,
+        RADIUS_CARD,
+        (size, size),
+        pixels,
+        clip,
+        cpui_render::gpu::ImageFilter::Nearest,
+    );
 
     // 名称比界面文字大 7 点，随界面字号一同缩放。
     let name_size = app.fonts.ui + 7.0;

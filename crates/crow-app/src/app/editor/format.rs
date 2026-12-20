@@ -317,6 +317,9 @@ impl App {
         let command = |config: &Config| task_commands(config, task).get(language.id).cloned();
         let project = project.and_then(command);
         let configured = project.clone().or_else(|| command(&self.config));
+        if task == Task::Format && configured.as_deref().is_none_or(str::is_empty) {
+            return None;
+        }
         Some(CommitTool {
             task,
             language,
@@ -325,12 +328,24 @@ impl App {
         })
     }
 
-    /// 返回用户设置中 `language` 的 `task` 命令。格式化命令按打开的目录所在的主机选用，主机的
-    /// 设置（`remote.hosts`）优先于全局的设置。修复命令只有全局的设置。
-    pub(in crate::app) fn user_command(&self, task: Task, language: &str) -> Option<String> {
-        let host = self.workspace_host();
-        let host = host.as_ref().map(crow_backend::Target::as_str);
-        host_command(&self.config, task, language, host).cloned()
+    /// 返回语言的有效工具设置。项目设置优先，其次是当前主机的设置，最后是全局设置。
+    pub(in crate::app) fn configured_command<'a>(
+        &'a self,
+        project: Option<&'a Config>,
+        task: Task,
+        language: &str,
+    ) -> Option<&'a String> {
+        project
+            .and_then(|p| task_commands(p, task).get(language))
+            .or_else(|| {
+                let host = self.workspace_host();
+                host_command(
+                    &self.config,
+                    task,
+                    language,
+                    host.as_ref().map(crow_backend::Target::as_str),
+                )
+            })
     }
 
     /// 是否需要在保存（`⌘S`）前先修复或格式化文档 `id`。
@@ -358,7 +373,13 @@ impl App {
         let on = project.and_then(switch).or(switch(&self.config));
         let excluded =
             |config: &Config| config.format_on_save_exclude.iter().any(|l| l == language);
-        on == Some(true) && !excluded(&self.config) && !project.is_some_and(excluded)
+        on == Some(true)
+            && !excluded(&self.config)
+            && !project.is_some_and(excluded)
+            && (task == Task::Fix
+                || self
+                    .configured_command(project, task, language)
+                    .is_some_and(|c| !c.is_empty()))
     }
 
     /// 保存时的 `task` 由项目设置 `project` 开启、而用户未开启时，返回记录用户选择所用的键；
@@ -483,11 +504,10 @@ impl App {
         let language = doc.highlighter.language();
         let line_ending = doc.line_ending;
         let root = self.editor.root().map(Path::to_path_buf);
-        let project = (project.as_ref()).and_then(|p| task_commands(p, task).get(language.id));
-        let project = project.cloned();
-        let configured = project
-            .clone()
-            .or_else(|| self.user_command(task, language.id));
+        let configured = self
+            .configured_command(project.as_ref(), task, language.id)
+            .cloned();
+        let project = project.and_then(|p| task_commands(&p, task).get(language.id).cloned());
         let path = match doc.path.clone() {
             Some(path) => path,
             None if language.id == "text" => {
@@ -1001,7 +1021,8 @@ fn unsaved_path(language: &crow_syntax::Language, root: Option<&Path>) -> PathBu
 ///
 /// 项目设置中的命令每条只询问一次，该命令用到的项目自带程序不再另外询问。
 fn approval(plan: &Plan, root: Option<&Path>, project: Option<&str>) -> Option<Approval> {
-    if let (Some(command), Some(root)) = (project, root) {
+    // 项目显式选用「自动」时命令来自内置预设，项目自带的可执行文件仍在下方单独询问。
+    if let (Some(command), Some(root)) = (project.filter(|c| *c != crow_config::AUTO_TOOL), root) {
         return Some(Approval {
             folder: root.join(".crow"),
             command: Some(command.to_owned()),

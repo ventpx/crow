@@ -15,6 +15,7 @@ mod resize;
 mod run;
 mod shortcuts;
 mod sidebar;
+mod split;
 mod tabs;
 
 use super::editor::navigation::press;
@@ -374,10 +375,33 @@ fn terminal_runs_a_command_in_the_login_shell() {
     wait(&mut app, &|app| app.terminal.tabs.len() == 2);
     app.terminal_input(b"echo second-$((1+1))\r".to_vec());
     wait(&mut app, &|app| screen(app).contains("second-2"));
+    // 新窗格中的真实 PTY 收到该窗格的行列数，原标签中的 shell 仍然可用。
+    let second = app.terminal.tab().unwrap().id;
+    let whole = app.terminal_size();
+    app.run_action(crate::keymap::Action::SplitTerminalDown);
+    wait(&mut app, &|app| {
+        app.terminal.tab().is_some_and(|tab| {
+            tab.pane_count() == 2 && tab.rows.len() == usize::from(app.terminal_size().rows)
+        })
+    });
+    let size = app.terminal_size();
+    let expected = format!("{} {}", size.rows, size.cols);
+    app.terminal_input(b"stty size\r".to_vec());
+    wait(&mut app, &|app| {
+        screen(app).lines().any(|line| line == expected)
+    });
+    app.terminal_input(b"exit\r".to_vec());
+    wait(&mut app, &|app| {
+        app.terminal
+            .tab()
+            .is_some_and(|tab| tab.id == second && tab.pane_count() == 1)
+    });
+    assert_eq!(app.terminal_size(), whole);
+
     app.activate_terminal_tab(0);
     app.terminal_input(b"exit\r".to_vec());
     wait(&mut app, &|app| {
-        app.terminal.tab().is_some_and(|t| t.ended.is_some())
+        app.terminal.tabs.len() == 1 && app.terminal.tabs[0].id == second
     });
 
     std::fs::remove_dir_all(&dir).unwrap();

@@ -40,6 +40,7 @@ mod others;
 mod parts;
 mod picks;
 pub(crate) use others::{OtherGroup, OtherRow};
+mod file_pointer;
 mod message;
 mod press;
 mod staging;
@@ -785,6 +786,8 @@ impl Slide {
 
 /// 提交视图的状态。
 pub(crate) struct CommitState {
+    /// 改动文件的按下、拖动和待确认的单击。
+    pub(in crate::app) file_pointer: file_pointer::FilePointer,
     /// 提交信息，可以多行。
     pub message: TextField,
     /// 提交信息折行以后有几行（绘制前按框的宽度量出来），框的高度跟着它长。
@@ -1023,6 +1026,7 @@ impl CommitState {
 impl Default for CommitState {
     fn default() -> Self {
         CommitState {
+            file_pointer: Default::default(),
             message: TextField::multiline(),
             message_lines: 1,
             message_motion: None,
@@ -1433,7 +1437,19 @@ impl App {
         ((rows + 1.0) * COMMIT_ROW - list).max(0.0)
     }
 
-    /// 打开提交视图（⌃⇧G），焦点放进提交信息。
+    /// 从侧栏按钮或快捷键返回提交视图；单仓库模式恢复上次查看的仓库。
+    pub(in crate::app) fn reopen_commit(&mut self) {
+        if self.panels.sidebar.view != crate::layout::SidebarView::Commit
+            && !self.commit_all_repositories()
+            && let Some(root) = self.git.commit_repository.take()
+            && self.git.repositories.contains(&root)
+        {
+            self.git_set_root(Some(root));
+        }
+        self.show_commit();
+    }
+
+    /// 打开当前仓库的提交视图，焦点放进提交信息。
     pub(in crate::app) fn show_commit(&mut self) {
         // 不是仓库：仍然打开提交视图，那里写明原因并给出初始化和克隆的入口；没有可以写的提交
         // 信息，焦点不动。

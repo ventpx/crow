@@ -9,7 +9,6 @@ use std::sync::PoisonError;
 use super::*;
 use crate::app::NoticeKind;
 use crate::app::git::DiffKind;
-use crate::app::git::diffs::Target;
 
 /// 多仓库时其他仓库一节里的一组。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -157,10 +156,9 @@ fn push_other_level<'a>(
 }
 
 impl App {
-    /// 「显示全部仓库」是否开着：没有选过时勾选式开着，暂存区视图关着。
+    /// 没有选择过显示范围时，提交面板只显示当前仓库。
     pub(crate) fn commit_all_repositories(&self) -> bool {
-        let chosen = self.state.commit_all_repositories;
-        chosen.unwrap_or(!self.git.commit.staging())
+        self.state.commit_all_repositories.unwrap_or(false)
     }
 
     /// 是否在当前仓库的更改之后列出其他仓库：开着「显示全部仓库」，打开的目录中有多个仓库。
@@ -552,7 +550,10 @@ impl App {
         self.update_state(move |state| state.commit_all_repositories = Some(on));
         if on {
             self.git_read_summaries();
+        } else {
+            self.git.commit.other_selected = None;
         }
+        self.hits.commit.clear();
         self.git.commit.scroll = self.git.commit.scroll.min(self.commit_max_scroll());
         self.request_redraw();
     }
@@ -586,7 +587,7 @@ impl App {
     }
 
     /// 点击第 `repo` 个仓库中的第 `entry` 个文件：选中该文件并在预览标签中比较差异，不切换当前
-    /// 仓库。双击时打开文件，冲突文件的预览随即关闭。
+    /// 仓库。双击时直接打开文件。
     /// `side` 决定比较的内容：`Some(true)` 为已暂存，`None` 为勾选式。
     fn select_other_file(&mut self, (repo, entry): (usize, usize), side: Option<bool>) {
         let read = |root: &Path, status: &Status| {
@@ -596,30 +597,13 @@ impl App {
         let Some((root, path, conflicted)) = self.other_status(repo, read).flatten() else {
             return;
         };
-        self.focus = Focus::CommitList;
-        let (x, y) = self.pointer.mouse;
-        if self.click_count(x, y) >= 2 && self.may_be_file(&path) {
-            if conflicted {
-                self.cancel_conflict_preview(&path);
-            }
-            self.open_path(&path);
-            self.focus = Focus::Editor;
-            return;
-        }
-        self.git.commit.clear_selection();
-        self.git.commit.other_selected = Some((root, path.clone()));
         let kind = match side {
             _ if conflicted => DiffKind::Whole,
             Some(true) => DiffKind::Staged,
             Some(false) => DiffKind::Unstaged,
             None => DiffKind::Whole,
         };
-        if conflicted {
-            self.remember_conflict_preview(path.clone());
-        }
-        self.git.preview_seq += 1;
-        self.fetch_diff(&path, Target::Preview(self.git.preview_seq), kind);
-        self.request_redraw();
+        self.press_commit_file(path, file_pointer::FileSource::Other(root, kind));
     }
 
     /// 处理其他仓库各行行尾的「打开文件」「回滚」和目录行的「＋」「−」：作用于该仓库，不切换
@@ -666,6 +650,9 @@ impl App {
     /// 选中的其他仓库中的文件：所在仓库的下标、文件在其状态各项中的下标，以及是否已暂存（暂存区
     /// 视图中只有已暂存的更改时为真）；没有选中、该文件已不在列表中时返回 `None`。
     pub(super) fn other_selection(&self) -> Option<(usize, usize, bool)> {
+        if !self.commit_shows_others() {
+            return None;
+        }
         let (root, path) = self.git.commit.other_selected.as_ref()?;
         let repo = self.git.repositories.iter().position(|r| r == root)?;
         let find = |_: &Path, status: &Status| {

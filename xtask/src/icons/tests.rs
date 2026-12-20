@@ -106,7 +106,7 @@ fn the_vector_preserves_the_approved_crow_silhouette() {
     let svg = std::fs::read_to_string(icon).unwrap();
     let picture = crow_preview::svg::Drawing::parse(&svg, None, None).unwrap();
     let reference =
-        std::fs::File::open(root().join("design/brand/crow-icon-concept-v4.png")).unwrap();
+        std::fs::File::open(root().join("design/brand/crow-icon-concept-v5.png")).unwrap();
     let mut png = png::Decoder::new(std::io::BufReader::new(reference))
         .read_info()
         .unwrap();
@@ -114,20 +114,21 @@ fn the_vector_preserves_the_approved_crow_silhouette() {
     let info = png.next_frame(&mut rgb).unwrap();
     assert_eq!(info.color_type, png::ColorType::Rgb);
     let drawn = picture.render(info.width, info.height);
+    // The center half of the image contains both strokes and excludes the bright tile rim.
+    let width = info.width as usize;
+    let height = info.height as usize;
+    let mark = width * (height / 4)..width * (height * 3 / 4);
     let mut white = 0;
     let mut mismatch = 0;
-    for (source, actual) in rgb
-        .as_chunks::<3>()
-        .0
+    for (source, actual) in rgb.as_chunks::<3>().0[mark.clone()]
         .iter()
-        .zip(drawn.rgba.as_chunks::<4>().0)
+        .zip(&drawn.rgba.as_chunks::<4>().0[mark])
     {
-        assert_eq!(actual[3], 255);
         assert_eq!(actual[0], actual[1]);
         assert_eq!(actual[1], actual[2]);
         let source = source[0] >= 128;
         white += usize::from(source);
-        mismatch += usize::from(source != (actual[0] >= 128));
+        mismatch += usize::from(source != (actual[0] >= 128 && actual[3] >= 128));
     }
     // Vector curves follow the approved raster, allowing subpixel edge differences.
     assert!(

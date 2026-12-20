@@ -23,6 +23,23 @@ pub(super) fn attach(mut app: App, key: ServerKey) -> App {
     app
 }
 
+#[test]
+fn lsp_formatting_requires_an_explicit_formatter_choice() {
+    let (mut app, dir, trace) = ready("lsp-opt-in-format");
+    app.format_active();
+    app.wait_formatting();
+    assert_eq!(count(&trace, "textDocument/formatting"), 0);
+    assert!(text(&app).starts_with("fn main("));
+
+    app.config
+        .format_commands
+        .insert("rust".into(), crow_config::AUTO_TOOL.into());
+    app.format_active();
+    wait_for(&mut app, |app| text(app).starts_with("fn pretty_main("));
+    assert_eq!(count(&trace, "textDocument/formatting"), 1);
+    finish_server_fixture(app, dir);
+}
+
 /// 返回解析补全候选时在后台等待 0.5 秒再应答、不阻塞其他请求的服务器脚本。
 ///
 /// 后台的应答可能与主循环的应答同时写出，各条消息加锁整条写出，消息头与正文不会交错。

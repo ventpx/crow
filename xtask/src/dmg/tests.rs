@@ -105,7 +105,7 @@ fn services_menu_titles_are_written_for_each_language() {
 
 #[test]
 #[cfg(target_os = "macos")]
-fn the_packaged_app_icon_has_black_edges_at_every_size() {
+fn the_packaged_app_icon_has_a_rounded_tile_at_every_size() {
     let temp = std::env::temp_dir().join(format!("crow-icon-edges-{}", std::process::id()));
     std::fs::create_dir_all(&temp).unwrap();
     let icns = temp.join("crow.icns");
@@ -134,13 +134,20 @@ fn the_packaged_app_icon_has_black_edges_at_every_size() {
         let side = size * scale;
         assert_eq!((info.width, info.height), (side, side));
         assert_eq!(info.color_type, png::ColorType::Rgba);
-        for (i, pixel) in data[..info.buffer_size()].chunks_exact(4).enumerate() {
-            let (x, y) = (i as u32 % side, i as u32 / side);
-            assert_eq!(pixel[3], 255);
-            if x == 0 || y == 0 || x + 1 == side || y + 1 == side {
-                assert_eq!(pixel, [0, 0, 0, 255], "{side}px ({x}, {y})");
-            }
+        let alpha = |x, y| data[4 * (y * side + x) as usize + 3];
+        let middle = side / 2;
+        let corner = side / 8;
+        for (x, y) in [
+            (0, middle),
+            (side - 1, middle),
+            (middle, 0),
+            (middle, side - 1),
+        ] {
+            assert_eq!(alpha(x, y), 0, "{side}px ({x}, {y})");
         }
+        assert_eq!(alpha(corner, middle), 255, "{side}px left edge of tile");
+        assert!(alpha(corner, corner) < 255, "{side}px rounded corner");
+        assert_eq!(alpha(middle, middle), 255, "{side}px tile center");
     }
     std::fs::remove_dir_all(temp).unwrap();
 }

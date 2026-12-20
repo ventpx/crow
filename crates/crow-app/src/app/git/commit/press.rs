@@ -221,10 +221,9 @@ impl App {
                 let Some(entry) = self.commit_entry(i) else {
                     return;
                 };
-                let (path, conflicted) = (entry.path.clone(), entry.conflicted());
+                let path = entry.path.clone();
                 self.focus = Focus::CommitList;
-                let (x, y) = self.pointer.mouse;
-                let row = self.commit_file_row_at(y, i);
+                let row = self.commit_file_row_at(self.pointer.mouse.1, i);
                 // ⌘ 单击加选或取消，⇧ 单击选到这一行：只改选区，不换预览。
                 if self.command_held() {
                     self.toggle_commit_selected(path, row);
@@ -240,22 +239,8 @@ impl App {
                     self.request_redraw();
                     return;
                 }
-                // 双击打开文件本身，单击选中并预览差异。同一个文件在两组各有一行时，记下点的是
-                // 哪一行：预览按它所在的组比较，之后用键盘也从这一行移动。
-                let preview = conflicted && self.config.git_combined_diff != Some(true);
-                if self.click_count(x, y) >= 2 && self.may_be_file(&path) {
-                    if preview {
-                        self.cancel_conflict_preview(&path);
-                    }
-                    self.open_path(&path);
-                    self.focus = Focus::Editor;
-                } else {
-                    self.set_commit_cursor(&path, row);
-                    if preview {
-                        self.remember_conflict_preview(path.clone());
-                    }
-                    self.select_commit_file(path);
-                }
+                let group = row.and_then(|r| self.commit_rows().group_of(r));
+                self.press_commit_file(path, file_pointer::FileSource::Current(group));
             }
             CommitTarget::Sticky(row, level) => {
                 // 先滚到那一行正好停在固定的位置，画面不动；再当作点击了那一行。

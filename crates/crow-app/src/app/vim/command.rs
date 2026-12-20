@@ -942,7 +942,7 @@ impl App {
 }
 
 /// 返回英文名为 `name` 的命令，不区分大小写。
-fn named_action(name: &str) -> Option<Action> {
+pub(super) fn named_action(name: &str) -> Option<Action> {
     let actions = crate::app::palette().iter().copied();
     actions
         .into_iter()

@@ -9,6 +9,7 @@ format-cancelled = 已取消
 format-tool-custom = 自定义
 format-tool-from-project = 由项目设置（.crow/config.json）指定
 format-tool-auto = 自动
+format-tool-auto-lsp = 手动格式化时使用支持此操作的语言服务器
 format-tool-auto-reason = 自动 · 根据 { $reason }
 format-tool-auto-installed = 自动 · 已安装
 format-tool-auto-with-reason = { $name }（{ $reason }）
@@ -118,6 +119,7 @@ format-failed-named = 无法{ $task ->
 ## 运行工具时的错误。
 
 format-unknown-language = 无法识别文件的语言
+format-no-formatter-configured = 请在设置中为 { $language } 选择格式化工具
 format-no-fixer-configured = 项目未配置 { $language } 的修复工具（{ $names }），可在设置中指定
 format-no-auto-tool = { $language } 无可自动使用的{ $task ->
         [fix] 修复

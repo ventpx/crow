@@ -29,7 +29,7 @@ fn opens_from_an_ssh_pane_follow_its_host() {
     app.attach_recording_helper(&dir);
     app.new_terminal_tab_in(bytes(&root));
     let source_id = app.terminal.tab().unwrap().id;
-    app.terminal.split_into = Some(source_id);
+    app.terminal.split_into = Some((source_id, None));
     app.new_terminal_tab_in(bytes(&crow_backend::virtual_path(&other, &bytes(&dir))));
     let active = app.terminal.tab().unwrap();
     assert_ne!(active.id, source_id);

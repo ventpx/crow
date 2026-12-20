@@ -39,6 +39,7 @@ mod popup_menu;
 pub(crate) mod preview;
 mod settings;
 mod shaped;
+mod shortcut_hints;
 mod status;
 mod suggest;
 mod terminal;
@@ -252,7 +253,7 @@ pub fn draw(app: &mut App, frame: &mut Frame<'_>) {
     draw_notices(app, frame);
 
     suggest::draw_suggest(app, frame);
-    draw_tree_drag(app, frame);
+    draw_file_drag(app, frame);
     draw_tab_drag(app, frame);
 
     // 新建工作树对话框覆盖整个窗口，打开时同样不绘制悬停提示。
@@ -292,6 +293,7 @@ pub fn draw(app: &mut App, frame: &mut Frame<'_>) {
     }
     // 鼠标在其他窗格上时，提示按那个窗格的标签和按钮写。
     app.in_hovered_pane(|app| tooltip::draw_tooltip(app, frame));
+    shortcut_hints::draw(app, frame);
 }
 
 /// 提示和冲突卡片留在所属区域内，终端最大化时随区域移到终端内容上。
@@ -410,25 +412,38 @@ fn draw_file_drop(app: &App, frame: &mut Frame<'_>) {
     frame.rect_clipped(area, RADIUS_ISLAND - 4.0, app.palette.drop_target, area);
 }
 
-/// 绘制拖动文件树条目时跟随鼠标的小卡片，位于鼠标右下方，内容为被拖动条目的图标和名称。
+/// 绘制拖动文件树条目或 Git 更改时跟随鼠标的小卡片，位于鼠标右下方，内容为被拖动条目的图标和名称。
 ///
 /// 拖动多项时名称显示为「N 项」，图标取按下的那一项的图标。名称最多占 240 逻辑像素，超出时
 /// 从中间截短；该上限取自调参：常见的文件名在 240 逻辑像素内可以完整显示，更长的名称已难以
 /// 辨认。卡片宽度按图标与内边距（逻辑像素）算出。
-fn draw_tree_drag(app: &App, frame: &mut Frame<'_>) {
-    let Some(drag) = app.tree_dragging() else {
+fn draw_file_drag(app: &App, frame: &mut Frame<'_>) {
+    let git = app.dragged_commit_file();
+    let (file, count, kind) = if let Some((path, count)) = git {
+        (crow_editor::display_name(path), count, EntryKind::File)
+    } else if let Some(drag) = app.tree_dragging() {
+        (
+            Cow::Borrowed(drag.name.as_str()),
+            drag.paths.len(),
+            drag.kind,
+        )
+    } else {
         return;
     };
-    let name = match drag.paths.len() {
-        1 => ellipsize(frame, &drag.name, app.fonts.ui, 240.0),
+    let name = match count {
+        1 => ellipsize(frame, &file, app.fonts.ui, 240.0),
         n => Cow::Owned(t!("workspace-tree-drag-items", count = n)),
     };
-    let (card, icon_x, cy) = draw_drag_card(app, frame, name);
+    let (card, icon_x, cy) = if git.is_some() {
+        draw_move_card(app, frame, &name)
+    } else {
+        draw_drag_card(app, frame, name)
+    };
     let p = &*app.palette;
-    if drag.kind == EntryKind::Dir {
+    if kind == EntryKind::Dir {
         icons::folder(frame, (icon_x, (cy - 6.0).round()), false, p.folder, card);
     } else {
-        draw_file_icon(frame, p, (icon_x + 1.5, cy), &drag.name, card);
+        draw_file_icon(frame, p, (icon_x + 1.5, cy), &file, card);
     }
 }
 

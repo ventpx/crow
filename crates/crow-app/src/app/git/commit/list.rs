@@ -97,14 +97,19 @@ impl App {
 
     /// 只选中 `path`（清掉多选），在预览标签里打开它的差异；列表滚到让它露出来。
     pub(in crate::app::git) fn select_commit_file(&mut self, path: PathBuf) {
-        self.git.commit.other_selected = None;
         let group = self.commit_preferred_group(&path);
-        self.git.commit.cursor = group.map(|g| (path.clone(), g));
-        self.git.commit.marked.clear();
-        self.git.commit.anchor = Some(path.clone());
-        self.git.commit.selected = Some(path.clone());
-        self.reveal_commit_selection();
+        self.mark_commit_file(&path, group);
         self.git_preview_changes(&path);
+    }
+
+    /// 只更新列表选区，鼠标松开后可以单独判定要打开文件还是预览差异。
+    pub(super) fn mark_commit_file(&mut self, path: &Path, group: Option<CommitGroup>) {
+        self.git.commit.other_selected = None;
+        self.git.commit.cursor = group.map(|g| (path.to_owned(), g));
+        self.git.commit.marked.clear();
+        self.git.commit.anchor = Some(path.to_owned());
+        self.git.commit.selected = Some(path.to_owned());
+        self.reveal_commit_selection();
     }
 
     /// 返回窗口纵坐标 `y` 处与状态下标 `index` 对应的文件行。
@@ -262,7 +267,6 @@ impl App {
     /// 更改列表中的选区，包括「显示全部仓库」时选中的其他仓库文件。
     pub(in crate::app) fn selected_commit_paths(&self) -> Vec<PathBuf> {
         if let Some((_, path)) = &self.git.commit.other_selected
-            && self.commit_shows_others()
             && self.other_selection().is_some()
         {
             vec![path.clone()]
@@ -351,7 +355,7 @@ impl App {
     }
 
     /// 文件 `path` 显示为选中的那一行；不在选区里或看不见时为 `None`。
-    fn commit_selected_row(&self, path: &Path) -> Option<usize> {
+    pub(super) fn commit_selected_row(&self, path: &Path) -> Option<usize> {
         if !self.commit_is_selected(path) {
             return None;
         }

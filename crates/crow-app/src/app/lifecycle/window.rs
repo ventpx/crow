@@ -31,6 +31,10 @@ impl App {
     /// 处理光标离开窗口：清除悬停状态，并解除标签宽度的锁定。
     pub(crate) fn cursor_left(&mut self) {
         self.pointer.cursor_inside = false;
+        // 离开窗口以后的位置可能不再送达，松手时不能向上一次经过的终端插入路径。
+        if self.git.commit.file_pointer.pressed.take().is_some() {
+            self.request_redraw();
+        }
         self.dismiss_lsp_hover();
         self.overlays.tooltip.lsp_dismissed = false;
         if self.tabs.width_lock.take().is_some() || self.preview.markdown.drag.clear_hover() {

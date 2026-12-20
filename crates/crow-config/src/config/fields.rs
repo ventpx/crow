@@ -1053,7 +1053,7 @@ pub(super) const FORMAT: &[Field] = &[
     Field {
         key: "commands",
         read: |config, value, name, problems| {
-            read_commands(value, name, &mut config.format_commands, problems)
+            read_commands(value, name, true, &mut config.format_commands, problems)
         },
         write: |config| commands_json(&config.format_commands),
     },
@@ -1061,7 +1061,7 @@ pub(super) const FORMAT: &[Field] = &[
     Field {
         key: "fixCommands",
         read: |config, value, name, problems| {
-            read_commands(value, name, &mut config.fix_commands, problems)
+            read_commands(value, name, false, &mut config.fix_commands, problems)
         },
         write: |config| commands_json(&config.fix_commands),
     },

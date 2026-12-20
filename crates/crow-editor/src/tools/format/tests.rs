@@ -237,7 +237,17 @@ fn plans_prefer_the_projects_own_programs() {
     let local = fake_tool(&root.join("node_modules/.bin"), "prettier", "cat");
     std::fs::write(root.join(".prettierrc"), "{}").unwrap();
 
-    let plan = Plan::new(language("typescript"), &file, Some(&root), None).unwrap();
+    assert!(matches!(
+        Plan::new(language("typescript"), &file, Some(&root), None),
+        Err(FormatError::Unset(_))
+    ));
+    let plan = Plan::new(
+        language("typescript"),
+        &file,
+        Some(&root),
+        Some(crow_config::AUTO_TOOL),
+    )
+    .unwrap();
     assert_eq!(
         plan.program,
         Program::Project {
@@ -296,7 +306,13 @@ fn without_a_sign_the_first_installed_tool_is_used() {
     let root = scratch("plan-guess");
     let bin = root.join("bin");
     let file = root.join("a.py");
-    let plan = Plan::new(language("python"), &file, None, None).unwrap();
+    let plan = Plan::new(
+        language("python"),
+        &file,
+        None,
+        Some(crow_config::AUTO_TOOL),
+    )
+    .unwrap();
     assert!(plan.is_guess());
     let job = |plan: Plan| Job {
         plan,
@@ -340,7 +356,13 @@ fn without_a_sign_the_first_installed_tool_is_used() {
 
     // 项目里有迹象时不尝试其他工具：项目用的工具没安装就报错。
     std::fs::write(root.join("pyproject.toml"), "[tool.black]\n").unwrap();
-    let plan = Plan::new(language("python"), &file, None, None).unwrap();
+    let plan = Plan::new(
+        language("python"),
+        &file,
+        None,
+        Some(crow_config::AUTO_TOOL),
+    )
+    .unwrap();
     assert!(!plan.is_guess());
     assert!(matches!(
         formatter.run(job(plan), &Cancel::default()),
@@ -358,7 +380,7 @@ fn plans_explain_why_nothing_can_run() {
     };
     assert_eq!(
         unavailable("makefile"),
-        "Makefile 无可自动使用的格式化工具，请在设置中指定命令"
+        "请在设置中为 Makefile 选择格式化工具"
     );
     let plain = crow_syntax::detect("README");
     assert!(matches!(
@@ -420,7 +442,13 @@ fn only_tools_that_can_format_part_of_a_file_are_restricted() {
     assert_eq!(out.changes[0].inserted, "--style=llvm --lines=2:2 \n");
 
     // 自动选择的工具没有区段参数：提示原因，不改为格式化整个文件。
-    let mut gofmt = Plan::new(language("go"), &dir.join("a.go"), None, None).unwrap();
+    let mut gofmt = Plan::new(
+        language("go"),
+        &dir.join("a.go"),
+        None,
+        Some(crow_config::AUTO_TOOL),
+    )
+    .unwrap();
     assert_eq!(
         gofmt.restrict(&range),
         Err(FormatError::Unavailable(
@@ -575,7 +603,13 @@ fn commands_that_cannot_take_only_the_selection_say_why() {
 fn a_selection_without_any_installed_tool_asks_to_install_one() {
     let root = scratch("fragment-guess");
     let text = Rope::from_str("a\nb\nc\n");
-    let mut plan = Plan::new(language("python"), &root.join("a.py"), None, None).unwrap();
+    let mut plan = Plan::new(
+        language("python"),
+        &root.join("a.py"),
+        None,
+        Some(crow_config::AUTO_TOOL),
+    )
+    .unwrap();
     assert!(plan.is_guess());
     plan.restrict(&FormatRange::new(&text, 2, 4)).unwrap();
     let job = Job {
@@ -674,7 +708,13 @@ fn fixers_are_only_picked_when_the_project_uses_them() {
     assert_eq!(plan.task(), Task::Fix);
     assert_eq!(plan.args[..3], ["ruff", "check", "--fix"]);
     // 格式化仍使用 `ruff format`。
-    let plan = Plan::new(language("python"), &file, None, None).unwrap();
+    let plan = Plan::new(
+        language("python"),
+        &file,
+        None,
+        Some(crow_config::AUTO_TOOL),
+    )
+    .unwrap();
     assert_eq!(plan.args[..2], ["ruff", "format"]);
 
     let Err(FormatError::Unset(message)) =

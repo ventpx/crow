@@ -7,6 +7,7 @@ use crate::app::SyncState;
 mod actions;
 mod checks;
 mod compose;
+mod file_pointer;
 mod generate;
 mod history;
 mod names;
@@ -14,6 +15,50 @@ mod others;
 mod staging;
 mod stash;
 mod sync;
+
+#[test]
+fn more_button_draws_three_dots_and_opens_the_commit_menu() {
+    let Some((mut app, root)) = git_app_in("git-more-button", false, true) else {
+        return;
+    };
+    app.run_action(Action::ShowCommit);
+    for scale in [1.0, 1.25, 2.0] {
+        app.frame.renderer = Some(offscreen(&app, SIZE, scale));
+        paint(&mut app);
+        let button = app
+            .hits
+            .commit
+            .iter()
+            .find(|(_, t)| *t == CommitTarget::More)
+            .unwrap()
+            .0;
+        let (cx, cy) = (button.x + button.w / 2.0, button.y + button.h / 2.0);
+        let image = app.frame.renderer.as_ref().unwrap().snapshot().unwrap();
+        let y = (cy * scale) as usize;
+        let row = &image.pixels[y * image.width as usize..];
+        let red = |x: f32| (row[(x * scale) as usize] >> 16) as u8;
+        let background = red(cx - 8.0);
+        for dx in [-4.5, 0.0, 4.5] {
+            assert!(
+                red(cx + dx).abs_diff(background) > 32,
+                "dot at {dx}, scale {scale}"
+            );
+        }
+        for dx in [-2.25, 2.25] {
+            assert_eq!(red(cx + dx), background, "gap at {dx}, scale {scale}");
+        }
+    }
+    let button = app.commit_parts().tools.last().unwrap().0;
+    click(
+        &mut app,
+        (button.x + button.w / 2.0, button.y + button.h / 2.0),
+    );
+    assert_eq!(
+        app.overlays.context_menu.as_ref().unwrap().target,
+        MenuTarget::CommitMore
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
 
 /// 创建含大量深层新文件（已暂存）的仓库：`assets/pets/a`、`assets/pets/b` 下各 12 张图，
 /// 另加 3 个散文件。
@@ -134,7 +179,7 @@ fn shoot_commit_view() {
             .iter()
             .position(|e| e.path == main);
         paint(&mut app);
-        app.press_commit(CommitTarget::File(index.unwrap()));
+        click_commit_target(&mut app, CommitTarget::File(index.unwrap()));
         app.focus = Focus::CommitMessage;
         // 鼠标停在标题行的「Git 日志」按钮上，提示已显示。
         let log = app.commit_parts().tools[0].0;

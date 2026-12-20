@@ -166,7 +166,9 @@ impl App {
             NextPane => self.cycle_pane(true),
             PreviousPane => self.cycle_pane(false),
             ToggleExpandedPane => self.toggle_expanded_pane(),
-            SplitTerminal => self.split_terminal(),
+            SplitTerminal => self.split_terminal(None),
+            SplitTerminalRight => self.split_terminal(Some(Axis::Row)),
+            SplitTerminalDown => self.split_terminal(Some(Axis::Column)),
             MoveTerminalToGroup => self.move_terminal_to_new_group(),
             MoveTerminalToOtherDock => self.move_terminal_to_other_dock(),
             MoveTerminalToEditor => self.move_terminal_to_editor(),
@@ -687,7 +689,7 @@ impl App {
                 self.revert_diff_hunk_here();
             }
             GitRevertChange => self.revert_change_at_caret(),
-            ShowCommit => self.show_commit(),
+            ShowCommit => self.reopen_commit(),
             ShowOutline => self.show_outline(),
             ToggleTerminal => self.toggle_terminal(),
             ToggleTerminalPanel => self.click_terminal_button(),

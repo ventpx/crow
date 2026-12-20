@@ -42,7 +42,7 @@ pub(super) fn read_hosts(
                     read_server_commands(value, &item, &mut read.lsp_commands, problems);
                 }
                 "formatCommands" => {
-                    read_commands(value, &item, &mut read.format_commands, problems);
+                    read_commands(value, &item, true, &mut read.format_commands, problems);
                 }
                 "shell" => read.shell = read_trimmed(value, &item, problems),
                 "env" => read.env = read_env(value, &item, problems),

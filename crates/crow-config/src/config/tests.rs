@@ -187,7 +187,7 @@ fn reads_every_field() {
                 "format": {
                     "onSave": true,
                     "onSaveExclude": ["Markdown"],
-                    "commands": { "JSON": "jq --indent 4 .", "c++": " clang-format ", "rust": "" }
+                    "commands": { "JSON": "jq --indent 4 .", "c++": " clang-format ", "rust": "", "go": true }
                 },
                 "theme": "light"
             }"#,
@@ -213,9 +213,11 @@ fn reads_every_field() {
         config.format_commands,
         BTreeMap::from([
             ("cpp".to_string(), "clang-format".to_string()),
+            ("go".to_string(), AUTO_TOOL.to_owned()),
             ("json".to_string(), "jq --indent 4 .".to_string()),
         ])
     );
+    assert_eq!(Config::parse(&config.to_json()), (config, vec![]));
 }
 
 #[test]

@@ -41,6 +41,17 @@ mod rewrite;
 mod trust;
 mod worktree;
 
+/// 推进到单击判定结束，测试无需实际等待双击间隔。
+fn settle_commit_click(app: &mut App) {
+    app.commit_file_preview_tick(std::time::Instant::now() + crate::app::DOUBLE_CLICK);
+}
+
+fn click_commit_target(app: &mut App, target: CommitTarget) {
+    app.press_commit(target);
+    app.on_mouse_up(MouseButton::Left);
+    settle_commit_click(app);
+}
+
 /// 机器上没有可用的 git 时跳过该测试并返回 `true`。
 ///
 /// 设置了 `CI` 环境变量时不允许跳过：没装 git 的环境里，Git 的测试会全部静默通过。

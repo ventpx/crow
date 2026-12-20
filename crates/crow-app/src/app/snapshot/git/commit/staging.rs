@@ -177,7 +177,7 @@ fn the_staging_view_groups_staged_changes_and_has_plus_and_minus() {
 
     // 键盘：选中文件后按空格暂存。只提交暂存区里的内容，未跟踪的文件仍未跟踪。
     paint(&mut app);
-    app.press_commit(CommitTarget::File(0));
+    click_commit_target(&mut app, CommitTarget::File(0));
     app.commit_list_key(&Key::Named(NamedKey::Space));
     assert_eq!(file_state(&app, &main), Some(true));
     app.git.commit.message.set_text("只有 main.rs");

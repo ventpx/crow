@@ -7,6 +7,7 @@ mod command;
 mod host;
 mod keys;
 mod preview;
+pub(crate) mod reference;
 mod side;
 mod workspace;
 

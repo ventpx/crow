@@ -13,6 +13,7 @@ fn click_file_row(app: &mut App, index: usize, nth: usize) {
     let row = rows[nth];
     app.pointer.last_click = None;
     click(app, (row.x + 40.0, row.y + row.h / 2.0));
+    settle_commit_click(app);
     paint(app);
 }
 

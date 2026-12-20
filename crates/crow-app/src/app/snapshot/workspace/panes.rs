@@ -300,9 +300,8 @@ fn shoot_split_panes() {
     app.run_action(Action::SplitDown);
     let _term = super::super::terminal::show_terminal(&mut app, "$ cargo test\r\nok\r\n");
     let size = app.terminal_size();
-    let (mut all, at) = app.terminal.take_group(0);
-    all.push(crate::app::terminal::TermTab::new(99, size));
-    app.terminal.put_group(0, all, at);
+    app.terminal.tabs[0].insert_pane(crate::app::terminal::TermTab::new(99, size), None);
+    app.terminal.tabs[0].rotate_pane(0);
     app.focus = Focus::Editor;
     app.relayout();
     shoot(&mut app, "split-panes");

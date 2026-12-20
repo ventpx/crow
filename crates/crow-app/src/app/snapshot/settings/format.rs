@@ -25,12 +25,13 @@ fn format_settings_add_a_language_and_pick_a_tool() {
         menu.iter()
             .position(|&(c, _)| c == MenuCommand::Language(index(id)))
     };
-    assert!(position("rust").is_none(), "已经列出来的不再出现");
+    assert_eq!(app.settings.listed.format, ["json"], "只列出已配置的语言");
+    assert!(position("rust").is_some(), "已经安装 rustfmt 也须先选择");
+    assert!(position("json").is_none());
     // Shell 有预设工具而 Kotlin 没有，因此 Shell 排在 Kotlin 之前。
     assert!(position("shell").unwrap() < position("kotlin").unwrap());
 
-    // 选择 `Shell`：多出一行，随后弹出该行的菜单选择工具。只有 `shfmt` 会被自动使用，按钮上就写它；
-    // 该工具未安装，名称下方提示「未安装」，菜单中有「安装方法…」。
+    // 选择 `Shell`：多出一行，随后弹出该行的菜单选择工具。在用户选用之前保持未设置。
     app.run_menu_command(MenuCommand::Language(index("shell")));
     assert_eq!(app.settings.listed.format.last(), Some(&"shell"));
     assert_eq!(app.settings.selected, Setting::FormatCommand("shell"));
@@ -45,32 +46,29 @@ fn format_settings_add_a_language_and_pick_a_tool() {
             MenuCommand::ToolAuto,
             MenuCommand::ToolPreset(shfmt),
             MenuCommand::ToolCustom,
-            MenuCommand::ToolInstall,
             MenuCommand::ToolRemove
         ]
     );
     let shell = app.settings.format_row("shell").unwrap();
     assert_eq!(
         (shell.tool.as_str(), shell.detail.as_str()),
-        ("shfmt", "自动")
+        ("未设置", "不自动选择工具，请选择要使用的工具")
     );
-    assert_eq!(shell.warning.as_deref(), Some("未安装"));
+    assert!(shell.warning.is_none());
+    app.run_menu_command(MenuCommand::ToolAuto);
+    assert_eq!(app.config.format_commands["shell"], crow_config::AUTO_TOOL);
+    app.settings_open_menu(Setting::FormatCommand("shell"));
+    assert!(commands(&app).contains(&MenuCommand::ToolInstall));
     app.run_menu_command(MenuCommand::ToolPreset(shfmt));
     assert_eq!(
         app.config.format_commands.get("shell").map(String::as_str),
         Some("shfmt -filename {file}")
     );
 
-    // 自动选用得到工具的 Rust、Python 为「停用」，只因写过命令才列出的 JSON 为「移除」。
-    for (id, last) in [
-        ("rust", MenuCommand::ToolDisable),
-        ("python", MenuCommand::ToolDisable),
-        ("json", MenuCommand::ToolRemove),
-    ] {
-        app.settings_open_menu(Setting::FormatCommand(id));
-        assert_eq!(commands(&app).last(), Some(&last), "{id}");
-        app.overlays.context_menu = None;
-    }
+    // 显式配置的工具可以移除。
+    app.settings_open_menu(Setting::FormatCommand("json"));
+    assert_eq!(commands(&app).last(), Some(&MenuCommand::ToolRemove));
+    app.overlays.context_menu = None;
 
     // 没有预设工具的语言只能自定义命令：直接进入输入框。
     app.settings_add_language(Task::Format, crow_syntax::find("makefile").unwrap());

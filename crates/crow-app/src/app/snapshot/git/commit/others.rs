@@ -25,6 +25,99 @@ pub(super) fn two_repositories(name: &str, dark: bool) -> Option<(App, PathBuf, 
     Some((app, dir.join("a"), dir.join("b")))
 }
 
+fn last_subject(repo: &Path) -> String {
+    let log = Command::new("git")
+        .current_dir(repo)
+        .args(["log", "-1", "--format=%s"])
+        .output()
+        .unwrap();
+    assert!(log.status.success());
+    String::from_utf8(log.stdout).unwrap().trim_end().to_owned()
+}
+
+#[test]
+fn repository_picker_switches_the_commit_scope_and_keeps_the_chosen_repository() {
+    let Some((mut app, a, b)) = two_repositories("git-repository-scope", true) else {
+        return;
+    };
+    app.run_action(Action::ShowCommit);
+    paint(&mut app);
+    let center = |r: Rect| (r.x + r.w / 2.0, r.y + r.h / 2.0);
+    let open_picker = |app: &mut App| {
+        let location = app
+            .hits
+            .commit
+            .iter()
+            .find(|(_, t)| *t == CommitTarget::Location)
+            .unwrap()
+            .0;
+        click(app, center(location));
+        paint(app);
+        assert!(app.picker_lists_repositories());
+    };
+    let toggle_scope = |app: &mut App| {
+        let toggle = app
+            .hits
+            .picker_parts
+            .iter()
+            .find(|(_, p)| *p == PickerPart::ShowAllRepositories)
+            .unwrap()
+            .0;
+        click(app, center(toggle));
+        paint(app);
+        assert!(!app.overlays.picker.open);
+    };
+    assert_eq!(app.git.root.as_ref(), Some(&a));
+    assert!(app.commit_other_rows().is_empty());
+    open_picker(&mut app);
+    shoot_if_asked(&mut app, "git-repository-scope-picker");
+    app.edit_field(|field| field.insert("b"));
+    app.picker_accept();
+    assert_eq!(app.git.root.as_ref(), Some(&b));
+
+    // 在文件树中查看 a 的文件后返回，面板仍停留在 b。
+    app.show_files();
+    app.open_path(&a.join("src/main.rs"));
+    app.git_follow_active();
+    assert_eq!(app.git.root.as_ref(), Some(&a));
+    app.run_action(Action::ShowCommit);
+    assert_eq!(app.git.root.as_ref(), Some(&b));
+    shoot_if_asked(&mut app, "git-repository-scope-single");
+    assert!(app.commit_other_rows().is_empty());
+
+    open_picker(&mut app);
+    toggle_scope(&mut app);
+    assert!(app.menu_checked(MenuCommand::CommitAllRepositories));
+    assert!(app.commit_other_rows().contains(&OtherRow::Repository(0)));
+    assert_eq!(app.state.commit_all_repositories, Some(true));
+    shoot_if_asked(&mut app, "git-repository-scope-all");
+    click_commit_target(&mut app, CommitTarget::OtherFile(0, 0));
+    assert!(app.git.commit.other_selected.is_some());
+    paint(&mut app);
+    open_picker(&mut app);
+    toggle_scope(&mut app);
+    assert_eq!(app.git.root.as_ref(), Some(&b));
+    assert_eq!(app.state.commit_all_repositories, Some(false));
+    assert!(app.git.commit.other_selected.is_none());
+    assert!(app.commit_other_rows().is_empty());
+
+    // 即便两个仓库都暂存了文件，单仓库面板的提交也只写入 b。
+    app.toggle_staging_area();
+    assert!(!app.commit_all_repositories());
+    for repo in [&a, &b] {
+        git_in(repo, &["add", "src/main.rs"]);
+    }
+    app.git_refresh();
+    app.git_read_summaries();
+    app.poll_git();
+    app.git.commit.message.set_text("only b");
+    app.git_commit();
+    app.poll_commit();
+    assert_eq!(last_subject(&b), "only b");
+    assert_eq!(last_subject(&a), "first");
+    let _ = std::fs::remove_dir_all(a.parent().unwrap());
+}
+
 /// 在列表里换仓库只换当前仓库，不换要提交的内容：各文件的勾选和提交信息仍然留着。修改上一次
 /// 提交时不一并提交其他仓库，它们的勾选留着；提交按钮只算列表里看得到的勾选。
 #[test]
@@ -33,6 +126,7 @@ fn switching_repositories_keeps_checks_and_the_message() {
         return;
     };
     app.run_action(Action::ShowCommit);
+    app.toggle_all_repositories();
     paint(&mut app);
     // 当前仓库 `a`：改过的文件默认勾上，未跟踪的不勾；`b` 的文件默认都不勾，这里只勾一个。
     app.git.commit.message.set_text("一起提交");
@@ -83,19 +177,11 @@ fn checked_files_of_other_repositories_are_committed_alongside() {
         return;
     };
     app.run_action(Action::ShowCommit);
+    app.toggle_all_repositories();
     paint(&mut app);
     assert_eq!(app.other_group_state(1, None), None);
     assert_eq!(app.other_checked_count(), 0);
-    let subject = |repo: &Path| {
-        let out = std::process::Command::new("git")
-            .arg("-C")
-            .arg(repo)
-            .args(["log", "-1", "--format=%s"])
-            .output()
-            .unwrap();
-        String::from_utf8_lossy(&out.stdout).trim().to_owned()
-    };
-    let before = subject(&b);
+    let before = last_subject(&b);
 
     // 勾上另一个仓库改过的文件：仓库的勾选框成为部分勾选，当前仓库不变，按钮的文件数加一。
     let hit = |app: &App, t: CommitTarget| app.hits.commit.iter().find(|(_, h)| *h == t).unwrap().0;
@@ -120,9 +206,9 @@ fn checked_files_of_other_repositories_are_committed_alongside() {
 
     app.git.commit.message.set_text("两个仓库一起提交");
     app.git_commit();
-    assert_eq!(subject(&a), "两个仓库一起提交");
-    assert_eq!(subject(&b), "两个仓库一起提交");
-    assert_ne!(before, subject(&b));
+    assert_eq!(last_subject(&a), "两个仓库一起提交");
+    assert_eq!(last_subject(&b), "两个仓库一起提交");
+    assert_ne!(before, last_subject(&b));
     assert_eq!(app.other_checked_count(), 0);
 
     // 没勾的文件留在另一个仓库里，没有被提交。
@@ -240,6 +326,7 @@ fn a_clean_current_repository_commits_the_checked_files_of_others() {
     git_in(&a, &["add", "-A"]);
     git_in(&a, &["commit", "-q", "-m", "clean"]);
     app.run_action(Action::ShowCommit);
+    app.toggle_all_repositories();
     app.git_refresh();
     app.git_read_summaries();
     app.poll_git();
@@ -253,16 +340,8 @@ fn a_clean_current_repository_commits_the_checked_files_of_others() {
     assert_eq!(app.commit_blocker(&status), None);
     app.git_commit();
     app.poll_commit();
-    let subject = |repo: &Path| {
-        let log = std::process::Command::new("git")
-            .current_dir(repo)
-            .args(["log", "-1", "--format=%s"])
-            .output()
-            .unwrap();
-        String::from_utf8(log.stdout).unwrap().trim().to_owned()
-    };
-    assert_eq!(subject(&b), "only the other repository");
-    assert_eq!(subject(&a), "clean");
+    assert_eq!(last_subject(&b), "only the other repository");
+    assert_eq!(last_subject(&a), "clean");
     let _ = std::fs::remove_dir_all(a.parent().unwrap());
 }
 
@@ -320,6 +399,7 @@ fn repository_rows_offer_the_folder_menu_for_their_own_root() {
         return;
     };
     app.run_action(Action::ShowCommit);
+    app.toggle_all_repositories();
     paint(&mut app);
     assert_eq!(app.git.root.as_ref(), Some(&a));
     let hit = |app: &App, t: CommitTarget| app.hits.commit.iter().find(|(_, h)| *h == t).unwrap().0;

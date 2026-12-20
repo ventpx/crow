@@ -224,6 +224,7 @@ impl App {
             },
             pending_chord: None,
             taps: Default::default(),
+            shortcut_hints: Default::default(),
             setup: Default::default(),
             settings: SettingsState::default(),
             format: FormatState::new(formatter()),

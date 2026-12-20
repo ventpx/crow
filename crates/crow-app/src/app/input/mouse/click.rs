@@ -7,7 +7,14 @@ use crate::app::git::panel::PanelHit;
 impl App {
     /// 处理鼠标按键 `button` 在当前鼠标位置按下。
     pub(in crate::app) fn on_mouse_down(&mut self, button: MouseButton) {
+        if self.shortcut_hint_click(button) {
+            return;
+        }
+        self.dismiss_shortcut_hints();
+        self.git.commit.file_pointer.pressed = None;
         self.mouse_pressed(button);
+        // 点在其他控件上时丢弃上一次待确认的预览。文件行已在按下时判定是否双击。
+        self.git.commit.file_pointer.pending = None;
         self.settle_tree();
     }
 
@@ -625,7 +632,7 @@ impl App {
                     }
                     HeaderHit::Position => self.toggle_terminal_position(),
                     HeaderHit::Maximize => self.toggle_terminal_maximized(),
-                    HeaderHit::Split => self.split_terminal(),
+                    HeaderHit::Split(axis) => self.split_terminal(Some(axis)),
                     HeaderHit::Hide => self.collapse_terminal_dock(),
                     HeaderHit::Editor => self.move_terminal_to_editor(),
                     HeaderHit::Panel => self.move_terminal_to_panel(),

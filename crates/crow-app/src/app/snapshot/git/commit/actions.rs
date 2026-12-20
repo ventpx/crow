@@ -118,7 +118,7 @@ fn other_repository_rows_act_in_place() {
     assert!(revert.right() <= open.x);
 
     // 选中 `b` 的文件，按 `⌫`：回滚的是 `b` 的文件，当前仓库仍是 `a`。
-    app.press_commit(CommitTarget::OtherFile(1, main));
+    click_commit_target(&mut app, CommitTarget::OtherFile(1, main));
     assert_eq!(app.git.root.as_ref(), Some(&a));
     app.commit_list_key(&Key::Named(NamedKey::Backspace));
     app.poll_commit();

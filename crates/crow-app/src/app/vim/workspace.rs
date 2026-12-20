@@ -559,20 +559,12 @@ fn help_text() -> String {
     }
     let _ = writeln!(out, ":>  :<  :&  :&&  :#");
     let _ = writeln!(out, "\n{}\n", t!("editor-vim-help-lists"));
-    let lists = [
-        ("j k", t!("editor-vim-help-list-move")),
-        ("gg G", t!("editor-vim-help-list-ends")),
-        ("<C-d> <C-u>", t!("editor-vim-help-list-page")),
-        ("h l", t!("editor-vim-help-list-fold")),
-        ("o <CR>", t!("editor-vim-help-list-open")),
-        ("<C-w>{hjklw}", t!("editor-vim-help-list-focus")),
-    ];
-    for (keys, what) in lists {
+    for (keys, what) in list_shortcuts() {
         let _ = writeln!(out, "{keys:<14}{what}");
     }
     let _ = writeln!(out, "\n{}\n", t!("editor-vim-help-tree"));
-    for (key, action) in TREE_KEYS {
-        let _ = writeln!(out, "{key:<14}{}", action.label());
+    for (key, what) in tree_shortcuts() {
+        let _ = writeln!(out, "{key:<14}{what}");
     }
     let _ = writeln!(out, "\n{}\n", t!("editor-vim-help-options"));
     for (name, short) in crow_vim::option_list() {
@@ -583,4 +575,27 @@ fn help_text() -> String {
         };
     }
     out
+}
+
+/// 列表与文件树的帮助行，供命令一览和速查卡片共用。
+pub(super) fn list_shortcuts() -> [(&'static str, &'static str); 8] {
+    [
+        ("j k", t!("editor-vim-help-list-move")),
+        ("gg G", t!("editor-vim-help-list-ends")),
+        (
+            "Ctrl+d / Ctrl+f · Ctrl+u / Ctrl+b",
+            t!("editor-vim-help-list-page"),
+        ),
+        ("h l", t!("editor-vim-help-list-fold")),
+        ("o / Enter", t!("editor-vim-help-list-open")),
+        ("Ctrl+w h/j/k/l/w", t!("editor-vim-help-list-focus")),
+        ("i / a", t!("vim-guide-query")),
+        ("I / A", t!("vim-guide-query-ends")),
+    ]
+}
+
+pub(super) fn tree_shortcuts() -> impl Iterator<Item = (char, &'static str)> {
+    TREE_KEYS
+        .into_iter()
+        .map(|(key, action)| (key, action.label()))
 }

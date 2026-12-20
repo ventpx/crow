@@ -5,11 +5,12 @@ use super::*;
 /// 把「语言 → 命令」的对象（`format.commands`、`format.fixCommands`）读入 `out`，无法理解的地方
 /// 记入 `problems`，文案中用 `name` 指代这一项。
 ///
-/// 命令去掉首尾空白，空字符串视为没写，自动选择工具。`false` 表示不用工具，读作 [`NO_TOOL`]。
+/// 命令去掉首尾空白，空字符串视为没写。格式化命令可以用 `true` 显式启用自动选择。`false` 表示不用工具，读作 [`NO_TOOL`]。
 /// 两个键指向同一种语言时（如 `JSON` 和 `json`），按键名排序后靠后的一条生效。
 pub(super) fn read_commands(
     value: &Json,
     name: &str,
+    allow_auto: bool,
     out: &mut BTreeMap<String, String>,
     problems: &mut Vec<String>,
 ) {
@@ -24,6 +25,7 @@ pub(super) fn read_commands(
         let command = match command.as_str().map(str::trim) {
             Some("") => continue,
             Some(command) => command.to_owned(),
+            None if allow_auto && command.as_bool() == Some(true) => AUTO_TOOL.to_owned(),
             None if command.as_bool() == Some(false) => NO_TOOL.to_owned(),
             None => {
                 problems.push(t!("config-not-string", name = format!("{name}.{language}")));
@@ -101,6 +103,7 @@ pub(super) fn commands_json(commands: &BTreeMap<String, String>) -> Option<Json>
     let pairs = commands.iter().map(|(id, command)| {
         let value = match command.as_str() {
             NO_TOOL => Json::Bool(false),
+            AUTO_TOOL => Json::Bool(true),
             command => Json::String(command.to_owned()),
         };
         (id.as_str(), value)

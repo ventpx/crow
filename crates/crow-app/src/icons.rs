@@ -11,6 +11,8 @@ mod files;
 mod search;
 mod settings;
 mod symbols;
+#[cfg(test)]
+mod tests;
 mod writing;
 
 pub use files::*;
@@ -506,10 +508,16 @@ pub fn tree_view(frame: &mut Frame<'_>, center: (f32, f32), color: Color, clip: 
     draw(frame, icon, center, extent, RING_STROKE, color, clip);
 }
 
-/// 绘制「更多操作」图标，12×2：横排三个圆点，相邻圆心间距 4.5 逻辑像素，点径约 2 逻辑像素。
-pub fn more(frame: &mut Frame<'_>, center: (f32, f32), color: Color, clip: Rect) {
-    // 圆心在网格上相距 7 格；点按 2 逻辑像素描成实心点。
-    draw(frame, Icon::More, center, fit(9.0, 14.0), 2.0, color, clip);
+/// 绘制「更多操作」图标：三个直径 2 逻辑像素的实心点，圆心相距 4.5 逻辑像素。
+pub fn more(frame: &mut Frame<'_>, (cx, cy): (f32, f32), color: Color, clip: Rect) {
+    for dx in [-4.5, 0.0, 4.5] {
+        frame.rect_clipped(
+            Rect::new(cx + dx - 1.0, cy - 1.0, 2.0, 2.0),
+            1.0,
+            color,
+            clip,
+        );
+    }
 }
 
 /// 绘制侧栏「文件」视图图标，约 13×14：线条风格（笔宽 `STROKE`，与顶栏其他图标一致），图形为前后叠

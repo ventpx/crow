@@ -89,7 +89,7 @@ fn moving_a_tab_to_a_new_group_keeps_the_terminal() {
     assert!(group_hit(&app, 1, HeaderHit::Tab(0)).is_some());
     assert!(group_hit(&app, 0, HeaderHit::Hide).is_none());
     assert!(group_hit(&app, 1, HeaderHit::Hide).is_some());
-    assert!(group_hit(&app, 0, HeaderHit::Split).is_some());
+    assert!(group_hit(&app, 0, HeaderHit::Split(crow_editor::panes::Axis::Row)).is_some());
 
     // 没有新开终端；大小稳定后两个终端都按自己那一栏变窄，告诉了辅助进程。
     settle_terminal_size(&mut app);
@@ -210,7 +210,7 @@ fn the_next_pane_continues_into_the_next_group() {
     move_to_group(&mut app);
     app.focus_terminal_group(0);
     let size = app.terminal_size();
-    crate::app::terminal::insert_pane(&mut app.terminal.tabs, 0, TermTab::new(99, size));
+    app.terminal.tabs[0].insert_pane(TermTab::new(99, size), None);
     app.focus_terminal_pane(0);
     let here = |app: &App| (app.terminal.group_at, app.terminal.tab().map(|t| t.id));
     assert_eq!(here(&app), (0, Some(1)));

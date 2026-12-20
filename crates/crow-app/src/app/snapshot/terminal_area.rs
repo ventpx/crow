@@ -78,14 +78,17 @@ fn terminal_copy_and_paste_follow_the_find_focus() {
 fn terminal_editor_move_keeps_output_scrollback_and_split_layout() {
     let (mut app, dir, file) = terminal_app("terminal-editor-move");
     let size = app.terminal_size();
-    crate::app::terminal::insert_pane(&mut app.terminal.tabs, 0, TermTab::new(2, size));
-    app.terminal.tabs[0].share = 3.0;
+    app.terminal.tabs[0].insert_pane(TermTab::new(2, size), None);
+    let card = app.terminal_whole_card();
+    app.drag_terminal_split(0, (card.x + card.w / 4.0, card.y));
     let first = &mut app.terminal.tabs[0].split.as_mut().unwrap().others[0];
     first.history = (0, 100);
     first.scroll = 3;
     first.scroll_frac = 0.25;
     first.cwd = b"/retained/cwd".to_vec();
-    let shares = app.terminal.tab().unwrap().pane_shares();
+    let pane_fraction = |app: &App| app.terminal_content_card().w / app.terminal_whole_card().w;
+    let fraction = pane_fraction(&app);
+    assert!((fraction - 0.75).abs() < 0.01);
 
     app.move_terminal_to_editor();
     paint(&mut app);
@@ -95,7 +98,7 @@ fn terminal_editor_move_keeps_output_scrollback_and_split_layout() {
     assert!(!app.terminal.primary.open);
     assert_eq!(app.terminal.editor_document(), Some(document));
     assert_eq!(app.terminal.groups.len(), 1);
-    assert_eq!(app.terminal.tab().unwrap().pane_shares(), shares);
+    assert!((pane_fraction(&app) - fraction).abs() < 0.01);
     let retained = app
         .terminal
         .tab()
@@ -117,7 +120,7 @@ fn terminal_editor_move_keeps_output_scrollback_and_split_layout() {
     assert_eq!(app.editor.active().unwrap().id, file);
     assert!(app.terminal.primary.open);
     assert_eq!(app.terminal.editor_document(), None);
-    assert_eq!(app.terminal.tab().unwrap().pane_shares(), shares);
+    assert!((pane_fraction(&app) - fraction).abs() < 0.01);
     let retained = app
         .terminal
         .tab()

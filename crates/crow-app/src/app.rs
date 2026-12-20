@@ -945,6 +945,8 @@ pub struct App {
     pub(crate) pending_chord: Option<input::keyboard::PendingChord>,
     /// 单按修饰键的状态，用于连按两下修饰键的快捷键。
     pub(crate) taps: input::tap::Taps,
+    /// 长按平台主修饰键时的快捷键卡片与输入状态。
+    shortcut_hints: input::shortcut_hints::ShortcutHints,
     /// 「首次设置」中快捷键一页的状态。
     pub(crate) setup: setup::SetupKeys,
 
@@ -1211,6 +1213,7 @@ impl App {
     /// 按住鼠标时切换到其他应用不会收到松开事件；若不结束拖动，切回后即使未按键，
     /// 移动鼠标时分隔条、选区、滚动条和标签仍会跟随移动。
     fn drop_drags(&mut self) {
+        self.git.commit.file_pointer = Default::default();
         self.cancel_tree_drag();
         self.cancel_tab_drag();
         self.cancel_terminal_tab_drag();

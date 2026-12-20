@@ -5,6 +5,7 @@
 //! 选中后返回 [`MenuCommand`]，由 [`App::run_menu_command`] 统一执行。
 
 use crow_editor::encoding::CHOICES;
+use crow_editor::panes::Axis;
 use std::path::{Path, PathBuf};
 
 #[cfg(any(target_os = "macos", test))]
@@ -696,7 +697,7 @@ pub enum MenuCommand {
     /// 新建终端。
     NewEditorTerminalShell(usize),
     /// 终端：拆分标签，新终端在当前终端的目录里启动。
-    SplitTerminal,
+    SplitTerminal(Axis),
     /// 终端：向右分栏（面板在下方时）。
     MoveTerminalRight,
     /// 终端：向下分栏（面板在右侧时）。
@@ -804,7 +805,8 @@ impl MenuCommand {
             MenuCommand::NewTerminal => Action::NewTerminal,
             MenuCommand::NewUntitled => Action::NewFile,
             MenuCommand::NewEditorTerminal => Action::NewEditorTerminal,
-            MenuCommand::SplitTerminal => Action::SplitTerminal,
+            MenuCommand::SplitTerminal(Axis::Row) => Action::SplitTerminalRight,
+            MenuCommand::SplitTerminal(Axis::Column) => Action::SplitTerminalDown,
             MenuCommand::MoveTerminalRight | MenuCommand::MoveTerminalDown => {
                 Action::MoveTerminalToGroup
             }

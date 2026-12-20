@@ -4,13 +4,13 @@ use std::collections::HashMap;
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use crow_backend::Target;
-use crow_config::NO_TOOL;
+use crow_config::{AUTO_TOOL, NO_TOOL};
 use crow_editor::format::{Survey, ToolPlace};
 use crow_i18n::t;
 
 use super::*;
 
-/// 格式化页一行的工具选择所对应的键：（任务，语言 ID，设置中写的命令）。没有写命令时为自动选择。
+/// 工具选择的缓存键：（任务，语言 ID，设置中写的命令）。修复工具还缓存未指定命令时的选择。
 type PlanKey = (Task, &'static str, Option<String>);
 
 /// 后台送回的一批工具选择：发出计算时的轮次（见 [`ToolPlans::round`]），以及各项结果。
@@ -57,7 +57,7 @@ impl ToolPlans {
         self.plans.clear();
     }
 
-    /// 是否已经算出各语言的自动选择：第一次计算总是包含全部语言的自动选择。
+    /// 是否已经算出修复工具的自动选择：第一次计算包含全部语言的修复工具。
     fn has_auto(&self) -> bool {
         self.plans.keys().any(|(_, _, command)| command.is_none())
     }
@@ -106,14 +106,24 @@ impl App {
             .filter_map(|(task, id)| {
                 let command = task_commands(&project, task).get(id).cloned();
                 let language = crow_syntax::find(id)?;
-                let auto = self.auto_plan(task, language);
-                // 项目设置写了命令时以项目为准，不能停用或移除。已停用的一行同样没有。
-                let off = host_command(&self.config, task, id, host).is_some_and(|c| c == NO_TOOL);
-                let removal = match auto {
-                    Some(Ok(_)) => MenuCommand::ToolDisable,
-                    _ => MenuCommand::ToolRemove,
+                let user = host_command(&self.config, task, id, host);
+                let effective = command.as_ref().or(user).map(String::as_str);
+                let auto = if task == Task::Fix || effective == Some(AUTO_TOOL) {
+                    self.auto_plan(task, language)
+                } else {
+                    None
                 };
-                let removal = (command.is_none() && !off).then_some(removal);
+                // 移除本机格式化命令后即停用；远端继承全局命令时须显式停用才能覆盖它。
+                let inherits = task == Task::Format
+                    && host.is_some()
+                    && self.config.format_commands.contains_key(id);
+                let removal = if command.is_some() {
+                    None
+                } else if inherits || (task == Task::Fix && matches!(auto, Some(Ok(_)))) {
+                    (effective != Some(NO_TOOL)).then_some(MenuCommand::ToolDisable)
+                } else {
+                    Some(MenuCommand::ToolRemove)
+                };
                 let mut row = self.tool_row(task, language, command, auto);
                 row.removal = removal;
                 Some((tool_setting_of(task, id), row))
@@ -133,7 +143,7 @@ impl App {
         self.refresh_format_rows(false);
     }
 
-    /// 在后台计算格式化页缺少的工具选择：每种语言的自动选择，以及已列出的语言设置中写的命令。
+    /// 在后台计算各语言的自动修复工具，以及已列出的语言显式选择的工具。
     ///
     /// 选择工具要逐级检查项目中的文件，耗时与目录的层数和文件系统的延迟成正比，不能在界面线程上
     /// 进行。同时只进行一次计算，结束后（[`App::poll_tool_plans`]）再补算其间新缺少的。
@@ -147,8 +157,9 @@ impl App {
         let listed = &self.settings.listed;
         let mut wanted: Vec<PlanKey> = Vec::new();
         for task in [Task::Format, Task::Fix] {
-            let languages = crow_syntax::languages().iter();
-            wanted.extend(languages.map(|language| (task, language.id, None)));
+            if task == Task::Fix {
+                wanted.extend(crow_syntax::languages().iter().map(|l| (task, l.id, None)));
+            }
             let ids = match task {
                 Task::Format => &listed.format,
                 Task::Fix => &listed.fix,
@@ -250,9 +261,8 @@ impl App {
             rows().flat_map(|(task, id)| presets(task, id).map(|preset| preset.program()));
         let guesses = plans
             .plans
-            .iter()
-            .filter(|((_, _, command), _)| command.is_none())
-            .filter_map(|(_, chosen)| chosen.plan.as_ref().ok())
+            .values()
+            .filter_map(|chosen| chosen.plan.as_ref().ok())
             .flat_map(Plan::guess_programs);
         // 语言服务器菜单同样按此注明内置服务器是否安装。
         let lsp = self.lsp_enabled();
@@ -284,8 +294,7 @@ impl App {
     /// 把应列出的新语言补到格式化页的列表中。
     ///
     /// 列出应列出的语言，分为三类：设置里写过命令的语言、项目设置里写了命令的语言，以及在当前
-    /// 项目中会用上工具的语言。第三类不看用户设置也会列出，且不能从列表中移除；是否会用上工具由
-    /// [`App::auto_plan`] 判断，格式化看能否自动选中工具，修复看项目里有没有在用的迹象。其余语言
+    /// 项目中自动选用修复工具的语言。第三类由 [`App::auto_plan`] 判断。其余语言
     /// 通过「添加语言…」加入。新语言追加在后面，已列出的不动。
     fn list_new_languages(&mut self, project: &Config) {
         let host = self.workspace_host();
@@ -296,7 +305,7 @@ impl App {
                 .filter(|l| {
                     host_command(&self.config, task, l.id, host).is_some()
                         || task_commands(project, task).contains_key(l.id)
-                        || matches!(self.auto_plan(task, l), Some(Ok(_)))
+                        || (task == Task::Fix && matches!(self.auto_plan(task, l), Some(Ok(_))))
                 })
                 .map(|l| l.id)
                 .collect();
@@ -309,12 +318,18 @@ impl App {
         }
     }
 
-    /// 返回不写命令时 `language` 的 `task` 自动选用的工具。
+    /// 返回 `language` 的 `task` 在自动选择模式下使用的工具。
     ///
     /// 项目中没有迹象时按已安装的工具选择。后台尚未算出选择或尚未取得用户 shell 的环境时
     /// 无法确定，返回 `None`，结果送回后重新计算。不访问磁盘。
     fn auto_plan(&self, task: Task, language: &Language) -> Option<Result<Plan, FormatError>> {
-        match &self.settings.tool_plans.get(task, language.id, None)?.plan {
+        let command = (task == Task::Format).then_some(AUTO_TOOL);
+        match &self
+            .settings
+            .tool_plans
+            .get(task, language.id, command)?
+            .plan
+        {
             Ok(plan) if plan.is_guess() => self.format.formatter.peek(plan),
             plan => Some(plan.clone()),
         }
@@ -368,10 +383,10 @@ impl App {
             None => (*name).to_owned(),
         });
 
-        let user = self.user_command(task, language.id);
+        let user = self.configured_command(None, task, language.id);
         // 用户或项目设置停用了这种语言的工具，项目设置优先。
-        let off = (project.as_ref().or(user.as_ref())).is_some_and(|c| c == NO_TOOL);
-        if off {
+        let command = project.as_ref().or(user);
+        if command.is_some_and(|c| c == NO_TOOL) {
             let detail = match project {
                 Some(_) => t!("format-tool-off-project").to_owned(),
                 None => t!("format-tool-off-detail", task = task.key()),
@@ -387,7 +402,7 @@ impl App {
                 removal: None,
             };
         }
-        let configured = project.as_ref().or(user.as_ref());
+        let configured = command.filter(|c| c.as_str() != AUTO_TOOL);
         let preset = configured.and_then(|c| presets_for(language.id).find(|p| p.command == c));
         let always = |name: &str| {
             presets_for(language.id).any(|p| p.name == name && matches!(p.auto, Auto::Always))
@@ -400,10 +415,10 @@ impl App {
                 .collect(),
             _ => Vec::new(),
         };
-        // 没指定命令、也选不出工具，且不是因为还没找过或没装：只能请用户自己选。
-        let unset = configured.is_none()
-            && auto_tool.is_none()
-            && matches!(auto, Some(Err(FormatError::Unset(_))));
+        let no_preset = matches!(auto, Some(Err(FormatError::Unset(_))));
+        let lsp_only = no_preset && command.is_some_and(|c| c == AUTO_TOOL) && self.lsp_enabled();
+        let unset = (task == Task::Format && command.is_none())
+            || (configured.is_none() && no_preset && !lsp_only);
         let ended = self.tool_lookup_ended();
         let (tool, detail) = match (configured, auto_tool) {
             (Some(_), _) if project.is_some() => (
@@ -426,6 +441,10 @@ impl App {
                 };
                 ((*name).to_owned(), how)
             }
+            (None, None) if lsp_only => (
+                t!("format-tool-auto").to_owned(),
+                t!("format-tool-auto-lsp").to_owned(),
+            ),
             (None, None) => match &auto {
                 // 修复工具一组只自动列出项目在用的，这样的行是用户自己加的，请他选一个。
                 Some(Err(FormatError::Unset(_)))
@@ -437,9 +456,11 @@ impl App {
                     )
                 }
                 // 有预设但都不自动使用（例如 xmllint）时请用户选一个；没有预设时只能自己写命令。
-                Some(Err(FormatError::Unset(_))) => (
+                _ if unset => (
                     t!("format-tool-unset").to_owned(),
-                    if presets_for(language.id).next().is_some() {
+                    if presets_for(language.id).next().is_some()
+                        || (task == Task::Format && self.lsp_enabled())
+                    {
                         t!("format-tool-no-auto")
                     } else {
                         t!("format-tool-no-preset")
@@ -465,7 +486,7 @@ impl App {
             },
         };
         let plans = &self.settings.tool_plans;
-        let chosen = plans.get(task, language.id, configured.map(String::as_str));
+        let chosen = plans.get(task, language.id, command.map(String::as_str));
         let plan = match configured {
             Some(_) => chosen.map(|chosen| chosen.plan.clone()),
             None => auto,
@@ -726,7 +747,9 @@ impl App {
         let setting = tool_setting_of(task, language.id);
         self.settings.selected = setting;
         self.settings_scroll_into_view();
-        if presets(task, language.id).next().is_some() {
+        if presets(task, language.id).next().is_some()
+            || (task == Task::Format && self.lsp_enabled())
+        {
             self.settings_open_menu(setting);
         } else {
             self.settings_start_editing(setting);
@@ -788,7 +811,10 @@ impl App {
         };
         self.settings.selected = setting;
         match command {
-            MenuCommand::ToolAuto => self.settings_commit_command(task, id, None),
+            MenuCommand::ToolAuto => {
+                let auto = (task == Task::Format).then(|| AUTO_TOOL.to_owned());
+                self.settings_commit_command(task, id, auto);
+            }
             MenuCommand::ToolPreset(i) => {
                 if let Some(preset) = PRESETS.get(i) {
                     self.settings_commit_command(task, id, Some(preset.command.to_owned()));

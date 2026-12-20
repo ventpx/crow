@@ -75,9 +75,25 @@ impl App {
 
     /// [`Self::on_key`] 中按键本身的处理。
     fn key_pressed(&mut self, event: &KeyEvent) {
+        let base = self.key_base(event);
+        if self.shortcut_hint_key(&base, &event.logical_key, event.state, event.repeat) {
+            return;
+        }
         self.track_tap(&event.logical_key, event.state, event.repeat);
         if event.state != ElementState::Pressed {
             return;
+        }
+        if !is_modifier(&event.logical_key) {
+            let dragging = self.dragged_commit_file().is_some();
+            self.git.commit.file_pointer = Default::default();
+            if dragging {
+                self.request_redraw();
+                self.refresh_pointer_hover();
+                self.update_cursor_icon();
+                if event.logical_key == Key::Named(NamedKey::Escape) {
+                    return;
+                }
+            }
         }
         if self.lsp_tip_key(event) {
             return;
@@ -90,7 +106,6 @@ impl App {
         } else {
             m.control_key()
         };
-        let base = self.key_base(event);
         let stroke = self.stroke_of(
             &event.logical_key,
             &base,

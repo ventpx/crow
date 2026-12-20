@@ -298,11 +298,10 @@ impl App {
                 let row = self.settings.tool_row(tool_setting(task, id));
                 let install = row.is_some_and(|r| !r.install.is_empty());
                 let removal = row.and_then(|r| r.removal);
-                // 主机上去掉这一项即改用全局的命令，全局写了命令时选不到自动选择，不列出「自动」。
                 let host = self.settings.listed.remote_host.is_some() && task == Task::Format;
-                let auto = !host || !self.config.format_commands.contains_key(id);
+                let lsp_format = task == Task::Format && self.lsp_enabled();
                 let global = host && self.host_overrides(false, id);
-                tool_menu(task, id, auto, global, install, removal)
+                tool_menu(task, id, lsp_format, global, install, removal)
             }
             MenuTarget::Project => {
                 let root = self.session_path();
@@ -579,7 +578,14 @@ impl App {
             MenuTarget::MarkdownBlock(element, _) => block_menu(self, *element),
             MenuTarget::TerminalTab(id) => vec![
                 MenuEntry::Item(MenuCommand::RenameTerminal, true),
-                MenuEntry::Item(MenuCommand::SplitTerminal, self.terminal_splittable(*id)),
+                MenuEntry::Item(
+                    MenuCommand::SplitTerminal(Axis::Row),
+                    self.terminal_splittable(*id),
+                ),
+                MenuEntry::Item(
+                    MenuCommand::SplitTerminal(Axis::Column),
+                    self.terminal_splittable(*id),
+                ),
                 MenuEntry::Item(
                     move_group_command(self.terminal_group_right()),
                     self.terminal_movable_to_group(),

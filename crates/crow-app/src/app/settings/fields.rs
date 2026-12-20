@@ -13,7 +13,10 @@ impl App {
         self.settings_leave_field();
 
         let current = match tool_setting(setting) {
-            Some((task, id)) => self.user_command(task, id),
+            Some((task, id)) => self
+                .configured_command(None, task, id)
+                .filter(|c| c.as_str() != crow_config::AUTO_TOOL)
+                .cloned(),
             None if let Setting::LspCommand(id, slot) = setting => {
                 (self.lsp_commands_for(id)).and_then(|list| list.get(slot).cloned())
             }
@@ -166,7 +169,7 @@ impl App {
         }
     }
 
-    /// 提交格式化（修复）命令并写回配置；`command` 为 `None`（清空）表示自动选择。
+    /// 提交格式化（修复）命令并写回配置；`command` 为 `None`（清空）时移除当前配置。
     ///
     /// 打开的目录在远端主机上时格式化命令写入这台主机的 `formatCommands`，清空即去掉主机的这一
     /// 项，改用全局的设置。命令对应的程序找不到时同样保存（工具可能只装在其他项目里，或稍后才

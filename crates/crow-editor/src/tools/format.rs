@@ -1,7 +1,7 @@
 //! 格式化和修复：把文档通过标准输入交给外部工具，用工具的标准输出替换文档内容。
 //!
-//! 可用的工具见 [`tools::PRESETS`]。[`Plan`] 决定运行哪条命令（设置里写的命令优先，否则按
-//! 项目里的迹象自动选择），[`Formatter`] 在后台线程里运行该命令，[`Job`] 携带一次运行所需的
+//! 可用的工具见 [`tools::PRESETS`]。[`Plan`] 决定运行哪条命令（使用设置里的命令，启用自动选择时检查
+//! 项目里的迹象），[`Formatter`] 在后台线程里运行该命令，[`Job`] 携带一次运行所需的
 //! 全部输入。工具不支持时返回 [`FormatError`]，不会修改文档。
 
 pub(super) mod command;
@@ -204,7 +204,7 @@ pub struct Plan {
 }
 
 impl Plan {
-    /// 为格式化 `file` 创建计划：使用 `configured`（设置里写的命令），没有写则自动选择工具。
+    /// 为格式化 `file` 创建计划：使用 `configured`（设置里写的命令），设为 [`crow_config::AUTO_TOOL`] 时自动选择工具。
     ///
     /// `root` 是打开的目录，命令中的相对路径从该目录起算。
     /// 逐级检查项目中的文件，应在后台线程调用。
@@ -438,8 +438,12 @@ impl Survey {
                 let message = t!("format-tool-turned-off", language = language, task = task);
                 return Err(FormatError::Unavailable(message));
             }
-            Some(command) => (command, None, Vec::new()),
-            None => match tools::detect(self, task, language.id, dir) {
+            None if task == Task::Format => {
+                let message = t!("format-no-formatter-configured", language = language.name);
+                return Err(FormatError::Unset(message));
+            }
+            Some(command) if command != crow_config::AUTO_TOOL => (command, None, Vec::new()),
+            _ => match tools::detect(self, task, language.id, dir) {
                 Detected::Preset(preset, reason) => {
                     (preset.command, Some((preset.name, reason)), Vec::new())
                 }

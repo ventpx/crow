@@ -13,7 +13,7 @@ use super::*;
 use crate::crow::{Request, WindowKey};
 
 /// 判定为拖动的鼠标移动距离（逻辑像素）：按下后移动不足此距离时，松开按单击处理。
-const DRAG_THRESHOLD: f32 = 4.0;
+pub(in crate::app) const DRAG_THRESHOLD: f32 = 4.0;
 
 /// 拖动时停在收起的目录上多久之后自动展开该目录。
 ///
@@ -191,26 +191,18 @@ impl App {
             return;
         }
 
-        if self
-            .terminal_dock_at(self.pointer.mouse.0, self.pointer.mouse.1)
-            .is_some()
-        {
-            // 拖进终端：插入路径，不移动文件。
-            if let Some(group) =
-                self.terminal_drop_group(self.pointer.mouse.0, self.pointer.mouse.1)
-            {
-                for path in &drag.paths {
-                    self.drop_path_on_terminal(group, path);
+        let (x, y) = self.pointer.mouse;
+        if let Some(group) = self.terminal_drop_group(x, y) {
+            self.drop_paths_on_terminal(group, (x, y), &drag.paths);
+        } else if self.terminal_dock_at(x, y).is_none() {
+            if self.pointer.modifiers.alt_key() {
+                // 按着 `⌥` 松开：复制。松开前才按下 `⌥` 时放置目标没有按复制计算过，这里重新计算。
+                if let Some(dir) = self.drop_target(&drag.paths, x, y, true) {
+                    self.copy_entries_into(drag.paths, dir);
                 }
+            } else if let Some(dir) = drag.target {
+                self.drop_entries(drag.paths, dir, false);
             }
-        } else if self.pointer.modifiers.alt_key() {
-            // 按着 `⌥` 松开：复制。松开前才按下 `⌥` 时放置目标没有按复制计算过，这里重新计算。
-            let (x, y) = self.pointer.mouse;
-            if let Some(dir) = self.drop_target(&drag.paths, x, y, true) {
-                self.copy_entries_into(drag.paths, dir);
-            }
-        } else if let Some(dir) = drag.target {
-            self.drop_entries(drag.paths, dir, false);
         }
         self.refresh_pointer_hover();
         self.request_redraw();

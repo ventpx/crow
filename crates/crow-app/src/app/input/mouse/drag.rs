@@ -22,6 +22,17 @@ impl App {
 
     /// 处理鼠标移动到窗口坐标 (`x`, `y`)（逻辑像素）：更新悬停、指针样式和进行中的拖动。
     pub(in crate::app) fn on_mouse_move(&mut self, x: f32, y: f32) {
+        let (old_x, old_y) = self.pointer.mouse;
+        let hint = self.shortcut_hint_pointer(x, y);
+        if hint.is_some() || self.shortcut_hint_pointer(old_x, old_y).is_some() {
+            self.request_redraw();
+            if hint.is_some() {
+                self.pointer.mouse = (x, y);
+                self.set_hover(Hover::None);
+                self.update_cursor_icon();
+                return;
+            }
+        }
         let moved = self.pointer.mouse != (x, y);
         self.follow_pointer(x, y);
         if moved {
@@ -55,6 +66,11 @@ impl App {
             }
         }
         self.pointer.mouse = (x, y);
+        if self.drag_commit_file(x, y) {
+            self.set_hover(Hover::None);
+            self.update_cursor_icon();
+            return;
+        }
         self.update_scrollbar_hover(x, y);
         self.track_pdf_tools(x, y);
         // 在语言提示卡片中拖动选择文字：悬停的目标不变，卡片保持显示。
