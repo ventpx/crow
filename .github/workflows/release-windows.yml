@@ -148,7 +148,7 @@ jobs:
       - name: Compile
         run: |
           cargo build --release --locked --target "$TARGET" -p crow -p crow-pty
-          cargo xtask icons "target/$TARGET/release/bundle/icons"
+          node release/common/icons.mjs "target/$TARGET/release/bundle/icons"
       # The file watcher runs inside WSL distributions. It is static and has no C code, so the
       # linker bundled with Rust is enough to build it on Windows.
       - name: Compile WSL file watcher

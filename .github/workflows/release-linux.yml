@@ -69,7 +69,7 @@ jobs:
       - name: Compile
         run: |
           bash release/linux/baseline.sh cargo build --release --locked --target "$TARGET" -p crow -p crow-pty
-          bash release/linux/baseline.sh cargo xtask icons "target/$TARGET/release/bundle/icons"
+          node release/common/icons.mjs "target/$TARGET/release/bundle/icons"
       - name: Verify glibc baseline
         run: bash release/linux/verify-baseline.sh "target/$TARGET/release/crow" "target/$TARGET/release/crow-pty"
       - name: Bundle and verify Arch package
