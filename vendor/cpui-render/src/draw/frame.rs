@@ -17,7 +17,7 @@ use crate::{Color, FillRule, Font, FontKind, Path, Rect, StrokeStyle, TextAntial
 mod cells;
 mod effects;
 
-pub use effects::Capture;
+pub use effects::{Capture, ColorStop, GradientShape};
 
 /// Records a frame's GPU draw commands with its fonts, coverage settings and clip.
 ///
@@ -443,8 +443,14 @@ impl Frame<'_> {
     /// frame.rect_clipped(Rect::new(10.0, 30.0, 80.0, 40.0), 6.0, Color::hex(0x2563eb), visible);
     /// # });
     /// ```
-    pub fn rect_clipped(&mut self, rect: Rect, radius: f32, color: Color, clip: Rect) {
-        self.rect_corners(rect, [radius; 4], color, clip);
+    pub fn rect_clipped(
+        &mut self,
+        rect: Rect,
+        radius: impl Into<crate::Corners>,
+        color: Color,
+        clip: Rect,
+    ) {
+        self.rect_corners(rect, radius.into().0, color, clip);
     }
 
     /// Draws a rectangle inside `clip` with per-corner `radii`: top left, top right, bottom right,
@@ -589,7 +595,7 @@ impl Frame<'_> {
     /// # });
     /// ```
     pub fn round_corners(&mut self, rect: Rect, radius: f32, color: Color) {
-        self.trim_corners(rect, radius, color, false);
+        self.trim_corners(rect, [radius; 4], color, false);
     }
 
     /// Like [`Self::round_corners`], filling with `color` as a surface ([`Self::surface`]): the
@@ -607,11 +613,16 @@ impl Frame<'_> {
     /// frame.round_surface_corners(photo, 8.0, page);
     /// # });
     /// ```
-    pub fn round_surface_corners(&mut self, rect: Rect, radius: f32, color: Color) {
-        self.trim_corners(rect, radius, color, true);
+    pub fn round_surface_corners(
+        &mut self,
+        rect: Rect,
+        radius: impl Into<crate::Corners>,
+        color: Color,
+    ) {
+        self.trim_corners(rect, radius.into().0, color, true);
     }
 
-    fn trim_corners(&mut self, rect: Rect, radius: f32, color: Color, surface: bool) {
+    fn trim_corners(&mut self, rect: Rect, radii: [f32; 4], color: Color, surface: bool) {
         let color = self.faded(color);
         if rect.w <= 0.0 || rect.h <= 0.0 || color.a <= 0.0 {
             return;
@@ -619,16 +630,49 @@ impl Frame<'_> {
         let area = self.area(rect);
         let clip = self.limit;
         if surface {
-            self.gpu
-                .trim_surface(gpu_rect(area), gpu_rect(clip), color, radius * self.scale);
+            self.gpu.trim_surface(
+                gpu_rect(area),
+                gpu_rect(clip),
+                color,
+                radii.map(|r| r * self.scale),
+            );
         } else {
             self.gpu.trim(
                 gpu_rect(area),
                 gpu_rect(clip),
                 color.argb(),
-                radius * self.scale,
+                radii.map(|r| r * self.scale),
             );
         }
+    }
+
+    /// Strokes a rounded rectangle, retaining the path's dash pattern and end caps.
+    pub fn stroke_rounded(
+        &mut self,
+        rect: Rect,
+        radius: f32,
+        style: StrokeStyle<'_>,
+        color: Color,
+        clip: Rect,
+    ) {
+        use std::f32::consts::{FRAC_PI_2, PI};
+        if rect.w <= 0.0 || rect.h <= 0.0 {
+            return;
+        }
+        let r = radius.clamp(0.0, rect.w.min(rect.h) * 0.5);
+        let (x, y, right, bottom) = (rect.x, rect.y, rect.right(), rect.bottom());
+        let mut path = Path::new();
+        path.move_to(x + r, y)
+            .line_to(right - r, y)
+            .arc((right - r, y + r), r, -FRAC_PI_2, 0.0)
+            .line_to(right, bottom - r)
+            .arc((right - r, bottom - r), r, 0.0, FRAC_PI_2)
+            .line_to(x + r, bottom)
+            .arc((x + r, bottom - r), r, FRAC_PI_2, PI)
+            .line_to(x, y + r)
+            .arc((x + r, y + r), r, PI, PI + FRAC_PI_2)
+            .close();
+        self.stroke_path(&path, style, color, clip);
     }
 
     /// Draws lines, circles and arcs with a pen `width` logical pixels wide.

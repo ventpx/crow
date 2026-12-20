@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use crow_editor::{LoadedFile, ReadProgress};
 
 use super::*;
+use crate::app::lsp::LspSource;
 use crate::app::tickets::Tickets;
 
 /// 当前标签正在读取时，最多保留上一帧不绘制多久。
@@ -98,6 +99,12 @@ impl App {
         &mut self,
         jumps: Vec<(DocumentId, crow_editor::goto::TargetPos)>,
     ) {
+        for index in 0..self.editor.documents.len() {
+            let doc = &self.editor.documents[index];
+            if !doc.is_pending() {
+                self.config_opened(doc.id);
+            }
+        }
         for (id, pos) in jumps {
             self.disk.loads.highlight_line.insert(id, pos.line);
             let then: Then = Box::new(move |app| app.jump_to_target(pos));
@@ -176,54 +183,7 @@ impl App {
             if self.disk.loads.since.is_some_and(|(s, _)| s == id) {
                 self.disk.loads.since = None;
             }
-            // 已不存在的文件不再留在最近打开的文件中：快速打开里点开的可能是别处删掉的文件。
-            if let Some(path) = loaded.missing() {
-                let path = path.to_path_buf();
-                self.forget_recent(&[path]);
-            }
-            let timing = loaded.timing();
-            let install_start = timing.map(|_| Instant::now());
-            let created = loaded.new_file();
-            let Some(index) = self.editor.finish_load(loaded) else {
-                // 读取期间文件移动或换了打开方式：重新读取仍待加载的标签。
-                if let Some(index) = self.editor.index_of(id) {
-                    self.load_in_background(index);
-                }
-                continue;
-            };
-            self.wake_hex(index);
-            // 先回到上次的位置，为它记录的跳转（`run_when_loaded`）在后，以跳转为准。
-            self.restore_text_place(index);
-            self.lsp_opened(id);
-            self.run_problems_opened(index);
-            // 未读取的标签不参与磁盘同步，读取期间文件可能再次被修改：读完后按路径同步一次元数据。
-            if let Some(path) = self.editor.documents[index].path.clone() {
-                self.sync_documents(|p| p == path);
-            }
-            self.diff_source_loaded(index);
-            // 不是当前标签时记录的动作保留，再次切到该标签时由 `run_when_loaded` 执行。
-            if self.editor.active == Some(index) {
-                self.loaded_active();
-                self.run_when_loaded();
-                if created {
-                    self.announce_new_file();
-                }
-            }
-            self.disk.loads.highlight_line.remove(&id);
-            if let (Some(start), Some((read, prepare))) = (install_start, timing)
-                && let Some(document) = self.editor.document(id)
-            {
-                let micros = |duration: Duration| duration.as_secs_f64() * 1_000_000.0;
-                eprintln!(
-                    "CROW file_load={} bytes={} large={} worker_read_us={:.3} worker_prepare_us={:.3} ui_install_us={:.3}",
-                    id.0,
-                    document.disk_stamp().1,
-                    document.is_large(),
-                    micros(read),
-                    micros(prepare),
-                    micros(start.elapsed()),
-                );
-            }
+            self.accept_loaded_file(id, loaded);
         }
         self.disk
             .loads
@@ -237,9 +197,61 @@ impl App {
             .retain(|(id, _)| editor.index_of(*id).is_some());
     }
 
+    pub(super) fn accept_loaded_file(&mut self, id: DocumentId, loaded: LoadedFile) {
+        // 已不存在的文件不再留在最近打开的文件中：快速打开里点开的可能是别处删掉的文件。
+        if let Some(path) = loaded.missing() {
+            let path = path.to_path_buf();
+            self.forget_recent(&[path]);
+        }
+        let timing = loaded.timing();
+        let install_start = timing.map(|_| Instant::now());
+        let created = loaded.new_file();
+        let Some(index) = self.editor.finish_load(loaded) else {
+            if let Some(index) = self.editor.index_of(id) {
+                self.load_in_background(index);
+            }
+            return;
+        };
+        self.wake_hex(index);
+        // 先回到上次的位置，为它记录的跳转（`run_when_loaded`）在后，以跳转为准。
+        self.restore_text_place(index);
+        self.lsp_opened(id);
+        self.run_problems_opened(index);
+        self.decide_manifest(id);
+        self.apply_plugin_problems_to_document(id);
+        // 未读取的标签不参与磁盘同步，读取期间文件可能再次被修改：读完后按路径同步一次元数据。
+        if let Some(path) = self.editor.documents[index].path.clone() {
+            self.sync_documents(|p| p == path);
+        }
+        self.diff_source_loaded(index);
+        // 不是当前标签时记录的动作保留，再次切到该标签时由 `run_when_loaded` 执行。
+        if self.editor.active == Some(index) {
+            self.loaded_active();
+            self.run_when_loaded();
+            if created {
+                self.announce_new_file();
+            }
+        }
+        self.disk.loads.highlight_line.remove(&id);
+        if let (Some(start), Some((read, prepare))) = (install_start, timing)
+            && let Some(document) = self.editor.document(id)
+        {
+            let micros = |duration: Duration| duration.as_secs_f64() * 1_000_000.0;
+            eprintln!(
+                "CROW file_load={} bytes={} large={} worker_read_us={:.3} worker_prepare_us={:.3} ui_install_us={:.3}",
+                id.0,
+                document.disk_stamp().1,
+                document.is_large(),
+                micros(read),
+                micros(prepare),
+                micros(start.elapsed()),
+            );
+        }
+    }
+
     /// 当前标签刚读取完成：重新布局、提示只读的原因并请求重绘，保留刚恢复的视口。
     fn loaded_active(&mut self) {
-        self.caches.sticky_cache = None;
+        self.caches.sticky_cache.clear();
         self.relayout();
         self.announce_readonly();
         self.clamp_scroll();
@@ -291,7 +303,7 @@ impl App {
         path: &Path,
         then: impl FnOnce(&mut App) + 'static,
     ) {
-        self.open_then(path, false, then);
+        self.open_then(path, false, None, then);
     }
 
     /// 同 [`Self::open_path_then`]，启用预览标签时在预览标签中打开（见 [`App::preview_path`]）。
@@ -300,16 +312,28 @@ impl App {
         path: &Path,
         then: impl FnOnce(&mut App) + 'static,
     ) {
-        self.open_then(path, self.preview_on_click(), then);
+        self.open_then(path, self.preview_on_click(), None, then);
     }
 
-    fn open_then(&mut self, path: &Path, preview: bool, then: impl FnOnce(&mut App) + 'static) {
+    /// 打开诊断或导航结果，读取前记录提供位置的服务器。
+    pub(in crate::app) fn open_lsp_path_then(
+        &mut self,
+        path: &Path,
+        source: Option<LspSource>,
+        then: impl FnOnce(&mut App) + 'static,
+    ) {
+        self.open_then(path, false, source, then);
+    }
+
+    fn open_then(
+        &mut self,
+        path: &Path,
+        preview: bool,
+        source: Option<LspSource>,
+        then: impl FnOnce(&mut App) + 'static,
+    ) {
         let from = self.editor.active().map(|d| d.id);
-        if preview {
-            self.preview_path(path);
-        } else {
-            self.open_path(path);
-        }
+        self.open_file(path, preview, false, None, source);
         let switched = self.editor.active().map(|d| d.id) != from;
         self.when_loaded(move |app| {
             then(app);

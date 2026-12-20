@@ -208,24 +208,29 @@ pub(crate) fn splash(t: f32) -> Option<Splash> {
 ///
 /// 三层依次出现：底板淡入并从略小回弹到原大，翼部从左到右显露，头部从上方落下并回弹。`build`
 /// 为 1 时与应用图标相同。图标的源码中找不到三层的标记时始终返回完整的图标。
-pub(crate) fn logo_frame(size: u32, build: f32) -> Vec<u8> {
+pub(crate) fn logo_frame(icon: crow_config::AppIcon, size: u32, build: f32) -> Vec<u8> {
     if build <= 0.0 {
         return vec![0; 4 * size as usize * size as usize];
     }
-    let posed = if build < 1.0 { posed(build) } else { None };
-    crow_preview::svg::Drawing::parse(posed.as_deref().unwrap_or(ICON), None, None)
+    let source = super::settings::app_icon::svg(icon);
+    let posed = if build < 1.0 {
+        posed(&source, build)
+    } else {
+        None
+    };
+    crow_preview::svg::Drawing::parse(posed.as_deref().unwrap_or(&source), None, None)
         .map(|drawing| drawing.render(size, size).rgba)
         .unwrap_or_default()
 }
 
 /// 返回逐层出现进行到 `build` 时图标的 SVG 源码：在三层外各套一个分组，写入当前的变换、
 /// 不透明度和裁剪；找不到三层的标记时返回 `None`。
-fn posed(build: f32) -> Option<String> {
+fn posed(icon: &str, build: f32) -> Option<String> {
     use std::fmt::Write as _;
-    let tile_at = ICON.find(LAYERS[0])?;
-    let wing_at = tile_at + ICON[tile_at..].find(LAYERS[1])?;
-    let crown_at = wing_at + ICON[wing_at..].find(LAYERS[2])?;
-    let end = crown_at + ICON[crown_at..].find("</svg>")?;
+    let tile_at = icon.find(LAYERS[0])?;
+    let wing_at = tile_at + icon[tile_at..].find(LAYERS[1])?;
+    let crown_at = wing_at + icon[wing_at..].find(LAYERS[2])?;
+    let end = crown_at + icon[crown_at..].find("</svg>")?;
 
     let tile_opacity = stage(build, 0.0, 0.26);
     let tile_scale = 0.82 + 0.18 * overshoot(span(build, 0.0, 0.42));
@@ -234,15 +239,15 @@ fn posed(build: f32) -> Option<String> {
     let crown_opacity = stage(build, 0.70, 0.84);
     let crown_rise = CROWN_DROP * (1.0 - overshoot(span(build, 0.70, 1.0)));
 
-    let mut svg = String::with_capacity(ICON.len() + 512);
-    svg.push_str(&ICON[..tile_at]);
+    let mut svg = String::with_capacity(icon.len() + 512);
+    svg.push_str(&icon[..tile_at]);
     let scale = format!("scale({tile_scale:.4},{tile_scale:.4})");
     let about_center = format!("translate(512,512) {scale} translate(-512,-512)");
     let _ = write!(
         svg,
         r#"<g opacity="{tile_opacity:.3}" transform="{about_center}">"#
     );
-    svg.push_str(&ICON[tile_at..wing_at]);
+    svg.push_str(&icon[tile_at..wing_at]);
     svg.push_str("</g>");
     let shown = format!(r#"<rect x="0" y="0" width="{right:.1}" height="1024"/>"#);
     let _ = write!(
@@ -250,7 +255,7 @@ fn posed(build: f32) -> Option<String> {
         r#"<defs><clipPath id="introReveal">{shown}</clipPath></defs>"#
     );
     svg.push_str(r#"<g clip-path="url(#introReveal)">"#);
-    svg.push_str(&ICON[wing_at..crown_at]);
+    svg.push_str(&icon[wing_at..crown_at]);
     svg.push_str("</g>");
     if crown_opacity > 0.0 {
         let _ = write!(
@@ -258,10 +263,10 @@ fn posed(build: f32) -> Option<String> {
             r#"<g opacity="{crown_opacity:.3}" transform="translate(0,{:.1})">"#,
             -crown_rise
         );
-        svg.push_str(&ICON[crown_at..end]);
+        svg.push_str(&icon[crown_at..end]);
         svg.push_str("</g>");
     }
-    svg.push_str(&ICON[end..]);
+    svg.push_str(&icon[end..]);
     Some(svg)
 }
 
@@ -291,8 +296,15 @@ mod tests {
             .unwrap()
             .render(size, size)
             .rgba;
-        assert_eq!(logo_frame(size, 1.0), expected);
-        assert!(logo_frame(size, 0.0).iter().all(|&channel| channel == 0));
+        assert_eq!(
+            logo_frame(crow_config::AppIcon::GraphiteBlue, size, 1.0),
+            expected
+        );
+        assert!(
+            logo_frame(crow_config::AppIcon::GraphiteBlue, size, 0.0)
+                .iter()
+                .all(|&channel| channel == 0)
+        );
         let white = |image: &[u8], rows: std::ops::Range<usize>| {
             let pixels = image.as_chunks::<4>().0;
             let width = size as usize;
@@ -301,9 +313,14 @@ mod tests {
                 .filter(|pixel| pixel[0] > 128 && pixel[3] > 128)
                 .count()
         };
-        let wing = logo_frame(size, 0.68);
+        let wing = logo_frame(crow_config::AppIcon::GraphiteBlue, size, 0.68);
         assert!(white(&wing, 45..size as usize) > 100);
         assert_eq!(white(&wing, 0..40), 0);
-        assert!(white(&logo_frame(size, 0.92), 0..40) > 10);
+        assert!(
+            white(
+                &logo_frame(crow_config::AppIcon::GraphiteBlue, size, 0.92),
+                0..40
+            ) > 10
+        );
     }
 }

@@ -38,5 +38,8 @@ tempfile = "3"
 [dev-dependencies]
 crow-backend = { workspace = true, features = ["test-support"] }
 
+[features]
+test-support = []
+
 [lints]
 workspace = true

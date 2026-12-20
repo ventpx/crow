@@ -164,3 +164,19 @@ pub(crate) fn round_half_up(v: f32) -> f32 {
 pub(crate) fn pixel_round(v: f32) -> i32 {
     pixel(round_half_up(v))
 }
+
+/// Corner radii, clockwise from the top left.
+#[derive(Clone, Copy)]
+pub struct Corners(pub(crate) [f32; 4]);
+
+impl From<f32> for Corners {
+    fn from(radius: f32) -> Self {
+        Self([radius; 4])
+    }
+}
+
+impl From<[f32; 4]> for Corners {
+    fn from(radii: [f32; 4]) -> Self {
+        Self(radii)
+    }
+}

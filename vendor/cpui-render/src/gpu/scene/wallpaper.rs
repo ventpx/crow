@@ -85,21 +85,21 @@ impl Scene {
         area: PixelRect,
         clip: PixelRect,
         color: Color,
-        radius: f32,
+        radii: [f32; 4],
     ) {
         let Some((base, channels)) = self.wallpaper_color(color) else {
-            self.trim(area, clip, color.argb(), radius);
+            self.trim(area, clip, color.argb(), radii);
             return;
         };
         let width = area[2].saturating_sub(area[0]);
         let height = area[3].saturating_sub(area[1]);
-        let radius = radius.min(width.min(height).max(0) as f32 / 2.0);
-        if radius > 0.5 {
+        let radii = radii.map(|r| r.clamp(0.0, width.min(height).max(0) as f32 / 2.0));
+        if radii.iter().any(|&r| r > 0.5) {
             self.draws.push(Draw {
                 area,
                 clip,
                 operation: [color.argb(), 14, base, channels],
-                settings: [radius; 4],
+                settings: radii,
             });
         }
     }

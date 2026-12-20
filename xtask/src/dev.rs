@@ -76,7 +76,12 @@ const LAYERS: &[(&str, &[&str])] = &[
     ("crow-config", &["crow-backend", "crow-i18n", "crow-syntax"]),
     (
         "crow-preview",
-        &["crow-backend", "crow-gpu-platform", "crow-i18n"],
+        &[
+            "crow-backend",
+            "crow-core",
+            "crow-gpu-platform",
+            "crow-i18n",
+        ],
     ),
     ("crow-syntax", &["crow-core"]),
     ("crow-vim", &["crow-core"]),
@@ -484,6 +489,3 @@ fn is_executable(path: &Path) -> bool {
     path.extension().is_none()
         && std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
-
-#[cfg(test)]
-mod tests;

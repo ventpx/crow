@@ -24,6 +24,7 @@ zeno.workspace = true
 encoding_rs.workspace = true
 chardetng.workspace = true
 crow-backend.workspace = true
+crow-core.workspace = true
 crow-i18n.workspace = true
 
 # macOS：要缩小的 JPEG 交给 ImageIO 按目标大小解码（见 src/image/imageio.rs），PDF 由 CoreGraphics
@@ -32,10 +33,9 @@ crow-i18n.workspace = true
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFData", "CFDictionary", "CFNumber", "CFString", "CFCGTypes", "CFURL"] }
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGBitmapContext", "CGColorSpace", "CGContext", "CGDataProvider", "CGImage", "CGPDFDocument", "CGPDFPage"] }
 
-# Windows：PDF 由系统的 `Windows.Data.Pdf` 渲染、WIC 解码（见 src/pdf/win.rs）。只开用到的 WinRT
-# 命名空间。
+# Windows：PDF 由系统的 `Windows.Data.Pdf` 渲染、WIC 解码（见 src/pdf/win.rs）。同时启用 D3D11 以控制驱动的加载顺序。
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", default-features = false, features = ["std", "Data_Pdf", "Foundation", "Graphics_Imaging", "Storage", "Storage_Streams"] }
+windows = { version = "0.62", default-features = false, features = ["std", "Data_Pdf", "Foundation", "Graphics_Imaging", "Storage", "Storage_Streams", "Win32_Graphics_Direct3D11", "Win32_Graphics_Direct3D", "Win32_Graphics_Dxgi"] }
 
 [lints]
 workspace = true

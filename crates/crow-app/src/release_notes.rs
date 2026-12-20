@@ -39,7 +39,7 @@ fn url(base: Option<&str>, locale: Locale) -> Option<String> {
         return None;
     }
     let file = match locale {
-        Locale::ZhCn => "zh-cn.md",
+        Locale::ZhCn | Locale::ZhHant => "zh-cn.md",
         Locale::EnUs => "en.md",
     };
     Some(format!("{base}/{file}"))

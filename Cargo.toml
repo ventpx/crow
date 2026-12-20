@@ -32,7 +32,7 @@ crow-watch = { path = "crates/crow-watch" }
 # Crow 使用同一个 GPU 后端绘制窗口与离屏内容。
 cpui-render = "0.1.4"
 # CPUI 的图标集：零依赖的线性图标几何数据。
-cpui-icons = "0.1.4"
+cpui-icons = "0.4.0"
 
 # 只把 LF、CR、CRLF 当换行。默认的 `unicode_lines` 还认 VT、FF、U+0085、U+2028、U+2029，
 # 行号会和编译器、git、grep 报的对不上（C 和 Python 源码里常见分页符 FF）。

@@ -16,10 +16,34 @@ impl Git {
     ///
     /// `git` 报错时返回它的说明。
     pub fn discard_unstaged(&self, root: &Path, paths: &[PathBuf]) -> Result<(), String> {
+        self.restore_worktree(root, None, paths)
+    }
+
+    /// 把 `paths` 恢复为版本 `rev` 中的内容到工作区（`git restore --source=<rev> --worktree --`），
+    /// 不修改暂存区，以便用户检查改动后再决定是否提交。
+    ///
+    /// # Errors
+    ///
+    /// `git` 报错时返回它的说明。
+    pub fn restore_from(&self, root: &Path, rev: &str, paths: &[PathBuf]) -> Result<(), String> {
+        self.restore_worktree(root, Some(rev), paths)
+    }
+
+    fn restore_worktree(
+        &self,
+        root: &Path,
+        source: Option<&str>,
+        paths: &[PathBuf],
+    ) -> Result<(), String> {
         self.require_trust(root)?;
+        let source = source.map(|rev| format!("--source={rev}"));
         for batch in path_batches(root, paths) {
             let mut command = self.command(root);
-            command.args(["restore", "--worktree", "--"]).args(batch);
+            command.arg("restore");
+            if let Some(source) = &source {
+                command.arg(source);
+            }
+            command.args(["--worktree", "--"]).args(batch);
             self.run(&mut command, STATUS_TIMEOUT, &Cancel::default())?;
         }
         Ok(())
@@ -155,11 +179,7 @@ impl Git {
             command.arg(if staged { "--cached" } else { "HEAD" });
             command.arg("--").args(batch);
             let stdout = self.run(&mut command, STATUS_TIMEOUT, &cancel)?;
-            let text = String::from_utf8_lossy(&stdout);
-            let lines = text
-                .lines()
-                .filter(|l| l.starts_with('+') && !l.starts_with("+++"));
-            added.extend(lines.map(|l| l[1..].to_owned()));
+            added.extend(added_in_diff(&String::from_utf8_lossy(&stdout)).map(str::to_owned));
         }
         Ok(added)
     }
@@ -180,39 +200,78 @@ impl Git {
     pub fn recent_history(
         &self,
         root: &Path,
+        status: &Status,
         commits: usize,
         own: usize,
+        cancel: &Cancel,
     ) -> Result<RecentHistory, String> {
-        let cancel = Cancel::default();
-        let mut command = self.command(root);
-        command.args(["config", "user.email"]);
-        let me = self
-            .run(&mut command, STATUS_TIMEOUT, &cancel)
-            .unwrap_or_default();
-        let me = String::from_utf8_lossy(&me).trim().to_lowercase();
-        let mut command = self.command(root);
-        let count = format!("--max-count={commits}");
-        command.args(["log", "--no-merges", "--format=%aN <%aE>%x00%B%x1e", &count]);
-        let stdout = self.run(&mut command, STATUS_TIMEOUT, &cancel)?;
+        use std::collections::HashSet;
+
+        let me = &status.user_email;
         let mut history = RecentHistory {
             me: me.clone(),
             ..RecentHistory::default()
         };
-        for record in String::from_utf8_lossy(&stdout).split('\x1e') {
-            let Some((author, message)) = record.trim_start_matches('\n').split_once('\0') else {
+        let Some(oid) = &status.oid else {
+            return Ok(history);
+        };
+
+        // 只扫描最近 `commits` 条非合并提交的哈希与作者（不拉取可能长达数 MB 的 `%B`），
+        // 避免在百万提交大仓库里因 `--author` 找不到匹配而向历史深处扫描全库。
+        let mut command = self.command(root);
+        let count = format!("--max-count={commits}");
+        // 锚定读取状态时的提交，避免切换分支时把新分支历史写入旧提交的缓存。
+        command.args([
+            "log",
+            "--no-merges",
+            "--format=%H%x00%aN <%aE>",
+            &count,
+            "--end-of-options",
+            oid,
+            "--",
+        ]);
+        let stdout = self.run(&mut command, STATUS_TIMEOUT, cancel)?;
+        let me_suffix = (!me.is_empty()).then(|| format!("<{me}>"));
+        let mut seen_authors: HashSet<String> = HashSet::new();
+        let mut own_oids: Vec<String> = Vec::new();
+        let max_own_oids = own.saturating_mul(2);
+        for line in String::from_utf8_lossy(&stdout).lines() {
+            let Some((oid, author)) = line.split_once('\0') else {
                 continue;
             };
-            let mine = !me.is_empty() && author.to_lowercase().ends_with(&format!("<{me}>"));
-            if !mine {
-                if !author.is_empty() && !history.authors.iter().any(|a| a == author) {
-                    history.authors.push(author.to_owned());
+            if author.is_empty() {
+                continue;
+            }
+            if me_suffix
+                .as_deref()
+                .is_some_and(|suffix| author.to_lowercase().ends_with(suffix))
+            {
+                if own_oids.len() < max_own_oids && is_commit_hash(oid) {
+                    own_oids.push(oid.to_owned());
                 }
                 continue;
             }
-            let message = message.trim_end();
-            let known = history.own.iter().any(|m| m == message);
-            if !message.is_empty() && !known && history.own.len() < own {
-                history.own.push(message.to_owned());
+            if seen_authors.insert(author.to_owned()) {
+                history.authors.push(author.to_owned());
+            }
+        }
+
+        // 只为命中的本人提交单独取 `%B`；在大仓库中没有本人提交时跳过第二次进程调用。
+        if !own_oids.is_empty() && own > 0 {
+            let mut command = self.command(root);
+            command.args(["show", "-s", "--format=%B%x1e", "--end-of-options"]);
+            command.args(&own_oids);
+            if let Ok(stdout) = self.run(&mut command, STATUS_TIMEOUT, cancel) {
+                let mut seen_own: HashSet<String> = HashSet::new();
+                for record in String::from_utf8_lossy(&stdout).split('\x1e') {
+                    let message = record.trim_start_matches('\n').trim_end();
+                    if !message.is_empty() && seen_own.insert(message.to_owned()) {
+                        history.own.push(message.to_owned());
+                        if history.own.len() >= own {
+                            break;
+                        }
+                    }
+                }
             }
         }
         Ok(history)
@@ -275,7 +334,7 @@ impl Git {
             Ok(output) => return Err(failure(&output.stderr)),
             Err(e) => return Err(describe(&e)),
         };
-        let mode = self.file_mode(path, &cancel)?;
+        let mode = self.file_mode(root, path, &relative, &cancel)?;
         let mut command = self.command(root);
         command
             .args(["update-index", "--add", "--cacheinfo"])
@@ -436,4 +495,73 @@ pub(super) fn commit_parents(commit: &str) -> Vec<String> {
         .filter_map(|line| line.strip_prefix("parent "))
         .map(|oid| oid.trim().to_owned())
         .collect()
+}
+
+/// 返回 `git diff` 输出 `diff` 中新增的行（不含开头的 `+`）。
+///
+/// 只读第一个 `@@` 之后的行：文件头里的 `+++ b/…` 不是新增的内容，而内容以 `++` 开头的新增行
+/// 在差异里同样以 `+++` 开头，不能按前缀区分。
+pub(super) fn added_in_diff(diff: &str) -> impl Iterator<Item = &str> {
+    let mut in_hunk = false;
+    diff.lines().filter_map(move |line| {
+        if line.starts_with("diff ") {
+            in_hunk = false;
+        } else if line.starts_with("@@") {
+            in_hunk = true;
+        } else if in_hunk {
+            return line.strip_prefix('+');
+        }
+        None
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn restore_from_restores_single_file_to_worktree_without_staging() {
+        let Ok(git) = Git::find(&crate::shell::Shell::default()) else {
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("crow-restore-from-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let root = dir.as_path();
+        let run = |args: &[&str]| {
+            let out = std::process::Command::new(&git.program)
+                .current_dir(root)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{args:?}: {:?}", out.stderr);
+            String::from_utf8_lossy(&out.stdout).trim().to_owned()
+        };
+        run(&["init"]);
+        run(&["config", "user.name", "Test"]);
+        run(&["config", "user.email", "test@example.com"]);
+        run(&["config", "commit.gpgsign", "false"]);
+        run(&["config", "core.autocrlf", "false"]);
+        std::fs::write(root.join("a.txt"), "v1\n").unwrap();
+        std::fs::write(root.join("b.txt"), "keep\n").unwrap();
+        run(&["add", "."]);
+        run(&["commit", "-m", "first"]);
+        let first = run(&["rev-parse", "HEAD"]);
+
+        std::fs::write(root.join("a.txt"), "v2\n").unwrap();
+        std::fs::write(root.join("b.txt"), "updated\n").unwrap();
+        run(&["add", "."]);
+        run(&["commit", "-m", "second"]);
+
+        git.restore_from(root, &first, &[root.join("a.txt")])
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(root.join("a.txt")).unwrap(), "v1\n");
+        assert_eq!(
+            std::fs::read_to_string(root.join("b.txt")).unwrap(),
+            "updated\n"
+        );
+        // 仅恢复到工作区，不自动暂存。
+        assert!(run(&["diff", "--cached", "--name-only"]).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

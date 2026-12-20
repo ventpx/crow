@@ -18,10 +18,10 @@ objc2 = "0.6"
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGColorSpace", "objc2"] }
 wgpu = { version = "~27.0.1", default-features = false, features = ["metal"] }
 
-[target.'cfg(target_os = "windows")'.dependencies]
-wgpu = { version = "~27.0.1", default-features = false, features = ["dx12"] }
+[target.'cfg(all(target_os = "windows", target_arch = "x86_64"))'.dependencies]
+wgpu = { version = "~27.0.1", default-features = false, features = ["dx12", "static-dxc"] }
 
-[target.'cfg(target_os = "linux")'.dependencies]
+[target.'cfg(any(target_os = "linux", all(target_os = "windows", not(target_arch = "x86_64"))))'.dependencies]
 wgpu = { version = "~27.0.1", default-features = false, features = ["vulkan"] }
 
 [lints]

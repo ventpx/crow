@@ -29,9 +29,9 @@ pub(crate) use web_time::Instant;
 
 pub use color::Color;
 pub use draw::canvas::{Covered, Stroke};
-pub use draw::frame::{Capture, Frame};
+pub use draw::frame::{Capture, ColorStop, Frame, GradientShape};
 pub use error::Error;
-pub use geometry::Rect;
+pub use geometry::{Corners, Rect};
 pub use renderer::{FontSystem, Renderer, Snapshot};
 pub use text::antialias::{DesktopAntialias, DesktopTextSettings, SubpixelOrder, TextAntialias};
 pub use text::font::{FontKind, FontSet, FontStack, FontWeights};

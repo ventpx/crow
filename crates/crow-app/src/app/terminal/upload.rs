@@ -116,7 +116,7 @@ fn host_text(target: &Target, path: &Path) -> String {
         Some(match crow_backend::remote::host(target)? {
             Host::Windows(Shell::Posix) => text,
             Host::Windows(_) => text.replace('/', "\\"),
-            Host::Unix => return None,
+            Host::Unix | Host::Macos | Host::Linux => return None,
         })
     });
     windows.unwrap_or_else(|| crow_backend::native_lossy(path).into_owned())

@@ -371,6 +371,26 @@ fn tile_index(position: vec2<u32>) -> u32 {
     return tile_at.y * frame.tiles_x + tile_at.x;
 }
 
+fn gradient_color(draw: Draw, position: vec2<f32>) -> u32 {
+    let direction = draw.settings.yz;
+    let size = vec2<f32>(draw.area.zw - draw.area.xy);
+    let delta = position - vec2<f32>(draw.area.xy) - size * 0.5;
+    let t = clamp(0.5 + dot(delta, direction) / dot(size, abs(direction)), 0.0, 1.0);
+    var i = draw.operation.z;
+    let last = i + (draw.operation.w - 1u) * 2u;
+    while i < last && bitcast<f32>(data[i + 2u]) <= t {
+        i += 2u;
+    }
+    let a = bitcast<f32>(data[i]);
+    if i == last || t <= a {
+        return data[i + 1u];
+    }
+    let b = bitcast<f32>(data[i + 2u]);
+    let color = mix(premultiply(data[i + 1u]), premultiply(data[i + 3u]), (t - a) / (b - a));
+    let straight = color.xyz * (255.0 / max(color.w, 0.00001));
+    return pack_rgba(vec4<u32>(round(vec4<f32>(straight, color.w))));
+}
+
 fn tile_color(tile: u32) -> u32 {
     return bins[frame.tiles_x * frame.tiles_y + 1u + tile];
 }
@@ -417,8 +437,7 @@ fn shade(position: vec2<u32>, tile: u32, base: u32) -> vec4<u32> {
                 }
             }
             case 3u: {
-                let d = rounded_distance(draw.area, draw.settings.x, vec2<f32>(p) + 0.5);
-                coverage = u32(clamp(0.5 + d, 0.0, 1.0) * 255.0);
+                coverage = 255u - rounded(draw, vec2<f32>(p) + 0.5);
             }
             case 4u: {
                 let offset = draw.operation.z;
@@ -472,10 +491,15 @@ fn shade(position: vec2<u32>, tile: u32, base: u32) -> vec4<u32> {
                 argb = wallpaper_color(draw, p);
                 coverage = rounded(draw, vec2<f32>(p) + 0.5);
             }
+            case 15u: {
+                let pos = vec2<f32>(p) + 0.5;
+                argb = gradient_color(draw, pos);
+                let distance = rounded_distance(draw.area, draw.settings.x, pos);
+                coverage = u32(clamp(0.5 - distance, 0.0, 1.0) * 255.0);
+            }
             case 14u: {
                 argb = wallpaper_color(draw, p);
-                let distance = rounded_distance(draw.area, draw.settings.x, vec2<f32>(p) + 0.5);
-                coverage = u32(clamp(0.5 + distance, 0.0, 1.0) * 255.0);
+                coverage = 255u - rounded(draw, vec2<f32>(p) + 0.5);
             }
             default: {}
         }

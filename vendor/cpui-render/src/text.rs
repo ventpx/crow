@@ -101,6 +101,16 @@ pub struct Metrics {
     pub cap_height: f32,
 }
 
+impl Metrics {
+    /// Aligns a monospaced cell to whole physical pixels at the window scale.
+    pub fn on_pixel_grid(mut self, scale: f32) -> Self {
+        if scale.is_finite() && scale > 0.0 {
+            self.cell = (self.cell * scale).round().max(1.0) / scale;
+        }
+        self
+    }
+}
+
 /// Shear angle of synthesized italics, in degrees.
 pub(crate) const OBLIQUE_DEGREES: f32 = 10.0;
 

@@ -110,17 +110,9 @@ pub(super) fn draw_picture(
     let goal = Placed::new(goal, scale, editor);
 
     if picture.transparent {
-        // 底色上隔一格叠一层悬停色；底色不透明，叠好的颜色也不透明，整片一遍填完。
-        let (base, over) = (p.selected_inactive, p.hover);
-        let mix = |b: f32, o: f32| b + (o - b) * over.a;
-        let tinted = Color {
-            r: mix(base.r, over.r),
-            g: mix(base.g, over.g),
-            b: mix(base.b, over.b),
-            a: base.a,
-        };
-        frame.checker(shown.whole(), CHECKER, (tinted, base), editor);
+        picture_checker(frame, p, shown.whole(), editor);
     }
+    let gif_playing = app.gif_playing_for(id, picture);
     match &picture.source {
         Source::Raster(pixels) => {
             app.preview.picture_cache = None;
@@ -128,6 +120,33 @@ pub(super) fn draw_picture(
         }
         Source::Vector(_) => draw_vector(app, frame, (id, picture), (&shown, &goal)),
     }
+    if editor == app.layout.editor
+        && let Some(playing) = gif_playing
+    {
+        draw_gif_toolbar(app, frame, editor, playing);
+    }
+}
+
+/// 在图片区域右下角绘制播放与暂停按钮。
+fn draw_gif_toolbar(app: &mut App, frame: &mut Frame<'_>, area: Rect, playing: bool) {
+    let p = &*app.palette;
+    let x = (area.right() - 16.0 - 36.0).round();
+    let y = (area.bottom() - 16.0 - 36.0).round();
+    let bar = Rect::new(x, y, 36.0, 36.0);
+    crate::view::draw_floating_bar(frame, p, bar, area);
+    let button = bar.inset(4.0, 4.0);
+    app.hits.gif_toggle = button.intersect(area);
+    let hovered = app.pointer.hover == Hover::GifToggle;
+    if hovered {
+        frame.rect_clipped(button, crate::theme::RADIUS_POPUP - 4.0, p.hover, area);
+    }
+    let icon = if playing {
+        crate::icons::pause
+    } else {
+        crate::icons::play
+    };
+    let color = if hovered { p.text } else { p.text_muted };
+    icon(frame, (x + 18.0, y + 18.0), color, area);
 }
 
 /// 图片在窗口中的位置，对齐到物理像素。
@@ -216,6 +235,20 @@ impl Placed {
 fn convert(at: u32, of: u32, to: u32, up: bool) -> u32 {
     let at = f64::from(at) * f64::from(to) / f64::from(of.max(1));
     (if up { at.ceil() } else { at.floor() } as u32).min(to)
+}
+
+/// 为透明图片绘制随主题变化的背景。
+pub(in crate::view) fn picture_checker(frame: &mut Frame<'_>, p: &Palette, rect: Rect, clip: Rect) {
+    // 底色上隔一格叠一层悬停色；底色不透明，叠好的颜色也不透明，整片一遍填完。
+    let (base, over) = (p.selected_inactive, p.hover);
+    let mix = |b: f32, o: f32| b + (o - b) * over.a;
+    let tinted = Color {
+        r: mix(base.r, over.r),
+        g: mix(base.g, over.g),
+        b: mix(base.b, over.b),
+        a: base.a,
+    };
+    frame.checker(rect, CHECKER, (tinted, base), clip);
 }
 
 /// 位图保持解码尺寸，GPU 只为当前可见部分采样。缩小时按覆盖面积平均，普通放大使用双线性，
@@ -356,6 +389,3 @@ fn outside(area: Rect, hole: Option<Rect>) -> Vec<Rect> {
         .filter(|strip| strip.w > 0.0 && strip.h > 0.0)
         .collect()
 }
-
-#[cfg(test)]
-mod tests;

@@ -3,11 +3,13 @@
 [Desktop Entry]
 Type=Service
 MimeType=inode/directory;
-Actions=openInCrow;
+Actions=openIncrow;
 X-KDE-Priority=TopLevel
 
-[Desktop Action openInCrow]
+[Desktop Action openIncrow]
 Name=Open in crow
 Name[zh_CN]=在 crow 中打开
+Name[zh_TW]=在 crow 中開啟
+Name[zh_HK]=在 crow 中開啟
 Icon=crow
 Exec=crow %F

@@ -10,29 +10,28 @@ impl App {
     /// 画完。
     pub(in crate::app) fn terminal_input(&mut self, bytes: Vec<u8>) {
         self.track_terminal_image_input(&bytes);
-        let t = &mut self.terminal;
-        let (Some(client), Some(tab)) = (&t.client, t.tabs.get_mut(t.active)) else {
+        let Some(id) = self.terminal.tabs.get(self.terminal.active).map(|t| t.id) else {
             return;
         };
-        if tab.ended.is_some() || bytes.is_empty() {
+        if bytes.is_empty() {
             return;
         }
-        tab.typed = true;
-        tab.scroll = 0;
-        tab.scroll_frac = 0.0;
-        tab.jump = None;
-        let mut rest = bytes.len() as u64;
-        for chunk in bytes.chunks(INPUT_CHUNK) {
-            rest -= chunk.len() as u64;
-            client.send(&ToHelper::Input {
-                tab: tab.id,
-                bytes: chunk.to_vec(),
-                rest,
-            });
+        if self
+            .terminal
+            .held_input
+            .as_ref()
+            .is_some_and(|h| h.tab == id)
+        {
+            self.flush_held_terminal_input();
         }
-        if tab.credit_due {
-            tab.credit_due = false;
-            client.send(&ToHelper::Credit { tab: tab.id });
+        if !self.terminal.write_input(id, &bytes) {
+            return;
+        }
+        if let Some(tab) = self.terminal.tabs.get_mut(self.terminal.active) {
+            tab.typed = true;
+            tab.scroll = 0;
+            tab.scroll_frac = 0.0;
+            tab.jump = None;
         }
         self.request_redraw();
     }

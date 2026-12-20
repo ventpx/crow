@@ -141,6 +141,8 @@ pub(in crate::git) fn init_repo(root: &Path) {
             .output()
             .unwrap();
         assert!(out.status.success(), "{out:?}");
+        // 测试按字节比对检出结果，不受 Windows 上 Git 的自动换行转换影响。
+        append_config(dir, "[core]\n\tautocrlf = false\n");
     });
 }
 

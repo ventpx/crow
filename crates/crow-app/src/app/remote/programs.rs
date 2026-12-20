@@ -184,11 +184,26 @@ fn fetch(listed: &Listed) -> Result<Vec<u8>, String> {
     {
         return Ok(content);
     }
-    let content = download(listed)?;
+    let content = download(listed).map_err(|reason| offline_hint(listed, &name, &reason))?;
     if let Some(path) = &cached {
         store(path, &content);
     }
     Ok(content)
+}
+
+/// 下载 `listed` 失败（`reason`）时给用户看的说明：在能联网的电脑上取得这个程序，放进 Crow 查找
+/// 服务进程的目录（`name` 是放进去的文件名），即可离线连接。
+fn offline_hint(listed: &Listed, name: &str, reason: &str) -> String {
+    let url = server_url(&listed.system);
+    let dir = server_dirs().into_iter().next().unwrap_or_default();
+    crow_i18n::t!(
+        "workspace-remote-server-offline",
+        reason = reason,
+        url = url,
+        name = name,
+        dir = dir.display().to_string()
+    )
+    .to_string()
 }
 
 /// 在后台整理本机缓存的服务进程：删除其他版本的（见 [`prune`]）；`prefetch` 时（SSH 远程模块
