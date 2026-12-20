@@ -169,7 +169,7 @@ jobs:
           - name: Linux
             os: ubuntu-24.04
           - name: Windows
-            os: windows-2025
+            os: windows-2022
     steps:
       # On Windows, Git converts line endings to CRLF by default, which changes the language
       # bundles, shell scripts, and test samples; the tests compare LF.
