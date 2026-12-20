@@ -5,7 +5,13 @@
 //! 送回的按发出它的窗口（[`WindowKey`]），属于整个应用的事件交给当前窗口。每处理完一个事件，
 //! 本层统一办理跨窗口的事情：新建窗口、切到前台（[`Request`]）、同步设置、去掉关掉的窗口。
 
+mod plugin_runs;
+mod plugin_watch;
 mod quit;
+mod settings;
+pub use settings::{EditorRequest, LspSettingsAction};
+mod tab_windows;
+pub use tab_windows::MovingTab;
 mod theme_watch;
 
 use std::cell::{Cell, RefCell};
@@ -15,7 +21,6 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Instant;
 
-use cpui_render::FontSystem;
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopClosed, EventLoopProxy};
@@ -86,6 +91,21 @@ impl WindowProxy {
     }
 }
 
+/// 打开独立设置窗口时的目标位置。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsTarget {
+    /// 打开设置（如已打开则切到前台）。
+    Default,
+    /// 打开并切到指定分类页。
+    Page(crate::layout::SettingsPage),
+    /// 打开并定位到指定设置项。
+    Setting(crate::layout::Setting),
+    /// 打开并切到指定插件详情页。
+    Plugin(usize),
+    /// 打开「快捷键」页并直接开始编辑指定命令的快捷键。
+    Shortcut(crate::keymap::RowId),
+}
+
 /// 窗口要本层代做的事：新建窗口、切换到其他窗口等窗口自身无法完成的操作，先记录下来，
 /// 由 [`Crow`] 在处理完当前事件后执行。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,16 +114,33 @@ pub enum Request {
     NewWindow(Option<PathBuf>),
     /// 新建一个窗口并在其中打开指定文件。
     NewWindowFile(PathBuf),
+    /// 打开或聚焦全局单例的独立「设置」窗口。
+    OpenSettings(SettingsTarget),
+    /// 设置窗口撤销了某个（或全部）Git 仓库的信任，同步通知所有打开的编辑窗口立即生效。
+    GitUntrust(Option<PathBuf>),
+    /// 从独立设置窗口把语言服务器操作交给编辑窗口。
+    LspFromSettings(WindowKey, Option<WindowKey>, LspSettingsAction),
+    /// 从独立设置窗口把操作交给最近活跃的主编辑窗口（没有主编辑窗口时新建一个）。
+    InEditor(EditorRequest),
     /// 「打开」面板选中了不在本窗口目录中的文件，按 [`Crow::window_for`] 另选窗口打开它。
     OpenOutside(PathBuf),
     /// 新建一个窗口，把窗口 `.0` 交出的文档 `.1` 放进去；不能新建窗口时交还窗口 `.0`。
     MoveToNewWindow(WindowKey, Handoff),
+    /// 在来源窗口列出可接收所选文档的其他编辑器窗口。
+    PickTabWindow(WindowKey, Vec<crow_editor::DocumentId>),
+    /// 将来源窗口中仍然打开的文档移入目标窗口。
+    MoveTabs(WindowKey, WindowKey, Vec<MovingTab>),
     /// 启动时为上次开着的目录新建窗口：用该目录记下的大小和位置，不相对当前窗口错开。
     RestoreWindow(PathBuf),
     /// 把窗口 `.0` 切到前台（它开着要打开的目录）；有激活令牌 `.1` 时凭它切换（Wayland）。
     Focus(WindowKey, Option<String>),
     /// 窗口 `.0` 修改了最近列表（见 `App::change_recent`）：其他窗口做同样的修改。
     Recent(Option<WindowKey>, crate::app::RecentChange),
+    /// 通知其他窗口更新语言服务器项目的自动启动例外。
+    LspProjectsExcluded(Option<WindowKey>, Vec<PathBuf>),
+    /// 窗口 `.0` 中的安装命令在目录 `.1` 所在的主机上运行结束：其他窗口刷新查找程序所用的
+    /// `PATH`，并重新查找插件页的程序。
+    ProgramsInstalled(Option<WindowKey>, PathBuf),
     /// 文件或目录从 `.0` 移到了 `.1`（在一个窗口剪切、到另一个窗口粘贴）：各窗口里打开的
     /// 文件、最近的文件、文件树跟着更新。
     Moved(PathBuf, PathBuf),
@@ -212,6 +249,10 @@ pub struct Shared {
     pub(crate) lsp_asked: RefCell<std::collections::HashSet<String>>,
     /// 各窗口共用的语言服务器进程：每个根目录和命令只启动一个进程。
     pub(crate) lsp: Rc<RefCell<crate::app::lsp::Hub>>,
+    /// 各窗口共同使用的语言服务器许可。
+    pub(crate) lsp_policy: crate::app::lsp::Policy,
+    /// 各窗口共用的保存后命令运行记录。
+    pub(crate) plugin_save_runs: RefCell<crate::app::plugins::save_commands::SaveRuns>,
     /// 各窗口打开的目录；每处理完一个事件刷新一次。
     roots: RefCell<Vec<(WindowKey, PathBuf)>>,
     /// 各窗口加入工作区的附加目录；与 `roots` 一同刷新。
@@ -272,6 +313,11 @@ pub(crate) fn real_path(path: &Path) -> PathBuf {
 }
 
 impl Shared {
+    /// 首次从启动状态取得许可；之后所有窗口共用同一份内存状态。
+    pub(crate) fn lsp_policy(&self, state: &State) -> &RefCell<crow_config::LspState> {
+        self.lsp_policy.state(&state.lsp)
+    }
+
     /// 记下事件循环结束后进程以失败状态退出，例如 `--wait` 没有可等的标签。
     pub fn fail_on_exit(&self) {
         self.failed.set(true);
@@ -416,6 +462,8 @@ pub struct Crow {
     theme_watcher: Option<theme_watch::ThemeWatcher>,
     /// 上一次读取主题目录时的问题，内容不变时不重复提示。
     theme_problems: Vec<String>,
+    plugin_watcher: Option<plugin_watch::PluginWatch>,
+    plugin_catalog: Option<Arc<crate::app::plugins::PluginCatalog>>,
     /// 正在进行的退出：当前在问的窗口和还没问的窗口；没有在退出时为 `None`。
     quitting: Option<Quitting>,
     /// 现场已经记下、窗口已经隐藏，进程只在等语言服务器退出（见 [`Crow::leave_screen`]）。
@@ -425,6 +473,8 @@ pub struct Crow {
     launches: Option<(Listener, Option<AppLock>)>,
     /// 文件树中拖动的各项此刻经过的其他窗口（见 [`Request::DragOver`]）；没有时为 `None`。
     dragged_over: Option<WindowKey>,
+    /// 运行期间上一次记入状态文件的各窗口的目录，当前窗口的在最前（见 [`Crow::record_windows`]）。
+    recorded_windows: Vec<PathBuf>,
 }
 
 impl Crow {
@@ -446,10 +496,13 @@ impl Crow {
             template,
             theme_watcher: None,
             theme_problems: Vec::new(),
+            plugin_watcher: None,
+            plugin_catalog: None,
             quitting: None,
             left_screen: false,
             launches: None,
             dragged_over: None,
+            recorded_windows: Vec::new(),
         }
     }
 
@@ -528,8 +581,17 @@ impl Crow {
 
     /// 加入编号为 `key` 的窗口，接上共用的状态；第一个窗口同时是当前窗口。
     pub fn add(&mut self, key: WindowKey, mut app: App) {
+        if let Some(source) = self.active_key().and_then(|key| self.by_key(key)) {
+            app.config_notice(source.user_config_problems());
+        }
+        if app.plugins_enabled()
+            && let Some(catalog) = &self.plugin_catalog
+        {
+            app.receive_plugins(Some(Arc::clone(catalog)));
+        }
         app.link.key = Some(key);
         app.link.shared = Rc::clone(&self.shared);
+        self.shared.lsp_policy(&app.state);
         app.ask_on_quit = Arc::clone(&self.shared.ask_on_quit);
         (app.clipboard).share_writes(Arc::clone(&self.shared.clipboard_writes));
         self.active.get_or_insert(key);
@@ -585,8 +647,26 @@ impl Crow {
             .or(self.windows.first().map(|slot| slot.key))
     }
 
+    /// 最近活跃的主编辑窗口（排除独立设置窗口）；`visible_only` 为真时仅匹配未隐藏窗口。
+    pub(super) fn recent_editor_key(&self, visible_only: bool) -> Option<WindowKey> {
+        let active = self.active_key();
+        self.windows
+            .iter()
+            .filter(|slot| {
+                !slot.app.is_settings_window() && (!visible_only || !slot.app.window.hidden)
+            })
+            .max_by_key(|slot| (Some(slot.key) == active, slot.active_at))
+            .map(|slot| slot.key)
+    }
+
+    /// 最近活跃的主编辑窗口（含隐藏窗口）。
+    pub(super) fn active_editor_key(&self) -> Option<WindowKey> {
+        self.recent_editor_key(false)
+    }
+
     /// 处理完一个事件后的收尾：同步设置、移除已关闭的窗口、`--wait` 等待结束时开始退出、推进
-    /// 退出流程，最后刷新共用的状态。
+    /// 退出流程，最后刷新共用的状态。没有要本层做的事时记下开着的窗口（见
+    /// [`Self::record_windows`]）。
     ///
     /// 返回窗口要本层做的事，和是否该结束事件循环。
     fn settle(&mut self) -> (Vec<Request>, bool) {
@@ -613,6 +693,22 @@ impl Crow {
         // 变化。放下之后切到放下的窗口：移动前的确认、之后的操作都在那里进行。
         let mut dropped = None;
         requests.retain(|request| match request {
+            Request::LspProjectsExcluded(from, roots) => {
+                for slot in &mut self.windows {
+                    if Some(slot.key) != *from {
+                        slot.app.receive_lsp_project_exclusions(roots);
+                    }
+                }
+                false
+            }
+            Request::ProgramsInstalled(from, folder) => {
+                for slot in &mut self.windows {
+                    if Some(slot.key) != *from {
+                        slot.app.receive_programs_installed(folder);
+                    }
+                }
+                false
+            }
             Request::Recent(from, change) => {
                 for slot in &mut self.windows {
                     if Some(slot.key) != *from {
@@ -642,6 +738,10 @@ impl Crow {
             _ => true,
         });
         requests.extend(dropped.map(|key| Request::Focus(key, None)));
+        // 启动时恢复的窗口经请求建立：请求都做完后再记，不会只记下一部分窗口。
+        if requests.is_empty() && !exit {
+            self.record_windows();
+        }
         (requests, exit)
     }
 
@@ -697,6 +797,7 @@ impl Crow {
             }
             slot.config_rev = slot.app.store.config_rev;
         }
+        self.sync_plugin_watch();
     }
 
     /// 关掉（隐藏）的窗口在还有别的窗口时去掉：macOS 上只有最后一个窗口关掉时留着，点程序坞
@@ -705,7 +806,15 @@ impl Crow {
     /// 关掉之前目录的现场、未保存内容的备份都已记下，语言服务器的关闭握手由各窗口共用的
     /// [`Shared::lsp`] 完成。
     fn drop_closed(&mut self) {
-        if self.windows.iter().all(|slot| slot.app.window.hidden) {
+        // 独立设置窗口关闭后总是直接移除，不留在隐藏槽位里。
+        self.windows
+            .retain(|slot| !(slot.app.is_settings_window() && slot.app.window.hidden));
+        if self
+            .windows
+            .iter()
+            .filter(|slot| !slot.app.is_settings_window())
+            .all(|slot| slot.app.window.hidden)
+        {
             return;
         }
         self.windows.retain(|slot| !slot.app.window.hidden);
@@ -715,7 +824,12 @@ impl Crow {
     ///
     /// 每个事件之后都调用（包括鼠标移动），目录没变时不重建列表。
     fn refresh_shared(&mut self) {
-        self.shared.count.set(self.windows.len());
+        let editors = self
+            .windows
+            .iter()
+            .filter(|slot| !slot.app.is_settings_window())
+            .count();
+        self.shared.count.set(editors);
         let windows =
             || (self.windows.iter()).filter_map(|slot| Some((slot.key, slot.app.system_window()?)));
         let same = {
@@ -814,16 +928,28 @@ impl Crow {
                             app.open_path(&file);
                         }
                     }
+                    Request::OpenSettings(target) => {
+                        self.open_settings_window(event_loop, target);
+                    }
+                    Request::GitUntrust(target) => {
+                        for slot in &mut self.windows {
+                            if !slot.app.is_settings_window() {
+                                slot.app.apply_git_untrust(target.as_deref());
+                            }
+                        }
+                    }
+                    Request::LspFromSettings(settings, editor, action) => {
+                        self.lsp_from_settings(Some(event_loop), settings, editor, action);
+                    }
+                    Request::InEditor(request) => self.in_editor(event_loop, request),
                     Request::OpenOutside(file) => {
                         self.open_targets(event_loop, &[Target::path(file)], (&[], &[]), None);
                     }
                     Request::MoveToNewWindow(from, documents) => {
-                        // 不能新建窗口（临时打开）时放回原来的窗口，文档不会丢。
-                        let key = self.new_window(event_loop, None, None, true);
-                        if let Some(app) = self.by_key(key.unwrap_or(from)) {
-                            app.adopt_documents(documents.take());
-                        }
+                        self.move_to_new_window(event_loop, from, documents);
                     }
+                    Request::PickTabWindow(from, ids) => self.pick_tab_window(from, ids),
+                    Request::MoveTabs(from, to, tabs) => self.move_tabs(from, to, tabs),
                     Request::RestoreWindow(folder) => {
                         self.new_window(event_loop, Some(folder), None, false);
                     }
@@ -838,6 +964,8 @@ impl Crow {
                     }
                     // 已在 `settle` 里处理。
                     Request::Recent(..)
+                    | Request::LspProjectsExcluded(..)
+                    | Request::ProgramsInstalled(..)
                     | Request::Moved(..)
                     | Request::DragOver(..)
                     | Request::DropOn(..) => {}
@@ -1060,8 +1188,10 @@ impl Crow {
         }
         let key = match (&folder, &file) {
             (Some(folder), _) => self.shared.window_with(&root(folder), None),
-            (None, Some(file)) => (self.shared.window_containing(file)).or(self.active_key()),
-            (None, None) => self.active_key(),
+            (None, Some(file)) => {
+                (self.shared.window_containing(file)).or(self.active_editor_key())
+            }
+            (None, None) => self.active_editor_key(),
         };
         if let Some(key) = key {
             return Ok(key);
@@ -1084,8 +1214,9 @@ impl Crow {
     /// 满足 `keep` 的本机窗口，当前窗口优先，其次是最近成为当前窗口的。没有时返回 `None`。
     fn recent_local(&self, keep: impl Fn(&App) -> bool) -> Option<WindowKey> {
         let active = self.active_key();
-        let local =
-            (self.windows.iter()).filter(|slot| !slot.app.is_remote_window() && keep(&slot.app));
+        let local = (self.windows.iter()).filter(|slot| {
+            !slot.app.is_settings_window() && !slot.app.is_remote_window() && keep(&slot.app)
+        });
         let recent = local.max_by_key(|slot| (Some(slot.key) == active, slot.active_at));
         recent.map(|slot| slot.key)
     }
@@ -1093,7 +1224,7 @@ impl Crow {
     /// 什么都没开（见 [`App::is_blank`]）的窗口，当前窗口优先；没有时返回 `None`。
     fn blank_window(&self) -> Option<WindowKey> {
         let active = self.active_key();
-        let blank = |slot: &&Slot| slot.app.is_blank();
+        let blank = |slot: &&Slot| !slot.app.is_settings_window() && slot.app.is_blank();
         let blanks = self.windows.iter().filter(blank);
         blanks
             .min_by_key(|slot| Some(slot.key) != active)
@@ -1165,7 +1296,8 @@ impl Crow {
         });
         let (config, cascade, fonts) = from.unwrap_or_default();
         // 同一进程中新开的窗口复用来源窗口的字体和字形缓存，两者配置相同，无需重新加载。
-        let fonts = match fonts.map_or_else(|| FontSystem::new(&font_set(&config)), Ok) {
+        let fonts = match fonts.map_or_else(|| crate::app::new_font_system(&font_set(&config)), Ok)
+        {
             Ok(fonts) => fonts,
             Err(e) => {
                 eprintln!("crow: 无法初始化渲染：{e}");
@@ -1174,6 +1306,7 @@ impl Crow {
         };
         let mut editor = Editor::default();
         editor.tab_width = config.tab_width.unwrap_or(editor.tab_width);
+        editor.set_indent_defaults(config.insert_spaces, config.tab_width);
         let (key, proxy) = self.reserve();
         let mut app = App::new(editor, proxy, Bench::off(), config, fonts, template.themes);
         app.watch_git_output();
@@ -1184,13 +1317,15 @@ impl Crow {
             .map(State::load_from)
             .unwrap_or_default();
         app.vim_restore_history();
-        app.git.commit.set_flat(!app.state.commit_tree);
+        app.git.commit.set_flat(!app.git_commit_tree_on());
         let sort = crate::app::CommitSort::from_key(&app.state.commit_sort);
         app.git.commit.set_sort(sort);
         app.restore_panel_width();
         app.editor.diff_unified = app.config.diff_inline == Some(true);
         (app.editor).set_align_columns(app.config.align_columns != Some(false));
+        (app.editor).set_render_controls(app.render_control_characters());
         app.editor.diff_collapse = app.config.diff_collapse_unchanged != Some(false);
+        app.editor.diff_indent_heuristic = app.config.diff_indent_heuristic != Some(false);
         app.apply_preview_state();
         app.store.state_path = template.state_path;
         app.backup.root = template.backup_root;
@@ -1211,8 +1346,10 @@ impl Crow {
 
     /// 各窗口下一次要醒来的时刻里最早的一个。
     fn next_wake(&mut self) -> Option<Instant> {
+        let lsp = self.shared.lsp.borrow_mut().stop_idle(Instant::now());
+        self.deliver_lsp();
         let wakes = self.windows.iter_mut().filter_map(|slot| slot.app.tick());
-        wakes.min()
+        wakes.chain(lsp).min()
     }
 }
 
@@ -1221,6 +1358,7 @@ impl ApplicationHandler<Envelope> for Crow {
         for slot in &mut self.windows {
             slot.app.resumed(event_loop);
         }
+        self.sync_plugin_watch();
         self.after_event(event_loop);
     }
 
@@ -1247,6 +1385,12 @@ impl ApplicationHandler<Envelope> for Crow {
                     slot.app.request_redraw();
                 }
             }
+            // Windows 的每个窗口都会收到系统广播，门户则只发一次。
+            UserEvent::SystemThemeChanged(theme) if cfg!(windows) => {
+                if let Some(app) = self.recipient(envelope.to) {
+                    app.system_theme_changed(theme);
+                }
+            }
             UserEvent::SystemThemeChanged(theme) => {
                 for slot in &mut self.windows {
                     slot.app.system_theme_changed(theme);
@@ -1259,6 +1403,12 @@ impl ApplicationHandler<Envelope> for Crow {
             }
             // 语言服务器由各窗口共用：取出事件后在收尾时交给各窗口。
             UserEvent::Lsp(wake) => self.shared.lsp.borrow_mut().drain(Some(wake)),
+            UserEvent::LspInstallChecked(result) => self.lsp_install_checked(envelope.to, &result),
+            UserEvent::PluginCommandFinished(done) => {
+                self.plugin_command_finished(event_loop, envelope.to, done);
+            }
+            UserEvent::PluginsLoaded(started, catalog) => self.apply_plugins(started, catalog),
+            UserEvent::RefreshPlugins => self.refresh_plugin_watch(),
             UserEvent::ThemesLoaded(started, loaded) => {
                 let (themes, problems) = *loaded;
                 self.apply_theme_reload(started, themes, problems);

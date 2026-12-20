@@ -3,11 +3,13 @@
 [Desktop Entry]
 Type=Service
 MimeType=text/plain;
-Actions=openWithCrow;
+Actions=openWithcrow;
 X-KDE-Priority=TopLevel
 
-[Desktop Action openWithCrow]
+[Desktop Action openWithcrow]
 Name=Open with crow
 Name[zh_CN]=通过 crow 打开
+Name[zh_TW]=透過 crow 開啟
+Name[zh_HK]=透過 crow 開啟
 Icon=crow
 Exec=crow %F

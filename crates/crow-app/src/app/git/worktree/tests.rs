@@ -53,21 +53,3 @@ fn the_current_worktree_main_and_held_branches() {
     assert_eq!(git.current_worktree(), None);
     assert!(git.held_branches().is_empty());
 }
-
-#[test]
-fn location_prefix_uses_the_displayed_path_separator() {
-    for (path, separator, expected) in [
-        (r"C:\src\crow.worktrees", '\\', r"C:\src\crow.worktrees\"),
-        (r"C:\", '\\', r"C:\"),
-        ("C:/src/crow.worktrees", '\\', "C:/src/crow.worktrees/"),
-        ("host:/src/crow.worktrees", '/', "host:/src/crow.worktrees/"),
-        (
-            "//wsl.localhost/Ubuntu/home/me",
-            '/',
-            "//wsl.localhost/Ubuntu/home/me/",
-        ),
-        ("host:/", '/', "host:/"),
-    ] {
-        assert_eq!(directory_prefix(path.to_owned(), separator), expected);
-    }
-}

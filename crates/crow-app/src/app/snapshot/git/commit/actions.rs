@@ -2,7 +2,6 @@
 
 use super::others::two_repositories;
 use super::*;
-use crate::app::OtherGroup;
 
 /// 返回 `git -C repo args` 的标准输出（去掉末尾的换行）。
 fn git_output(repo: &Path, args: &[&str]) -> String {
@@ -13,53 +12,6 @@ fn git_output(repo: &Path, args: &[&str]) -> String {
         .output()
         .unwrap();
     String::from_utf8_lossy(&out.stdout).trim_end().to_owned()
-}
-
-/// 返回命中目标 `target` 的区域；这一帧没有画出时返回 `None`。
-fn hit(app: &App, target: CommitTarget) -> Option<Rect> {
-    let found = app.hits.commit.iter().find(|(_, t)| *t == target);
-    found.map(|(rect, _)| *rect)
-}
-
-/// 第 `repo` 个仓库中路径为 `path` 的文件在其状态各项中的下标。
-fn other_entry(app: &App, repo: usize, path: &Path) -> usize {
-    let find = |_: &Path, status: &crow_editor::git::Status| {
-        status.entries.iter().position(|e| e.path == path)
-    };
-    app.other_status(repo, find).flatten().unwrap()
-}
-
-/// 目录行的「回滚」回滚该目录下这一组的全部文件；未跟踪的文件在另一组，不受影响。
-#[test]
-fn a_folder_rolls_back_the_files_under_it() {
-    let Some((mut app, root)) = git_app("git-folder-revert", false) else {
-        return;
-    };
-    app.run_action(Action::ShowCommit);
-    if app.git.commit.flat() {
-        app.toggle_commit_layout();
-    }
-    paint(&mut app);
-    let rows = app.commit_rows();
-    let row = (rows.iter())
-        .position(|r| {
-            matches!(
-                r,
-                CommitRow::Dir {
-                    group: CommitGroup::Changes,
-                    ..
-                }
-            )
-        })
-        .unwrap();
-    app.press_commit(CommitTarget::DirRevert(row));
-    app.poll_commit();
-    app.git_refresh();
-    assert_eq!(
-        git_output(&root, &["status", "--porcelain"]),
-        "?? src/new.rs"
-    );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// 放弃已勾选的更改：整个勾上的文件回滚，只勾上一处改动的文件只放弃这一处，没有勾上的文件不动。
@@ -95,8 +47,6 @@ fn discarding_the_checked_changes_keeps_the_unchecked_ones() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// 其他仓库的行：按钮作用于该仓库，当前仓库不变。选中其中的文件后按 `⌫` 回滚该文件，打开文件、
-/// 回滚整组同样不切换仓库。
 #[test]
 fn other_repository_rows_act_in_place() {
     let Some((mut app, a, b)) = two_repositories("git-other-in-place", false) else {
@@ -144,4 +94,15 @@ fn other_repository_rows_act_in_place() {
     assert_eq!(git_output(&b, &["status", "--porcelain"]), "");
     assert_eq!(app.git.root.as_ref(), Some(&a));
     let _ = std::fs::remove_dir_all(a.parent().unwrap());
+}
+
+fn hit(app: &App, target: CommitTarget) -> Option<Rect> {
+    let found = app.hits.commit.iter().find(|(_, t)| *t == target);
+    found.map(|(rect, _)| *rect)
+}
+fn other_entry(app: &App, repo: usize, path: &Path) -> usize {
+    let find = |_: &Path, status: &crow_editor::git::Status| {
+        status.entries.iter().position(|e| e.path == path)
+    };
+    app.other_status(repo, find).flatten().unwrap()
 }

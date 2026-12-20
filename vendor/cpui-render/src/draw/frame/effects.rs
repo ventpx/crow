@@ -3,6 +3,59 @@
 use crate::draw::canvas::IRect;
 use crate::{Color, Frame, Rect};
 
+/// A color at a fractional position along a gradient.
+#[derive(Clone, Copy)]
+pub struct ColorStop {
+    color: Color,
+    at: f32,
+}
+
+impl ColorStop {
+    /// Creates a stop at a position from zero to one.
+    pub const fn new(color: Color, at: f32) -> Self {
+        Self { color, at }
+    }
+}
+
+/// Direction of a gradient fill.
+pub enum GradientShape {
+    /// Angle in degrees, clockwise from the top.
+    Linear(f32),
+}
+
+impl Frame<'_> {
+    /// Fills a rounded rectangle with stops in increasing order, within the given clip.
+    pub fn fill_gradient(
+        &mut self,
+        rect: Rect,
+        radius: f32,
+        shape: GradientShape,
+        stops: &[ColorStop],
+        clip: Rect,
+    ) {
+        if stops.is_empty() || rect.w <= 0.0 || rect.h <= 0.0 {
+            return;
+        }
+        let GradientShape::Linear(angle) = shape;
+        let (sin, cos) = angle.to_radians().sin_cos();
+        let area = super::gpu_rect(self.area(rect));
+        let clip = super::gpu_rect(self.clip(clip));
+        let opacity = self.opacity;
+        let toward = self.toward;
+        let colors = stops.iter().map(|stop| {
+            let mut color = stop.color;
+            if let Some((base, k)) = toward {
+                color.r = base.r + (color.r - base.r) * k;
+                color.g = base.g + (color.g - base.g) * k;
+                color.b = base.b + (color.b - base.b) * k;
+            }
+            [stop.at.to_bits(), color.alpha(color.a * opacity).argb()]
+        });
+        self.gpu
+            .gradient(area, clip, radius * self.scale, [sin, -cos], colors);
+    }
+}
+
 /// Pixels copied from a frame by [`Frame::capture`], to draw again without repainting them.
 ///
 /// A capture of a whole window is over 10 MB on a 2× display, so it is not `Clone`.
@@ -189,7 +242,9 @@ impl Frame<'_> {
     /// # });
     /// ```
     pub fn restore(&mut self, capture: &Capture, tint: Color) {
-        if capture.scale == self.scale && let Some(gpu) = &capture.gpu {
+        if capture.scale == self.scale
+            && let Some(gpu) = &capture.gpu
+        {
             let tint = self.faded(tint);
             self.gpu.restore(gpu, tint.argb());
         }
@@ -215,7 +270,9 @@ impl Frame<'_> {
     /// # });
     /// ```
     pub fn blend(&mut self, capture: &Capture, radius: f32, opacity: f32, scale: f32) {
-        if capture.scale == self.scale && let Some(gpu) = &capture.gpu {
+        if capture.scale == self.scale
+            && let Some(gpu) = &capture.gpu
+        {
             let radius = radius * self.scale;
             self.gpu.blend(gpu, opacity, scale, radius);
         }

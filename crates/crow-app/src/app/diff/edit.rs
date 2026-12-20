@@ -22,7 +22,70 @@ pub(super) struct DeferredEdits {
 }
 
 impl App {
-    /// 文档 `index` 在后台读好：右侧跟随它的差异标签重新比较，等它读好的替换随之执行。
+    /// 仅供差异使用、关闭指定标签后不再被任何视图引用的源文档。
+    pub(in crate::app) fn unused_diff_documents(&self, closing: &[DocumentId]) -> Vec<DocumentId> {
+        let mut sources = self.editor.documents[self.editor.tab_count()..]
+            .iter()
+            .filter(|doc| !self.editor.has_tab(doc.id) && !closing.contains(&doc.id))
+            .filter_map(|doc| Some((doc.path.as_deref()?, doc.id)))
+            .collect::<std::collections::HashMap<_, _>>();
+        if sources.is_empty() {
+            return Vec::new();
+        }
+        let remains = |id| !closing.contains(&id) || self.editor.panes.elsewhere(id);
+        for doc in &self.editor.documents {
+            if remains(doc.id)
+                && let Some(view) = doc.diff.as_deref()
+            {
+                for side in [LEFT, RIGHT] {
+                    if let Some(path) = view.editable_path(side) {
+                        sources.remove(path);
+                    }
+                }
+            }
+        }
+        if let Some(tab) = self.combined_tab().filter(|tab| remains(tab.doc)) {
+            for section in &tab.sections {
+                if section.kind != DiffKind::Staged {
+                    sources.remove(section.path.as_path());
+                }
+            }
+        }
+        self.editor
+            .documents
+            .iter()
+            .filter(|doc| {
+                doc.path
+                    .as_deref()
+                    .is_some_and(|path| sources.get(path) == Some(&doc.id))
+            })
+            .map(|doc| doc.id)
+            .collect()
+    }
+
+    /// 替换差异预览会放弃原视图。仍有修改的文档成为普通标签，以便继续编辑和保存。
+    pub(in crate::app) fn release_unused_diff_documents(&mut self) {
+        if self.closing_pending() {
+            return;
+        }
+        let mut clean = Vec::new();
+        for id in self.unused_diff_documents(&[]) {
+            if let Some(index) = self.editor.index_of(id) {
+                if self.editor.documents[index].is_dirty()
+                    || self.editor.documents[index].is_pending()
+                {
+                    self.editor.bring(index);
+                } else {
+                    clean.push(id);
+                }
+            }
+        }
+        if !clean.is_empty() {
+            self.remove_tabs(&clean);
+        }
+    }
+
+    /// 源文档读好后刷新相关差异，并执行仍对应当前选区的待处理输入。
     pub(in crate::app) fn diff_source_loaded(&mut self, index: usize) {
         let Some(path) = self
             .editor
@@ -32,8 +95,24 @@ impl App {
         else {
             return;
         };
+        let selection = self.diff.edit_after_load.as_ref().and_then(|pending| {
+            let active = self.editor.active().filter(|doc| doc.id == pending.tab)?;
+            let view = active.diff.as_deref()?;
+            let read = view.read_selection?;
+            (view.editable_path(read.side) == Some(path.as_path())
+                && (view.file_pair.is_none()
+                    || self.editor.documents[index].text().rope()
+                        == Some(&view.side(read.side).text)))
+            .then_some(read)
+        });
         let tabs: Vec<DocumentId> = (self.editor.documents.iter())
-            .filter(|d| d.diff.as_deref().and_then(|v| v.new.path.as_deref()) == Some(&path))
+            .filter(|d| {
+                d.diff.as_deref().is_some_and(|view| {
+                    [LEFT, RIGHT]
+                        .iter()
+                        .any(|&side| view.editable_path(side) == Some(path.as_path()))
+                })
+            })
             .map(|d| d.id)
             .collect();
         for id in tabs {
@@ -50,6 +129,23 @@ impl App {
         match self.diff.edit_after_load.take() {
             Some(pending) if pending.path == path => {
                 self.with_active_loaded_diff(pending.tab, &path, |app| {
+                    let Some(view) = app
+                        .editor
+                        .active_mut()
+                        .and_then(|doc| doc.diff.as_deref_mut())
+                    else {
+                        return;
+                    };
+                    if let Some(read) = selection {
+                        view.read_selection = Some(read);
+                    } else if view.file_pair.is_some()
+                        || view
+                            .read_selection
+                            .and_then(|read| view.editable_path(read.side))
+                            != Some(path.as_path())
+                    {
+                        return;
+                    }
                     for edit in pending.edits {
                         if app.editor.active().map(|doc| doc.id) != Some(pending.tab) {
                             break;
@@ -96,12 +192,16 @@ impl App {
             return;
         }
         let apply_if_current = |app: &mut App| {
-            let active_file = app
+            let matches = app
                 .editor
                 .active()
                 .and_then(|doc| doc.diff.as_deref())
-                .and_then(|view| view.new.path.as_deref());
-            if active_file == Some(path) {
+                .is_some_and(|view| {
+                    [LEFT, RIGHT]
+                        .iter()
+                        .any(|&side| view.editable_path(side) == Some(path))
+                });
+            if matches {
                 apply(app);
             }
         };
@@ -112,7 +212,7 @@ impl App {
         }
     }
 
-    /// 光标在差异右侧时把按键交给右侧的文档，返回是否已处理。
+    /// 把按键交给光标所在侧的文档，返回是否已处理。
     pub(in crate::app) fn diff_edit_key(&mut self, event: &EditorKey, cmd: bool) -> bool {
         if *event.key == Key::Named(NamedKey::Escape) {
             let Some(view) = self.editor.active_mut().and_then(|d| d.diff.as_deref_mut()) else {
@@ -122,8 +222,8 @@ impl App {
                 self.request_redraw();
                 return true;
             }
-            if view.editing {
-                view.editing = false;
+            if view.editing.is_some() {
+                view.editing = None;
                 self.request_redraw();
                 return true;
             }
@@ -147,7 +247,7 @@ impl App {
             .is_some()
     }
 
-    /// 光标在差异右侧时把输入法提交的文字交给右侧的文档，返回是否已处理。
+    /// 把输入法提交的文字交给光标所在侧的文档，返回是否已处理。
     pub(in crate::app) fn diff_edit_text(&mut self, text: &str) -> bool {
         // 「未提交的更改」：交给当前段；没有当前段时不写进标签（它下面是一个空文档）。
         if self.combined_active() {
@@ -168,6 +268,25 @@ impl App {
     /// 参与转发的命令由 [`Action::edits_in_diff`] 判定；返回 `None` 表示该命令不由右侧处理。
     pub(in crate::app) fn diff_edit_action(&mut self, action: Action) -> Option<bool> {
         use Action::*;
+        if matches!(action, Save | SaveWithoutFormatting)
+            && let Some(view) = self.editor.active().and_then(|doc| doc.diff.as_deref())
+        {
+            let side = view
+                .editing
+                .or_else(|| view.read_caret().map(|(side, _)| side));
+            let path = match side {
+                Some(side) => view.editable_path(side),
+                None if view.file_pair.is_none() => view.editable_path(RIGHT),
+                None => None,
+            };
+            if let Some(id) = path
+                .and_then(|path| self.file_compare_document(path))
+                .map(|doc| doc.id)
+            {
+                self.save_tab(id, action == SaveWithoutFormatting);
+            }
+            return Some(true);
+        }
         // 只读一侧有选区时：复制选中的内容，全选则选中该侧的全部内容。
         if let Some(view) = self.editor.active_mut().and_then(|d| d.diff.as_deref_mut())
             && let Some(selection) = view.read_selection
@@ -215,17 +334,20 @@ impl App {
         self.in_diff_source(|app| app.run_action(action))
     }
 
-    /// 右侧文件仍在读取时维护输入次序，读取完成后重新交给差异编辑区。
+    /// 源文件仍在读取时维护输入次序，读取完成后重新交给差异编辑区。
     fn keep_input_until_loaded(&mut self, input: impl FnOnce() -> DiffInput) -> bool {
         let Some(tab) = self.editor.active() else {
             return false;
         };
-        let Some(view) = tab.diff.as_deref().filter(|view| {
-            !view.editing && matches!(view.read_selection, Some(s) if s.side == RIGHT)
-        }) else {
+        let Some(view) = tab.diff.as_deref().filter(|view| view.editing.is_none()) else {
             return false;
         };
-        let (tab, Some(path)) = (tab.id, view.new.path.clone()) else {
+        let (tab, Some(path)) = (
+            tab.id,
+            view.read_selection
+                .and_then(|read| view.editable_path(read.side))
+                .map(Path::to_owned),
+        ) else {
             return false;
         };
         if !self
@@ -252,30 +374,28 @@ impl App {
         true
     }
 
-    /// 差异 `index` 右侧的文件是否已在编辑器中打开并读好。
-    pub(super) fn diff_source_open(&mut self, index: usize) -> bool {
+    /// 差异 `index` 的 `side` 侧是否已有可编辑的源文档。
+    pub(super) fn diff_source_open(&mut self, index: usize, side: usize) -> bool {
         let path = (self.editor.documents.get(index))
             .and_then(|d| d.diff.as_deref())
-            .and_then(|v| v.new.path.clone());
-        path.is_some_and(|path| self.diff_source(&path, false).is_some())
+            .and_then(|view| view.editable_path(side).map(Path::to_owned));
+        path.and_then(|path| self.diff_source(&path, false))
+            .is_some_and(|index| self.editor.documents[index].text_editable())
     }
 
-    /// 在只读光标处开始编辑：打开右侧文件，并把只读的选区放到文档中的相同位置。
-    ///
-    /// 在输入文字、编辑按键和修改文字的命令之前调用：在差异中点击、选择、查找与跳转都不打开
-    /// 文件，用户开始修改时才打开。光标不在可编辑的右侧或文件无法打开时不做任何操作。
+    /// 在只读光标处开始编辑：按需加载源文档，并恢复该侧的选区。
     pub(in crate::app) fn edit_at_read_caret(&mut self) {
         let Some(view) = self.editor.active().and_then(|d| d.diff.as_deref()) else {
             return;
         };
-        let (Some(read), Some(path), false) = (
-            view.read_selection.filter(|s| s.side == RIGHT),
-            view.new.path.clone(),
-            view.editing,
-        ) else {
+        let (Some(read), None) = (view.read_selection, view.editing) else {
             return;
         };
-        let text = &view.new.text;
+        let Some(path) = view.editable_path(read.side).map(Path::to_owned) else {
+            return;
+        };
+        let text = &view.side(read.side).text;
+        let shown = view.file_pair.as_ref().map(|_| text.clone());
         let line_col = |pos: usize| {
             let pos = pos.min(text.len_chars());
             let line = text.char_to_line(pos);
@@ -285,6 +405,15 @@ impl App {
         let Some(source) = self.diff_source(&path, true) else {
             return;
         };
+        if let Some(shown) = shown
+            && self.editor.documents[source].text().rope() != Some(&shown)
+        {
+            if let Some(index) = self.editor.active {
+                self.sync_file_pair(index, true);
+            }
+            self.flash(t!("editor-compare-changed"));
+            return;
+        }
         let doc = &mut self.editor.documents[source];
         let at = |(line, col)| doc.text().line_col_to_pos(line, col);
         let selection = Selection::new(at(anchor), at(head));
@@ -292,14 +421,13 @@ impl App {
         doc.selection = selection;
         doc.goal_cell = None;
         if let Some(view) = self.editor.active_mut().and_then(|d| d.diff.as_deref_mut()) {
-            view.editing = true;
+            view.editing = Some(read.side);
             view.read_selection = None;
         }
     }
 }
 
-/// 光标是右侧的只读光标时，命令 `action` 是否先打开右侧的文件：修改文字与添加光标的命令打开，
-/// 保存、撤销、复制、全选以及只移动光标或改变选区的命令不打开。
+/// 是否要在只读光标处先加载源文档，以修改文字或添加光标。
 fn opens_file(action: Action) -> bool {
     use Action::*;
     !matches!(
@@ -317,6 +445,7 @@ fn opens_file(action: Action) -> bool {
             | SelectParagraphDown
             | ExpandSelection
             | ShrinkSelection
+            | SelectLine
             | RemoveSecondaryCursors
             | CursorUndo
             | CursorRedo

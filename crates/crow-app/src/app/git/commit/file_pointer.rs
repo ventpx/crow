@@ -2,13 +2,13 @@
 
 use super::*;
 use crate::app::DOUBLE_CLICK;
-use crate::app::git::diffs::{DiffKind, Target};
+
 use crate::app::workspace::tree_drag::DRAG_THRESHOLD;
 
 #[derive(PartialEq, Eq)]
 pub(super) enum FileSource {
     Current(Option<CommitGroup>),
-    Other(PathBuf, DiffKind),
+    Other(PathBuf, Option<CommitGroup>),
 }
 
 #[derive(PartialEq, Eq)]
@@ -33,7 +33,7 @@ pub(in crate::app) struct FilePointer {
 
 impl App {
     pub(super) fn press_commit_file(&mut self, path: PathBuf, source: FileSource) {
-        self.focus = Focus::CommitList;
+        self.set_focus(Focus::CommitList);
         let row = FileRow { path, source };
         let (x, y) = self.pointer.mouse;
         let previous = self.git.commit.file_pointer.pending.take();
@@ -66,9 +66,7 @@ impl App {
             if (x - press.origin.0).hypot(y - press.origin.1) < DRAG_THRESHOLD {
                 return false;
             }
-            let paths = if matches!(press.row.source, FileSource::Current(_))
-                && self.commit_is_selected(&press.row.path)
-                && self.commit_multi_selected()
+            let paths = if self.commit_is_selected(&press.row.path) && self.commit_multi_selected()
             {
                 self.commit_selection()
             } else {
@@ -96,14 +94,18 @@ impl App {
         let row = press.row;
         match &row.source {
             FileSource::Current(group) => self.mark_commit_file(&row.path, *group),
-            FileSource::Other(root, _) => {
-                self.git.commit.clear_selection();
-                self.git.commit.other_selected = Some((root.clone(), row.path.clone()));
+            FileSource::Other(root, group) => {
+                self.scope_commit_selection(Some(root));
+                let commit = &mut self.git.commit;
+                commit.marked.clear();
+                commit.anchor = Some(row.path.clone());
+                commit.selected = Some(row.path.clone());
+                commit.cursor = group.map(|g| (row.path.clone(), g));
             }
         }
         if press.double && self.may_be_file(&row.path) {
             self.open_path(&row.path);
-            self.focus = Focus::Editor;
+            self.set_focus(Focus::Editor);
         } else {
             self.git.commit.file_pointer.pending = Some((row, press.until));
         }
@@ -122,22 +124,18 @@ impl App {
         }
         match row.source {
             FileSource::Current(_)
-                if self.git.commit.selected.as_ref() == Some(&row.path)
+                if self.git.commit.selection_root.is_none()
+                    && self.git.commit.selected.as_ref() == Some(&row.path)
                     && self.commit_selected_row(&row.path).is_some() =>
             {
                 self.git_preview_changes(&row.path);
             }
-            FileSource::Other(root, kind)
-                if self
-                    .git
-                    .commit
-                    .other_selected
-                    .as_ref()
-                    .is_some_and(|(r, p)| *r == root && *p == row.path)
-                    && self.other_selection().is_some() =>
+            FileSource::Other(root, _)
+                if self.commit_selection_root() == Some(root.as_path())
+                    && self.git.commit.selected.as_ref() == Some(&row.path)
+                    && self.commit_selection().contains(&row.path) =>
             {
-                self.git.preview_seq += 1;
-                self.fetch_diff(&row.path, Target::Preview(self.git.preview_seq), kind);
+                self.preview_commit_selection(row.path);
             }
             _ => {}
         }

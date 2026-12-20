@@ -18,17 +18,17 @@ impl App {
 }
 
 impl App {
-    /// 测试用：模拟已发出的比较在打开冲突文件之后才送达。
     pub(in crate::app) fn deliver_delayed_preview(&mut self, root: &Path, path: &Path, seq: u64) {
         let git = self.git.tool.get().unwrap();
         let view = prepare(
             &git,
             root,
-            path,
+            (path, None),
             self.editor_snapshot(path).unwrap(),
             None,
             DiffKind::Whole,
             &self.editor.folder_links(),
+            true,
         );
         assert!(view.as_ref().is_ok_and(|view| !view.is_identical()));
         self.git

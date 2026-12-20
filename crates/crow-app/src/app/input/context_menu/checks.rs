@@ -11,7 +11,7 @@ use super::*;
 
 impl App {
     /// 是否给菜单项 `command` 打勾；系统菜单和测试使用。
-    #[cfg(any(test, target_os = "macos"))]
+    #[cfg(any(all(test, unix), target_os = "macos"))]
     pub(in crate::app) fn menu_checked(&self, command: MenuCommand) -> bool {
         self.menu_check(command) == Some(true)
     }
@@ -34,12 +34,31 @@ impl App {
         if let Some(&MenuTarget::LspServer(id, slot)) = target {
             return Some(self.lsp_menu_checked(id, slot, command));
         }
+        if let Some(&MenuTarget::CodeLanguage(at)) = target {
+            // 开围栏上写的那一种语言打勾；显式写着 `text`、`plaintext`、`txt` 时「纯文本」同样打勾。
+            let info = self.code_language_at(at);
+            let current = info.as_deref().and_then(crow_syntax::fence);
+            return Some(match command {
+                MenuCommand::UsePlainText => info.as_deref().is_some_and(|s| {
+                    s.is_empty()
+                        || s.eq_ignore_ascii_case("text")
+                        || s.eq_ignore_ascii_case("plaintext")
+                        || s.eq_ignore_ascii_case("txt")
+                }),
+                MenuCommand::UseLanguage(i) => current.is_some_and(|c| {
+                    crow_syntax::languages()
+                        .get(i)
+                        .is_some_and(|l| l.id == c.id)
+                }),
+                _ => false,
+            });
+        }
         if let Some(MenuTarget::DefaultLanguage) = target {
             let chosen = self.default_language().map(|language| language.id);
             return Some(match command {
                 MenuCommand::UsePlainText => chosen.is_none(),
                 MenuCommand::UseLanguage(i) => {
-                    chosen.is_some() && crow_syntax::languages().get(i).map(|l| l.id) == chosen
+                    chosen.is_some() && self.editor.languages().get(i).map(|l| l.id) == chosen
                 }
                 _ => false,
             });
@@ -66,8 +85,14 @@ impl App {
         if let MenuCommand::LogColumn(column) = command {
             return Some(self.log_column_shown(column));
         }
-        if let Some(on) = self.log_filter_checked(command) {
-            return Some(on);
+        if command == MenuCommand::LogFirstParent {
+            return Some(self.log_view().is_some_and(|v| v.query.first_parent));
+        }
+        if let MenuCommand::LogSince(days) = command {
+            return Some(
+                self.log_view()
+                    .is_some_and(|v| v.query.since_days.unwrap_or(0) == days),
+            );
         }
         if command == MenuCommand::CommitAmend {
             return Some(self.git.commit.amend);
@@ -111,21 +136,12 @@ impl App {
         if command == MenuCommand::MarkdownLineNumbers {
             return Some(self.markdown_line_numbers_on());
         }
-        // 日志的作者筛选：现在用着的那一项。
-        let query = self.log_view().map(|v| &v.query);
         if let MenuCommand::FormRemote(i) = command {
             return Some(self.form_remote_chosen(i));
         }
         if let MenuCommand::StatusPlace(i) = command {
             return Some(self.location_places().get(i).is_some_and(|p| p.current));
         }
-        if let (MenuCommand::LogAuthor(i), Some(q)) = (command, query) {
-            return Some(match i.checked_sub(1) {
-                None => q.authors.is_empty(),
-                Some(i) => (self.git.log.authors.get(i)).is_some_and(|a| q.authors.contains(a)),
-            });
-        }
-
         // 状态栏的缩进、行尾、编码、语言菜单：当前使用的那一种。
         let status_doc = match &self.overlays.context_menu {
             Some(ContextMenu {
@@ -152,7 +168,7 @@ impl App {
                             .is_some_and(|(e, _)| *e == doc.encoding.choice())
                 }
                 MenuCommand::ReopenHex => doc.hex.is_some(),
-                MenuCommand::UseLanguage(i) => (crow_syntax::languages().get(i))
+                MenuCommand::UseLanguage(i) => (self.editor.languages().get(i))
                     .is_some_and(|l| std::ptr::eq(*l, doc.highlighter.language())),
                 MenuCommand::UsePlainText => doc.highlighter.language().id == "text",
                 _ => false,
@@ -176,7 +192,18 @@ impl App {
         let configured = tool.and_then(|(task, id)| self.configured_command(None, task, id));
         let configured = configured.map(String::as_str);
         Some(match command {
-            MenuCommand::SkipOnSave(i) => crow_syntax::languages().get(i).is_some_and(|l| {
+            MenuCommand::PickSearchHistory(index) => {
+                let current = match target {
+                    Some(MenuTarget::SearchHistory(true)) => self.panels.global.query.text(),
+                    _ => self.bars.find.input.text(),
+                };
+                self.state
+                    .search_history
+                    .get(index)
+                    .is_some_and(|q| q == current)
+            }
+            MenuCommand::PluginPick(index) => return self.discover_checked(index),
+            MenuCommand::SkipOnSave(i) => self.editor.languages().get(i).is_some_and(|l| {
                 self.config
                     .format_on_save_exclude
                     .iter()
@@ -187,6 +214,27 @@ impl App {
                     == Some(&self.config.language.unwrap_or_default())
             }
             MenuCommand::NamedTheme(dark, i) => self.theme_slot(dark) == i,
+            MenuCommand::PluginChoice(index) => match target {
+                Some(MenuTarget::PluginChoice(row)) => self
+                    .plugin_setting(*row)
+                    .and_then(|(_, setting)| setting.options.get(index))
+                    .is_some_and(|option| {
+                        self.plugin_value(*row).and_then(crow_config::Json::as_str) == Some(option)
+                    }),
+                Some(MenuTarget::PluginInputChoice(field)) => self
+                    .overlays
+                    .plugin_input
+                    .as_ref()
+                    .and_then(|dialog| dialog.fields.get(*field))
+                    .is_some_and(|field| {
+                        field
+                            .spec
+                            .options
+                            .get(index)
+                            .is_some_and(|option| option == &field.choice)
+                    }),
+                _ => return None,
+            },
             MenuCommand::KeymapPreset(preset) => crate::keymap::current_preset() == preset,
             MenuCommand::Whitespace(i) => {
                 crow_config::RenderWhitespace::ALL.get(i)
@@ -226,6 +274,10 @@ impl App {
             MenuCommand::SearchStyle(i) => {
                 crow_config::SearchStyle::ALL.get(i) == Some(&self.search_style())
             }
+            MenuCommand::OpenFolderIn(i) => {
+                crate::layout::OPEN_FOLDER_CHOICES.get(i)
+                    == Some(&self.config.open_folder_in_new_window)
+            }
             MenuCommand::DropFolder(i) => {
                 crow_config::FolderDrop::ALL.get(i)
                     == Some(&self.config.drop_folder.unwrap_or_default())
@@ -237,6 +289,16 @@ impl App {
             MenuCommand::AutoSave(i) => {
                 crow_config::AutoSave::ALL.get(i)
                     == Some(&self.config.auto_save.unwrap_or_default())
+            }
+            MenuCommand::PathSeparator(i) => {
+                let Some(ContextMenu {
+                    target: MenuTarget::PathSeparator(setting),
+                    ..
+                }) = &self.overlays.context_menu
+                else {
+                    return Some(false);
+                };
+                crow_config::PathSeparator::ALL.get(i) == Some(&self.path_separator_of(*setting))
             }
             MenuCommand::CursorStyle(i) => {
                 let Some(ContextMenu {
@@ -286,6 +348,16 @@ impl App {
                 crow_config::TerminalRightClick::ALL.get(i)
                     == Some(&self.config.terminal_right_click.unwrap_or_default())
             }
+            MenuCommand::TerminalTheme(i) => {
+                crow_config::ThemeChoice::ALL.get(i)
+                    == Some(
+                        &self
+                            .config
+                            .terminal_theme
+                            .unwrap_or(crow_config::ThemeChoice::Auto),
+                    )
+            }
+            MenuCommand::OutlineItem(i) => self.outline_current_item() == Some(i),
             MenuCommand::OptionAsMeta(i) => {
                 let current =
                     (self.config.option_as_meta).unwrap_or(crow_config::OptionAsMeta::Left);

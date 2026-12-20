@@ -34,6 +34,36 @@ fn failed(error: windows::core::Error) -> String {
     t!("preview-pdf-render-failed-code", code = code).to_owned()
 }
 
+/// 首次预览时先持有一个 D3D11 设备，再激活 Windows.Data.Pdf。否则退出时部分 AMD 驱动先被卸载，
+/// PDF 组件随后释放缓存的 D3D11 资源时会在 amdxx64.dll 中异常终止进程。
+#[allow(unsafe_code)]
+fn prepare_d3d11() {
+    use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+    use windows::Win32::Graphics::Direct3D11::{
+        D3D11_SDK_VERSION, D3D11CreateDevice, ID3D11Device,
+    };
+
+    static DEVICE: std::sync::OnceLock<Option<ID3D11Device>> = std::sync::OnceLock::new();
+    DEVICE.get_or_init(|| {
+        let mut device = None;
+        // SAFETY: 使用默认适配器和特性级别，唯一的输出指针指向有效的局部变量。无硬件支持时仍由系统选择 PDF 后端。
+        let _ = unsafe {
+            D3D11CreateDevice(
+                None,
+                D3D_DRIVER_TYPE_HARDWARE,
+                Default::default(),
+                Default::default(),
+                None,
+                D3D11_SDK_VERSION,
+                Some(&mut device),
+                None,
+                None,
+            )
+        };
+        device
+    });
+}
+
 /// 用 `Windows.Data.Pdf` 打开的 PDF 文档。
 pub(super) struct Document {
     doc: PdfDocument,
@@ -45,6 +75,7 @@ impl Document {
         let file = StorageFile::GetFileFromPathAsync(&HSTRING::from(path))
             .and_then(|op| op.join())
             .map_err(|e| e.message())?;
+        prepare_d3d11();
         let doc = PdfDocument::LoadFromFileAsync(&file)
             .and_then(|op| op.join())
             .map_err(invalid)?;
@@ -61,6 +92,7 @@ impl Document {
             .and_then(|op| op.join())
             .map_err(invalid)?;
         stream.Seek(0).map_err(invalid)?;
+        prepare_d3d11();
         let doc = PdfDocument::LoadFromStreamAsync(&stream)
             .and_then(|op| op.join())
             .map_err(invalid)?;
@@ -76,10 +108,9 @@ impl Document {
         let mut pages = Vec::new();
         for index in 0..count {
             // `Size` 已按页面的裁切框和旋转换算成显示方向，单位为 DIP。
-            let size = doc
-                .GetPage(index)
-                .and_then(|page| page.Size())
-                .map_err(invalid)?;
+            let page = doc.GetPage(index).map_err(invalid)?;
+            let size = page.Size().map_err(invalid)?;
+            let _ = page.Close();
             pages.push(PageSize {
                 width: f64::from(size.Width) * POINTS_PER_DIP,
                 height: f64::from(size.Height) * POINTS_PER_DIP,
@@ -100,9 +131,12 @@ impl Document {
         let bmp = BitmapEncoder::BmpEncoderId().map_err(failed)?;
         options.SetBitmapEncoderId(bmp).map_err(failed)?;
         let stream = InMemoryRandomAccessStream::new().map_err(failed)?;
-        page.RenderWithOptionsToStreamAsync(&stream, &options)
+        let render = page
+            .RenderWithOptionsToStreamAsync(&stream, &options)
             .and_then(|op| op.join())
-            .map_err(failed)?;
+            .map_err(failed);
+        let _ = page.Close();
+        render?;
         stream.Seek(0).map_err(failed)?;
         let decoder = BitmapDecoder::CreateAsync(&stream)
             .and_then(|op| op.join())
@@ -126,6 +160,7 @@ impl Document {
             .and_then(|op| op.join())
             .map_err(failed)?;
         let data = provider.DetachPixelData().map_err(failed)?;
+        let _ = stream.Close();
         Ok(Pixels {
             width,
             height,

@@ -2,21 +2,32 @@
 
 use std::path::Path;
 
+use crow_i18n::Locale;
+
 /// 安装程序登记的、crow 能打开的文件类型（扩展名，写法同 `installer.nsi` 的
 /// `ForEachFileType`，测试核对两处一致）。
 pub(super) const FILE_TYPES: &[&str] = &[
+    "ADA",
+    "ADB",
+    "ADOC",
+    "ADS",
+    "ASCIIDOC",
     "ASD",
     "ASH",
+    "ASL",
     "ASM",
     "ASTRO",
     "ATOM",
+    "AWK",
     "AXAML",
+    "BAS",
     "BASH",
     "BAZEL",
     "BB",
     "BIB",
     "BZL",
     "C",
+    "CADDYFILE",
     "CC",
     "CFG",
     "CJ",
@@ -40,18 +51,23 @@ pub(super) const FILE_TYPES: &[&str] = &[
     "CSX",
     "CTS",
     "CU",
+    "CUE",
     "CUH",
     "CXX",
     "D",
     "DART",
     "DESKTOP",
+    "DI",
     "DIFF",
     "DOCKERFILE",
+    "DPK",
+    "DPR",
     "DTS",
     "DTSI",
     "DTX",
     "EDN",
     "EL",
+    "ELM",
     "ENV",
     "EPUB",
     "ERL",
@@ -59,7 +75,15 @@ pub(super) const FILE_TYPES: &[&str] = &[
     "ETS",
     "EX",
     "EXS",
+    "F",
+    "F03",
+    "F08",
+    "F18",
+    "F77",
+    "F90",
+    "F95",
     "FISH",
+    "FOR",
     "FRAG",
     "FS",
     "FSI",
@@ -67,10 +91,13 @@ pub(super) const FILE_TYPES: &[&str] = &[
     "FSX",
     "FX",
     "FXH",
+    "G4",
+    "GAWK",
     "GD",
     "GEMSPEC",
     "GEOJSON",
     "GEOM",
+    "GLEAM",
     "GLSL",
     "GO",
     "GODOT",
@@ -81,6 +108,8 @@ pub(super) const FILE_TYPES: &[&str] = &[
     "GROOVY",
     "H",
     "HAML",
+    "HANDLEBARS",
+    "HBS",
     "HCL",
     "HH",
     "HLSL",
@@ -107,6 +136,7 @@ pub(super) const FILE_TYPES: &[&str] = &[
     "JINJA",
     "JINJA2",
     "JL",
+    "JQ",
     "JS",
     "JSON",
     "JSON5",
@@ -114,14 +144,18 @@ pub(super) const FILE_TYPES: &[&str] = &[
     "JSONL",
     "JSX",
     "JUST",
+    "KDL",
     "KML",
     "KSH",
     "KT",
     "KTS",
+    "LEAN",
     "LESS",
     "LIQUID",
     "LISP",
+    "LL",
     "LOG",
+    "LPR",
     "LSP",
     "LTX",
     "LUA",
@@ -129,6 +163,8 @@ pub(super) const FILE_TYPES: &[&str] = &[
     "M",
     "MAK",
     "MARKDOWN",
+    "MBT",
+    "MBTI",
     "MD",
     "MDOWN",
     "MDX",
@@ -144,15 +180,21 @@ pub(super) const FILE_TYPES: &[&str] = &[
     "MM",
     "MMD",
     "MTS",
+    "MUSTACHE",
     "NASM",
     "NDJSON",
     "NGINX",
+    "NIM",
+    "NIMBLE",
+    "NIMS",
     "NIX",
     "NJK",
     "NOMAD",
     "NU",
     "NUNJUCKS",
     "NUSPEC",
+    "ODIN",
+    "PAS",
     "PATCH",
     "PDF",
     "PHP",
@@ -163,11 +205,14 @@ pub(super) const FILE_TYPES: &[&str] = &[
     "PHPS",
     "PHTML",
     "PL",
+    "PLG",
     "PLIST",
     "PM",
     "POD",
     "PODSPEC",
+    "PP",
     "PRISMA",
+    "PROLOG",
     "PROPERTIES",
     "PROPS",
     "PROTO",
@@ -185,8 +230,10 @@ pub(super) const FILE_TYPES: &[&str] = &[
     "RBI",
     "REST",
     "RESX",
+    "RKT",
     "ROCKSPEC",
     "RPROFILE",
+    "RQ",
     "RS",
     "RSS",
     "RST",
@@ -195,11 +242,15 @@ pub(super) const FILE_TYPES: &[&str] = &[
     "SBT",
     "SC",
     "SCALA",
+    "SCM",
     "SCSS",
     "SERVICE",
     "SH",
+    "SLD",
     "SOL",
+    "SPARQL",
     "SQL",
+    "SS",
     "STAR",
     "STORYBOARD",
     "STY",
@@ -220,6 +271,8 @@ pub(super) const FILE_TYPES: &[&str] = &[
     "TF",
     "TFTEST",
     "TFVARS",
+    "THRIFT",
+    "TK",
     "TOML",
     "TPP",
     "TRES",
@@ -230,12 +283,19 @@ pub(super) const FILE_TYPES: &[&str] = &[
     "TXT",
     "TYP",
     "V",
+    "VALA",
+    "VAPI",
+    "VB",
     "VBPROJ",
     "VCXPROJ",
     "VERT",
     "VH",
+    "VHD",
+    "VHDL",
     "VIM",
     "VUE",
+    "WAST",
+    "WAT",
     "WEBMANIFEST",
     "WGSL",
     "WSDL",
@@ -303,12 +363,12 @@ pub(super) struct Menu<'a> {
 }
 
 /// 返回右键菜单上文件和文件夹两项的文字，同安装程序的 `OpenFileVerb`、`OpenFolderVerb`：
-/// `chinese` 为系统的语言是否是中文，安装程序也按系统的语言选。
-pub(super) fn menu_labels(chinese: bool) -> (&'static str, &'static str) {
-    if chinese {
-        ("通过 crow 打开", "在 crow 中打开")
-    } else {
-        ("Open with crow", "Open in crow")
+/// 简体中文、繁体中文各有译文，其他语言用英文，安装程序也按系统的语言选。
+pub(super) fn menu_labels(locale: Locale) -> (&'static str, &'static str) {
+    match locale {
+        Locale::ZhCn => ("通过 crow 打开", "在 crow 中打开"),
+        Locale::ZhHant => ("透過 crow 開啟", "在 crow 中開啟"),
+        Locale::EnUs => ("Open with crow", "Open in crow"),
     }
 }
 
@@ -371,4 +431,50 @@ pub(super) fn set_types(registry: &mut impl Registry, on: bool) {
         }
     }
     registry.set_number(CHOICES, "FileTypes", u32::from(on));
+}
+
+/// 「默认应用」页读取的能力描述所在的注册表项。
+pub(super) const CAPABILITIES: &str = r"Software\DEEIX\crow\Capabilities";
+
+/// 各应用登记能力描述位置的注册表项，值名是 Windows 设置中的应用名。
+const REGISTERED_APPLICATIONS: &str = r"Software\RegisteredApplications";
+
+/// 没有对应类型的 `ProgID` 时，各文件类型共用的 `ProgID`。
+const SHARED_CLASS: &str = "crow.file";
+
+/// 返回「默认应用」页中 Crow 的说明文字，其他语言用英文。
+pub(super) fn capability_description(locale: Locale) -> &'static str {
+    match locale {
+        Locale::ZhCn => "更轻、更快、更舒适的桌面编辑器",
+        Locale::ZhHant => "更輕、更快、更舒適的桌面編輯器",
+        Locale::EnUs => "A lighter, faster, more comfortable desktop editor",
+    }
+}
+
+/// 在当前用户之下把 Crow 登记为 Windows 的「默认应用」页中可选的应用，不改变任何默认程序。
+///
+/// 每个文件类型指向 `crow.<类型>`（安装程序在当前用户或全机之下登记了它的打开命令时），否则
+/// 指向共用的 `crow.file`，后者以 `exe` 为打开命令和图标，重复登记时更新路径。
+pub(super) fn register_default_apps(registry: &mut impl Registry, exe: &Path, description: &str) {
+    let associations = format!(r"{CAPABILITIES}\FileAssociations");
+    registry.set_text(CAPABILITIES, "ApplicationName", "Crow");
+    registry.set_text(CAPABILITIES, "ApplicationDescription", description);
+    let mut shared = false;
+    for kind in FILE_TYPES {
+        let class = format!("crow.{kind}");
+        let command = format!(r"Software\Classes\{class}\shell\open\command");
+        let own = registry.has_key(false, &command) || registry.has_key(true, &command);
+        shared |= !own;
+        let class = if own { class.as_str() } else { SHARED_CLASS };
+        registry.set_text(&associations, &format!(".{}", kind.to_lowercase()), class);
+    }
+    if shared {
+        let key = format!(r"Software\Classes\{SHARED_CLASS}");
+        let exe = exe.display();
+        registry.set_text(&key, "", "Crow File");
+        registry.set_text(&format!(r"{key}\DefaultIcon"), "", &format!("{exe},0"));
+        let command = format!(r#""{exe}" "%1""#);
+        registry.set_text(&format!(r"{key}\shell\open\command"), "", &command);
+    }
+    registry.set_text(REGISTERED_APPLICATIONS, "Crow", CAPABILITIES);
 }

@@ -78,3 +78,49 @@ fn rounded_clipping_restores_the_previous_gpu_pixels() {
     assert_eq!(pixels[27], 0xffff_0000);
     assert_eq!(pixels[54], 0xff00_00ff);
 }
+
+#[test]
+fn bitmap_filters_sample_transparent_edges_on_the_gpu() {
+    use cpui_render::{Renderer, gpu::ImageFilter};
+
+    let source = [255, 0, 0, 255, 0, 255, 255, 0];
+    let sample = |size, filter| Renderer::resample_rgba((2, 1), size, &source, filter).unwrap();
+    assert_eq!(
+        sample((4, 1), ImageFilter::Nearest),
+        [
+            255, 0, 0, 255, 255, 0, 0, 255, 0, 255, 255, 0, 0, 255, 255, 0
+        ]
+    );
+    assert_eq!(
+        sample((3, 1), ImageFilter::Bilinear),
+        [255, 0, 0, 255, 255, 0, 0, 128, 0, 0, 0, 0]
+    );
+    assert_eq!(sample((1, 1), ImageFilter::Area), [255, 0, 0, 127]);
+}
+
+#[test]
+fn clipped_gradient_preserves_stop_positions_and_corner_radii() {
+    use cpui_render::{ColorStop, GradientShape};
+
+    let mut renderer = Renderer::offscreen(10.0, 8.0, 1.0, Color::hex(0)).unwrap();
+    assert!(renderer.draw(|frame| {
+        let bounds = frame.bounds();
+        frame.fill_gradient(
+            bounds,
+            0.0,
+            GradientShape::Linear(90.0),
+            &[
+                ColorStop::new(Color::hex(0xff0000), 0.0),
+                ColorStop::new(Color::hex(0x00ff00), 0.45),
+                ColorStop::new(Color::hex(0x0000ff), 1.0),
+            ],
+            Rect::new(2.0, 0.0, 8.0, 8.0),
+        );
+        frame.round_surface_corners(bounds, [0.0, 4.0, 0.0, 0.0], Color::hex(0));
+    }));
+    let pixels = &renderer.snapshot().unwrap().pixels;
+    assert_eq!(pixels[1], 0xff00_0000);
+    assert_eq!(pixels[4], 0xff00_ff00);
+    assert_eq!(pixels[9], 0xff00_0000);
+    assert!(pixels[79] & 0xff > 220);
+}

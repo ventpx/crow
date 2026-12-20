@@ -3,8 +3,28 @@
 use super::{Draw, PixelRect, Scene};
 
 impl Scene {
-    pub(crate) fn trim(&mut self, area: PixelRect, clip: PixelRect, argb: u32, radius: f32) {
-        let radius = clamp_radius(area, radius);
+    pub(crate) fn gradient(
+        &mut self,
+        area: PixelRect,
+        clip: PixelRect,
+        radius: f32,
+        direction: [f32; 2],
+        stops: impl ExactSizeIterator<Item = [u32; 2]>,
+    ) {
+        let offset = self.data.len() as u32;
+        let count = stops.len() as u32;
+        self.data.extend(stops.flatten());
+        self.draws.push(Draw {
+            area,
+            clip,
+            operation: [0, 15, offset, count],
+            settings: [clamp_radius(area, radius), direction[0], direction[1], 0.0],
+        });
+    }
+
+    pub(crate) fn trim(&mut self, area: PixelRect, clip: PixelRect, argb: u32, radii: [f32; 4]) {
+        let radii = radii.map(|r| clamp_radius(area, r));
+        let radius = radii.into_iter().fold(0.0, f32::max);
         if radius <= 0.5 {
             return;
         }
@@ -31,7 +51,7 @@ impl Scene {
                 area,
                 clip: visible,
                 operation: [argb, 3, 0, 0],
-                settings: [radius; 4],
+                settings: radii,
             });
         }
     }

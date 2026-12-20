@@ -24,7 +24,7 @@ fish)
     exec "$shell" -l
     ;;
 *)
-    unset CROW_NONCE CROW_PYTHON CROW_REMOTE_OPEN
+    unset CROW_NONCE CROW_PYTHON CROW_PYTHON_ENV CROW_REMOTE_OPEN
     exec "$shell" -l
     ;;
 esac

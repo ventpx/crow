@@ -3,8 +3,12 @@
 [Nemo Action]
 Name=Open in crow
 Name[zh_CN]=在 crow 中打开
+Name[zh_TW]=在 crow 中開啟
+Name[zh_HK]=在 crow 中開啟
 Comment=Open this folder in crow
 Comment[zh_CN]=在 crow 中打开当前文件夹
+Comment[zh_TW]=在 crow 中開啟目前資料夾
+Comment[zh_HK]=在 crow 中開啟目前資料夾
 Exec=crow %P
 Icon-Name=crow
 Selection=none

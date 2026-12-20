@@ -1,6 +1,5 @@
-//! 设置里「格式化」一页的测试：列出用到的语言，加语言、选工具。
-
 use super::*;
+use crow_editor::format::{PRESETS, Task};
 
 #[test]
 fn format_settings_add_a_language_and_pick_a_tool() {
@@ -49,7 +48,10 @@ fn format_settings_add_a_language_and_pick_a_tool() {
             MenuCommand::ToolRemove
         ]
     );
-    let shell = app.settings.format_row("shell").unwrap();
+    let shell = app
+        .settings
+        .tool_row(Setting::FormatCommand("shell"))
+        .unwrap();
     assert_eq!(
         (shell.tool.as_str(), shell.detail.as_str()),
         ("未设置", "不自动选择工具，请选择要使用的工具")
@@ -80,7 +82,10 @@ fn format_settings_add_a_language_and_pick_a_tool() {
     app.settings_cancel_field();
     assert!(!app.config.format_commands.contains_key("makefile"));
     assert!(app.settings.listed.format.contains(&"makefile"));
-    let makefile = app.settings.format_row("makefile").unwrap();
+    let makefile = app
+        .settings
+        .tool_row(Setting::FormatCommand("makefile"))
+        .unwrap();
     assert_eq!(
         (makefile.tool.as_str(), makefile.detail.as_str()),
         ("未设置", "无预设的工具，请选择「自定义命令…」")
@@ -95,7 +100,11 @@ fn format_settings_add_a_language_and_pick_a_tool() {
     );
     app.run_menu_command(MenuCommand::ToolRemove);
     assert!(!app.settings.listed.format.contains(&"makefile"));
-    assert!(app.settings.format_row("makefile").is_none());
+    assert!(
+        app.settings
+            .tool_row(Setting::FormatCommand("makefile"))
+            .is_none()
+    );
     assert_eq!(app.settings.selected, Setting::FormatCommand("shell"));
 
     // 预设都不自动使用的语言（XML 只有 xmllint）同样没有「自动」，提示选一个工具；选了以后
@@ -111,7 +120,10 @@ fn format_settings_add_a_language_and_pick_a_tool() {
         ]
     );
     assert_eq!(
-        app.settings.format_row("xml").unwrap().detail,
+        app.settings
+            .tool_row(Setting::FormatCommand("xml"))
+            .unwrap()
+            .detail,
         "不自动选择工具，请选择要使用的工具"
     );
     app.run_menu_command(MenuCommand::ToolPreset(xmllint));
@@ -184,4 +196,29 @@ fn format_settings_add_a_language_and_pick_a_tool() {
     assert!(!app.settings.listed.format.contains(&"xml"));
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+pub(super) fn format_settings_app(name: &str, dark: bool) -> (App, PathBuf) {
+    let dir = search_folder(name);
+    std::fs::write(
+        dir.join("pyproject.toml"),
+        "[tool.ruff]\nline-length = 100\n",
+    )
+    .unwrap();
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    for tool in ["rustfmt", "gofmt", "jq"] {
+        crow_backend::testing::write_script(&bin.join(tool), "#!/bin/sh\ncat\n");
+    }
+
+    let mut app = app_with(&dir, dark);
+    app.format.formatter = crow_editor::format::Formatter::with_vars(vec![(
+        std::ffi::OsString::from("PATH"),
+        bin.into_os_string(),
+    )]);
+    app.config
+        .format_commands
+        .insert("json".to_owned(), "jq --indent 4 .".to_owned());
+    (app, dir)
 }

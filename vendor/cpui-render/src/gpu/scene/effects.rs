@@ -95,7 +95,7 @@ impl Scene {
             self.draws.push(Draw {
                 area,
                 clip,
-                operation: [0, 15, offset, bounds],
+                operation: [0, 16, offset, bounds],
                 settings: [radius, spread as f32, opacity, 0.0],
             });
         }

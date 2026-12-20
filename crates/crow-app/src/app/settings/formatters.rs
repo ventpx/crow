@@ -10,8 +10,8 @@ use crow_i18n::t;
 
 use super::*;
 
-/// 工具选择的缓存键：（任务，语言 ID，设置中写的命令）。修复工具还缓存未指定命令时的选择。
-type PlanKey = (Task, &'static str, Option<String>);
+/// 格式化页一行的工具选择所对应的键：（任务，语言 ID，设置中写的命令）。没有写命令时为自动选择。
+type PlanKey = (Task, &'static str, Option<String>, bool);
 
 /// 后台送回的一批工具选择：发出计算时的轮次（见 [`ToolPlans::round`]），以及各项结果。
 type Computed = (u64, Vec<(PlanKey, Chosen)>);
@@ -25,6 +25,7 @@ pub struct ToolPlans {
     dir: PathBuf,
     /// `dir` 所在的位置：格式化工具在那里运行，也在那里查找。
     place: ToolPlace,
+    platform: Option<crow_config::plugin::Platform>,
     /// 当前的轮次：每次清空时加 1，此前发出的计算送回的结果作废。
     round: u64,
     /// 已算出的选择。
@@ -40,6 +41,7 @@ impl Default for ToolPlans {
         ToolPlans {
             dir: PathBuf::new(),
             place: ToolPlace::Local,
+            platform: None,
             round: 0,
             plans: HashMap::new(),
             running: false,
@@ -52,6 +54,7 @@ impl ToolPlans {
     /// 丢弃已算出的选择，此后按目录 `dir` 重新计算。
     pub(super) fn restart(&mut self, dir: PathBuf) {
         self.place = ToolPlace::of(&dir);
+        self.platform = crate::app::plugins::program_platform(Some(&dir));
         self.dir = dir;
         self.round += 1;
         self.plans.clear();
@@ -59,14 +62,22 @@ impl ToolPlans {
 
     /// 是否已经算出修复工具的自动选择：第一次计算包含全部语言的修复工具。
     fn has_auto(&self) -> bool {
-        self.plans.keys().any(|(_, _, command)| command.is_none())
+        self.plans
+            .keys()
+            .any(|(_, _, command, _)| command.is_none())
     }
 
     /// 返回 `language_id` 的 `task` 使用命令 `command` 时的选择；尚未算出时返回 `None`。
     ///
     /// `command` 为 `None` 表示自动选择。
-    fn get(&self, task: Task, language_id: &'static str, command: Option<&str>) -> Option<&Chosen> {
-        let key = (task, language_id, command.map(str::to_owned));
+    fn get(
+        &self,
+        task: Task,
+        language_id: &'static str,
+        command: Option<&str>,
+        plugin: bool,
+    ) -> Option<&Chosen> {
+        let key = (task, language_id, command.map(str::to_owned), plugin);
         self.plans.get(&key)
     }
 }
@@ -81,16 +92,45 @@ struct Chosen {
 }
 
 impl App {
+    /// 按插件开启了保存时格式化的语言更新「保存时格式化」一行的说明。用户开启了此项或没有这样
+    /// 的语言时用固定的说明。
+    pub(in crate::app) fn refresh_format_on_save_note(&mut self) {
+        let languages = self.plugin_format_on_save_languages();
+        let names: Vec<&str> = (languages.into_iter())
+            .map(|id| {
+                self.editor
+                    .find_language(id)
+                    .map_or(id, |language| language.name)
+            })
+            .collect();
+        let languages = names.join(t!("settings-list-separator"));
+        let languages = languages.as_str();
+        self.settings.listed.format_on_save_note = match self.config.format_on_save {
+            _ if names.is_empty() => None,
+            None => Some(t!("settings-format-on-save-plugins", languages = languages)),
+            Some(false) => Some(t!(
+                "settings-format-on-save-plugins-off",
+                languages = languages
+            )),
+            Some(true) => None,
+        };
+    }
+
     /// 重新计算格式化页每一行上显示的内容；打开设置、修改命令和后台送回结果之后调用。
     ///
     /// `list_new` 为 `true` 时先把应列出的新语言补到列表中（见 [`App::list_new_languages`]）。
     /// 项目设置只读一次，两步共用。工具选择取自后台计算的结果，缺少的交给后台补算。
-    pub(super) fn refresh_format_rows(&mut self, list_new: bool) {
+    pub(in crate::app) fn refresh_format_rows(&mut self, list_new: bool) {
         let dir = self.format_dir();
-        if self.settings.tool_plans.dir != dir {
-            self.settings.tool_plans.restart(dir.clone());
+        let plans = &mut self.settings.tool_plans;
+        if plans.dir != dir || plans.platform != crate::app::plugins::program_platform(Some(&dir)) {
+            plans.restart(dir);
         }
         let project = self.project_format().unwrap_or_default();
+        let available = self.editor.languages();
+        let valid = |id: &&str| available.iter().any(|language| language.id == *id);
+        self.settings.listed.format.retain(valid);
+        self.settings.listed.fix.retain(valid);
         if list_new {
             self.list_new_languages(&project);
         }
@@ -104,8 +144,9 @@ impl App {
         self.settings.tool_rows.retain(lsp);
         let rows: Vec<_> = rows
             .filter_map(|(task, id)| {
-                let command = task_commands(&project, task).get(id).cloned();
-                let language = crow_syntax::find(id)?;
+                let (_, command, plugin) = self.format_command(task, id, Some(&project));
+                let command = command.cloned();
+                let language = self.editor.find_language(id)?;
                 let user = host_command(&self.config, task, id, host);
                 let effective = command.as_ref().or(user).map(String::as_str);
                 let auto = if task == Task::Fix || effective == Some(AUTO_TOOL) {
@@ -119,7 +160,10 @@ impl App {
                     && self.config.format_commands.contains_key(id);
                 let removal = if command.is_some() {
                     None
-                } else if inherits || (task == Task::Fix && matches!(auto, Some(Ok(_)))) {
+                } else if plugin.is_some()
+                    || inherits
+                    || (task == Task::Fix && matches!(auto, Some(Ok(_))))
+                {
                     (effective != Some(NO_TOOL)).then_some(MenuCommand::ToolDisable)
                 } else {
                     Some(MenuCommand::ToolRemove)
@@ -130,8 +174,8 @@ impl App {
             })
             .collect();
         self.settings.tool_rows.extend(rows);
-        self.plan_tools(&project, host);
-        self.probe_tools(&project, host);
+        self.plan_tools(&project);
+        self.probe_tools(&project);
     }
 
     /// 界面语言改变后重新生成各行。选不出工具的结果带有按旧语言写出的原因，丢弃后在后台重算；
@@ -148,8 +192,8 @@ impl App {
     /// 选择工具要逐级检查项目中的文件，耗时与目录的层数和文件系统的延迟成正比，不能在界面线程上
     /// 进行。同时只进行一次计算，结束后（[`App::poll_tool_plans`]）再补算其间新缺少的。
     ///
-    /// `host` 是打开的目录所在的主机，按它选用设置中写的命令（见 [`host_command`]）。
-    fn plan_tools(&mut self, project: &Config, host: Option<&str>) {
+    /// 设置中写的命令按打开的目录所在的主机选用（见 [`App::format_command`]）。
+    fn plan_tools(&mut self, project: &Config) {
         let plans = &self.settings.tool_plans;
         if plans.running {
             return;
@@ -158,21 +202,29 @@ impl App {
         let mut wanted: Vec<PlanKey> = Vec::new();
         for task in [Task::Format, Task::Fix] {
             if task == Task::Fix {
-                wanted.extend(crow_syntax::languages().iter().map(|l| (task, l.id, None)));
+                let languages = self.editor.languages().iter();
+                wanted.extend(languages.map(|language| (task, language.id, None, false)));
             }
             let ids = match task {
                 Task::Format => &listed.format,
                 Task::Fix => &listed.fix,
             };
             let configured = ids.iter().filter_map(|&id| {
-                let command = (task_commands(project, task).get(id))
-                    .or_else(|| host_command(&self.config, task, id, host))
-                    .filter(|command| *command != NO_TOOL)?;
-                Some((task, id, Some(command.clone())))
+                let (command, _, plugin) = self.format_command(task, id, Some(project));
+                let command = command.filter(|command| *command != NO_TOOL)?;
+                Some((task, id, Some(command.clone()), plugin.is_some()))
             });
             wanted.extend(configured);
         }
-        wanted.retain(|key| !plans.plans.contains_key(key));
+        let wanted: Vec<_> = wanted
+            .into_iter()
+            .filter(|key| !plans.plans.contains_key(key))
+            .filter_map(|key| {
+                let folder = self.plugin_folder();
+                let bins = (key.3).then(|| self.plugin_bins_at(key.0, key.1, folder));
+                Some((self.editor.find_language(key.1)?, key, bins.flatten()))
+            })
+            .collect();
         if wanted.is_empty() {
             return;
         }
@@ -189,18 +241,27 @@ impl App {
             let mut survey = Survey::default();
             let mut checked = HashMap::new();
             let chosen = (wanted.into_iter())
-                .filter_map(|key| {
-                    let (task, id, command) = &key;
-                    let language = crow_syntax::find(id)?;
-                    let plan =
-                        survey.plan(*task, language, &file, root.as_deref(), command.as_deref());
+                .map(|(language, key, bins)| {
+                    let (task, _, command, plugin) = &key;
+                    let plan = match command {
+                        Some(command) if *plugin => {
+                            let (root, bins) = (root.as_deref(), bins.as_deref());
+                            survey.plan_plugin(*task, language, &file, root, command, bins)
+                        }
+                        _ => {
+                            survey.plan(*task, language, &file, root.as_deref(), command.as_deref())
+                        }
+                    };
                     let present = plan.as_ref().ok().and_then(|plan| match &plan.program {
+                        Program::Search(_) if plan.exact_program() => {
+                            formatter.exact_installed(plan)
+                        }
                         Program::Search(_) => None,
                         Program::Project { path, .. } | Program::Path(path) => *checked
                             .entry(path.clone())
                             .or_insert_with(|| formatter.path_installed(plan)),
                     });
-                    Some((key, Chosen { plan, present }))
+                    (key, Chosen { plan, present })
                 })
                 .collect();
             let _ = sender.send((round, chosen));
@@ -224,7 +285,7 @@ impl App {
         if self.settings.open {
             self.refresh_format_rows(true);
             if first {
-                let order = |id: &&str| crow_syntax::languages().iter().position(|l| l.id == *id);
+                let order = |id: &&str| self.editor.languages().iter().position(|l| l.id == *id);
                 self.settings.listed.format.sort_by_key(order);
                 self.settings.listed.fix.sort_by_key(order);
             }
@@ -232,9 +293,8 @@ impl App {
         }
     }
 
-    /// 在后台查询已配置的命令、菜单预设和自动选择的候选程序，查完后重新计算各行。`host` 同
-    /// [`App::plan_tools`]。
-    fn probe_tools(&mut self, project: &Config, host: Option<&str>) {
+    /// 在后台查询已配置的命令、菜单预设和自动选择的候选程序，查完后重新计算各行。
+    fn probe_tools(&mut self, project: &Config) {
         let plans = &self.settings.tool_plans;
         if self.settings.probing || plans.place == ToolPlace::Local {
             return;
@@ -248,12 +308,14 @@ impl App {
                 .chain(listed.fix.iter().map(|&id| (Task::Fix, id)))
         };
         let configured = rows().filter_map(|(task, id)| {
-            let command = task_commands(project, task)
-                .get(id)
-                .or_else(|| host_command(&self.config, task, id, host))?;
-            let plan = plans.get(task, id, Some(command))?.plan.as_ref().ok()?;
+            let (command, _, plugin) = self.format_command(task, id, Some(project));
+            let plan = plans
+                .get(task, id, Some(command?), plugin.is_some())?
+                .plan
+                .as_ref()
+                .ok()?;
             match &plan.program {
-                Program::Search(name) => Some(name.as_str()),
+                Program::Search(name) if !plan.exact_program() => Some(name.as_str()),
                 _ => None,
             }
         });
@@ -300,11 +362,14 @@ impl App {
         let host = self.workspace_host();
         let host = host.as_ref().map(Target::as_str);
         for task in [Task::Format, Task::Fix] {
-            let found: Vec<&'static str> = crow_syntax::languages()
+            let found: Vec<&'static str> = self
+                .editor
+                .languages()
                 .iter()
                 .filter(|l| {
                     host_command(&self.config, task, l.id, host).is_some()
                         || task_commands(project, task).contains_key(l.id)
+                        || self.plugin_tool(task, l.id).is_some()
                         || (task == Task::Fix && matches!(self.auto_plan(task, l), Some(Ok(_))))
                 })
                 .map(|l| l.id)
@@ -327,7 +392,7 @@ impl App {
         match &self
             .settings
             .tool_plans
-            .get(task, language.id, command)?
+            .get(task, language.id, command, false)?
             .plan
         {
             Ok(plan) if plan.is_guess() => self.format.formatter.peek(plan),
@@ -340,21 +405,28 @@ impl App {
     /// 不访问磁盘：在 `PATH` 中查找的程序按清单判断，其余取后台检查的结果 `chosen`。
     fn tool_installed(&self, plan: &Plan, chosen: Option<&Chosen>) -> Option<bool> {
         match plan.program {
-            Program::Search(ref name) => self.program_installed(name),
+            Program::Search(ref name) if !plan.exact_program() => self.program_installed(name),
             _ => chosen?.present,
         }
     }
 
     /// 返回自动选择工具时用于判断项目在用什么工具的目录。
     ///
-    /// 优先取已打开的目录；没有时取当前文件所在的目录，再没有则为 `/`。
-    pub(in crate::app) fn format_dir(&self) -> PathBuf {
+    /// 优先取已打开的目录；没有时取当前文件所在的目录，独立设置窗口中取所依据编辑窗口的目录，
+    /// 再没有则为 `/`。
+    pub(crate) fn format_dir(&self) -> PathBuf {
         self.editor
             .root()
             .map(Path::to_path_buf)
             .or_else(|| {
                 let path = self.editor.active()?.path.as_ref()?;
                 path.parent().map(Path::to_path_buf)
+            })
+            .or_else(|| {
+                self.settings
+                    .lsp_context
+                    .as_ref()
+                    .map(|(_, dir)| dir.clone())
             })
             .unwrap_or_else(|| PathBuf::from("/"))
     }
@@ -402,6 +474,9 @@ impl App {
                 removal: None,
             };
         }
+        let plugin = self.plugin_tool(task, language.id);
+        let plugin = plugin.filter(|_| command.is_none());
+        let command = command.or_else(|| plugin.map(|(command, _)| command));
         let configured = command.filter(|c| c.as_str() != AUTO_TOOL);
         let preset = configured.and_then(|c| presets_for(language.id).find(|p| p.command == c));
         let always = |name: &str| {
@@ -427,6 +502,12 @@ impl App {
                     .to_owned(),
                 t!("format-tool-from-project").to_owned(),
             ),
+            (Some(_), _) if let Some((_, name)) = plugin => (
+                preset
+                    .map_or(t!("format-tool-custom"), |p| p.name)
+                    .to_owned(),
+                t!("settings-tool-from-plugin", name = name),
+            ),
             (Some(c), _) => (
                 preset
                     .map_or(t!("format-tool-custom"), |p| p.name)
@@ -436,7 +517,10 @@ impl App {
             (None, Some((name, reason))) => {
                 let how = match reason {
                     Some(reason) => t!("format-tool-auto-reason", reason = reason.as_str()),
-                    None if always(name) => t!("format-tool-auto").to_owned(),
+                    None if always(name) => match self.program_installed(name) {
+                        Some(true) => t!("format-tool-auto-installed").to_owned(),
+                        _ => t!("format-tool-auto").to_owned(),
+                    },
                     None => t!("format-tool-auto-installed").to_owned(),
                 };
                 ((*name).to_owned(), how)
@@ -486,7 +570,12 @@ impl App {
             },
         };
         let plans = &self.settings.tool_plans;
-        let chosen = plans.get(task, language.id, command.map(String::as_str));
+        let chosen = plans.get(
+            task,
+            language.id,
+            command.map(String::as_str),
+            plugin.is_some(),
+        );
         let plan = match configured {
             Some(_) => chosen.map(|chosen| chosen.plan.clone()),
             None => auto,
@@ -580,11 +669,42 @@ impl App {
             return;
         };
         let (target, anchor) = match setting {
+            Setting::InstallPlugin => {
+                return self.open_button_menu(
+                    crate::app::input::context_menu::MenuButton::AddPlugin,
+                    MenuTarget::InstallPlugin,
+                    menu_below(row.control),
+                );
+            }
+            Setting::CommunityLoad | Setting::CommunityRefresh | Setting::CommunityRetry => {
+                if !self.community_loading() {
+                    self.refresh_community_plugins();
+                }
+                return;
+            }
+            Setting::CommunityPlugin(index) => return self.run_community_plugin_button(index),
+            Setting::PluginStarter => {
+                return self.browse_community_plugins();
+            }
+            Setting::Plugin(index) => return self.open_plugin_settings(index),
+            Setting::PluginKey(..) => return self.open_plugin_key(setting),
+            Setting::PluginResetAll(index) => return self.reset_plugin_settings(index),
+            Setting::PluginEditInputs(index) => return self.open_plugin_inputs_edit(index),
+            Setting::PluginRun(plugin, run) => return self.stop_plugin_page_run(plugin, run),
+            Setting::PluginLog(plugin) => return self.show_plugin_page_log(plugin),
+            Setting::PluginForgetInputs(index) => {
+                return self.forget_plugin_remembered_inputs(index);
+            }
+            Setting::PluginValue(..) if setting.is_text_field() => {
+                return self.settings_start_editing(setting);
+            }
+            Setting::PluginValue(..) => (MenuTarget::PluginChoice(setting), row.control),
+            Setting::PluginUpdateAll => return self.update_all_plugins(),
             Setting::ImportTheme => return self.discover_theme_sources(),
             Setting::SaveTheme => return self.save_theme_import(false),
             Setting::ReplaceTheme => return self.save_theme_import(true),
             Setting::CancelTheme => return self.cancel_theme_import(),
-            Setting::AddAiHeader | Setting::AddHostEnv => {
+            Setting::AddAiHeader | Setting::AddRemoteEnv | Setting::AddHostEnv => {
                 return self.settings_start_editing(setting);
             }
             Setting::AddLanguage => (
@@ -606,14 +726,18 @@ impl App {
             | Setting::GitLogPlacement
             | Setting::GitPullMode
             | Setting::StartupView
+            | Setting::CopyPathSeparator
+            | Setting::CopyRelativePathSeparator
             | Setting::AiProtocol
             | Setting::AiCommitPrompt
+            | Setting::OpenFolderInNewWindow
             | Setting::DropFolder
             | Setting::TreeSortOrder
             | Setting::FindInFiles
             | Setting::AutoSave
             | Setting::CursorStyle
             | Setting::TerminalCursorStyle
+            | Setting::TerminalTheme
             | Setting::SmoothCaret
             | Setting::Zoom
             | Setting::BackgroundImage
@@ -641,8 +765,12 @@ impl App {
                     Setting::GitOpenWorktree => MenuTarget::OpenWorktree,
                     Setting::GitPullMode => MenuTarget::PullMode,
                     Setting::StartupView => MenuTarget::StartupView,
+                    Setting::CopyPathSeparator | Setting::CopyRelativePathSeparator => {
+                        MenuTarget::PathSeparator(setting)
+                    }
                     Setting::AiProtocol => MenuTarget::AiProtocol,
                     Setting::GitLogPlacement => MenuTarget::LogPlacement,
+                    Setting::OpenFolderInNewWindow => MenuTarget::OpenFolderIn,
                     Setting::DropFolder => MenuTarget::DropFolder,
                     Setting::TreeSortOrder => MenuTarget::TreeSortOrder,
                     Setting::FindInFiles => MenuTarget::SearchStyle,
@@ -663,6 +791,7 @@ impl App {
                     Setting::TerminalTabPosition => MenuTarget::TerminalTabPosition,
                     Setting::TerminalOptionAsMeta => MenuTarget::OptionAsMeta,
                     Setting::TerminalRightClick => MenuTarget::RightClick,
+                    Setting::TerminalTheme => MenuTarget::TerminalTheme,
                     _ => MenuTarget::Font(setting),
                 };
                 self.settings.selected = setting;
@@ -691,13 +820,30 @@ impl App {
             }
             _ if setting.is_text_field() => return self.settings_start_editing(setting),
             Setting::Updates => return self.settings_check_updates(),
+            Setting::OpenConfig => return self.open_global_config(),
+            Setting::DefaultApps => {
+                if let Err(e) = crate::shell_integration::open_default_apps() {
+                    let message = t!("settings-link-open-failed", error = e.to_string());
+                    self.notify(NoticeKind::Error, message);
+                }
+                return;
+            }
             Setting::ExportSettings => return self.pick(Pick::ExportSettings),
+            Setting::GitTrustedRepo(index) => {
+                self.untrust_git_repo(index);
+                return;
+            }
+            Setting::GitClearTrustedRepos => {
+                self.clear_trusted_git_repos();
+                return;
+            }
             Setting::ImportSettings => return self.pick(Pick::ImportSettings),
             Setting::Keymap => return self.open_keymap_menu_at(row.control),
             Setting::KeyMatches => return self.show_key_matches(),
             _ => return,
         };
         self.settings.selected = setting;
+        self.start_discover(&target);
         self.open_context_menu(target, menu_below(anchor));
     }
 
@@ -718,7 +864,9 @@ impl App {
     ///
     /// 没有被排除的语言时返回 `None`。
     pub(crate) fn skipped_on_save(&self) -> Option<String> {
-        let names: Vec<&str> = crow_syntax::languages()
+        let names: Vec<&str> = self
+            .editor
+            .languages()
             .iter()
             .filter(|l| {
                 self.config
@@ -794,7 +942,7 @@ impl App {
         {
             self.save_config();
         }
-        self.focus = Focus::Settings;
+        self.set_focus(Focus::Settings);
         self.refresh_format_rows(false);
         let max = self.settings_layout().max_scroll();
         self.settings.scroll = self.settings.scroll.min(max);
@@ -833,7 +981,9 @@ impl App {
                     .map(|r| r.install.clone())
                     .unwrap_or_default();
                 let dir = self.format_dir();
-                self.close_settings();
+                if !self.is_settings_window() {
+                    self.close_settings();
+                }
                 self.show_install_guide(&tools, &dir);
             }
             _ => {}

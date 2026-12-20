@@ -103,9 +103,8 @@ pub struct Backup {
     pub encoding: Option<Encoding>,
     /// 备份时新输入的换行使用的行尾；缺失时为 `None`，沿用打开文件时识别出的行尾。
     pub line_ending: Option<LineEnding>,
-    /// 备份时经 [`Document::choose_language`] 指定的语言的 id；缺失或不认识时为 `None`，按文件名
-    /// 识别，未命名文档为纯文本。
-    pub language: Option<&'static str>,
+    /// 备份时指定的语言标识。恢复时由窗口查找对应的语言。
+    pub language: Option<Box<str>>,
 }
 
 impl Backups {
@@ -254,8 +253,12 @@ impl Backups {
             LineEnding::Cr => "cr",
         };
         fields.push(("eol".to_owned(), Json::String(eol.to_owned())));
-        if let Some(language) = doc.chosen_language() {
-            fields.push(("language".to_owned(), Json::String(language.id.to_owned())));
+        let language = doc
+            .chosen_language()
+            .map(|language| language.id)
+            .or(doc.restored_language.as_deref());
+        if let Some(id) = language {
+            fields.push(("language".to_owned(), Json::String(id.to_owned())));
         }
         let header = Json::Object(fields.into_iter().collect()).compact();
 
@@ -457,14 +460,14 @@ impl Editor {
                         .unwrap_or(canonical);
                     // 已经读过的标签保留原样，读到的内容不用。
                     if let Some(job) = self.begin_load(index).filter(|job| job.path == path) {
-                        self.finish_load(job.finish(opened));
+                        self.finish_load(job.with_opened(opened));
                     }
                 }
                 // 规范化路径或打开方式在预读之后改变时，小文件仍可就地恢复。大文件留给后台。
                 if let Some(job) = self.begin_load(index) {
                     let opened = job.read(crate::LARGE_FILE);
                     if !opened.too_large() {
-                        self.finish_load(job.finish(opened));
+                        self.finish_load(job.with_opened(opened));
                     }
                 }
                 ((!self.documents[index].is_pending()).then_some(index), true)
@@ -491,7 +494,7 @@ impl Editor {
                 doc.restore_draft(&text, backup.selection, backup.conflict)
             };
             if let Some(conflict) = restored {
-                restore_format(doc, backup);
+                restore_format(doc, backup, self.file_associations.as_deref());
                 return (index, conflict);
             }
         }
@@ -499,7 +502,7 @@ impl Editor {
         let index = self.new_untitled();
         let doc = &mut self.documents[index];
         doc.restore_draft(&text, backup.selection, false);
-        restore_format(doc, backup);
+        restore_format(doc, backup, self.file_associations.as_deref());
         (index, false)
     }
 }
@@ -507,15 +510,24 @@ impl Editor {
 /// 把备份记下的编码、行尾和语言设回 `doc`。
 ///
 /// 文档不能按记下的编码保存时保留文档自己的编码。
-fn restore_format(doc: &mut Document, backup: &Backup) {
+fn restore_format(
+    doc: &mut Document,
+    backup: &Backup,
+    associations: Option<&crow_syntax::FileAssociations>,
+) {
     if let Some(encoding) = backup.encoding {
         doc.set_save_encoding(encoding);
     }
     if let Some(line_ending) = backup.line_ending {
         doc.line_ending = line_ending;
     }
-    if let Some(language) = backup.language.and_then(crow_syntax::by_id) {
-        doc.choose_language(language);
+    if let Some(id) = backup.language.as_deref() {
+        let language = associations.map_or_else(|| crow_syntax::by_id(id), |types| types.by_id(id));
+        if let Some(language) = language {
+            doc.choose_window_language(language, associations);
+        } else {
+            doc.restored_language = backup.language.clone();
+        }
     }
 }
 
@@ -575,9 +587,7 @@ fn read_header(file: &Path) -> Option<Backup> {
             Some("cr") => Some(LineEnding::Cr),
             _ => None,
         },
-        language: (header.get("language").and_then(Json::as_str))
-            .and_then(crow_syntax::by_id)
-            .map(|language| language.id),
+        language: header.get("language").and_then(Json::as_str).map(Box::from),
     })
 }
 

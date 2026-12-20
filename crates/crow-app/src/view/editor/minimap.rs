@@ -76,6 +76,7 @@ struct RowsKey {
     delimiter: Option<char>,
     /// 自动换行的（断行宽度，Tab 宽度）：改变时各行的分段随之改变。
     wrap: Option<(usize, usize)>,
+    wrap_pending: bool,
 }
 
 impl MinimapRows {
@@ -132,6 +133,7 @@ struct CachedRow {
     revision: u64,
     context: Option<TokenContext>,
     tokens: Box<[Token]>,
+    first_part: usize,
     parts: Vec<Box<[MinimapGlyph]>>,
 }
 
@@ -213,12 +215,8 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
         area.intersect(Rect::new(area.x, top, area.w, height))
     };
     let columns = ((area.w - PAD) / COLUMN_WIDTH) as usize;
-    // 大文件不换行时每行只读取可见列附近的字节。
-    let cap = if doc.is_large() && !doc.is_wrapping() {
-        (columns + 1) * 4
-    } else {
-        MAX_LINE_BYTES
-    };
+    let short_cap = (columns + 1) * 4;
+    let large = doc.is_large();
     let (mut chars, mut tokens) = (Vec::new(), Vec::new());
     let text_x = area.x + PAD;
     let draw = |frame: &mut Frame<'_>, y: f32, glyphs: &[MinimapGlyph]| {
@@ -250,6 +248,7 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
             language: language.id,
             delimiter,
             wrap: doc.wrap_width(),
+            wrap_pending: doc.wrap_pending(),
         },
     );
     // 后台断行完成前各行的分段还会改变：这期间的行只绘制，不缓存。
@@ -278,13 +277,25 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
                 break;
             }
             let mut context = doc.highlighter.token_context(line);
-            let row = rows.rows.get_mut(&line);
+            let count = doc.rows_of(line);
+            let wrapped = count > 1;
+            let cap = if large && !wrapped {
+                short_cap
+            } else {
+                MAX_LINE_BYTES
+            };
+            let from = first.saturating_sub(top).min(count.saturating_sub(1));
+            let to = (first + shown).saturating_sub(top).min(count);
+            let row = rows
+                .rows
+                .get_mut(&line)
+                .filter(|row| row.first_part <= from && row.first_part + row.parts.len() >= to);
             if let Some(row) = row.as_ref()
                 && row.revision == doc.revision
                 && (delimiter.is_some()
                     || row.context.is_some() && context.is_none_or(|now| row.context == Some(now)))
             {
-                paint(frame, &row.parts, top);
+                paint(frame, &row.parts, top + row.first_part);
                 continue;
             }
             let read_chars = |doc: &crow_editor::Document, chars: &mut Vec<char>| {
@@ -314,14 +325,13 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
             {
                 row.revision = doc.revision;
                 row.context = context;
-                paint(frame, &row.parts, top);
+                paint(frame, &row.parts, top + row.first_part);
                 continue;
             }
             if !capped {
                 clipped = read_chars(doc, &mut chars);
             }
             let long = chars.len() > MAX_LINE_CHARS || clipped;
-            let wrapped = doc.rows_of(line) > 1;
             // 不断开的长行只需着色缩略图显示的列。
             chars.truncate(if long && !wrapped {
                 columns
@@ -331,15 +341,10 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
             if let Some(separator) = delimiter {
                 crow_syntax::columns::column_tokens(&chars, separator, &mut tokens);
             }
-            // 按整行断开的长行只取缩略图范围内的行内窗口，不缓存；着色只覆盖前
+            // 按整行断开的长行只取缩略图范围内的行内窗口，缓存可见段；着色只覆盖前
             // `MAX_LINE_CHARS` 个字符，其后按普通文本绘制。
             let window = (wrapped && long)
-                .then(|| {
-                    let count = doc.rows_of(line);
-                    let from = first.saturating_sub(top).min(count - 1);
-                    let to = (first + shown).saturating_sub(top).min(count);
-                    doc.line_window(line, from..to)
-                })
+                .then(|| doc.line_window(line, from..to))
                 .flatten();
             let (line_chars, breaks, first_part) = match &window {
                 Some(w) => {
@@ -359,7 +364,7 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
                 ),
             };
             // 不缓存的行直接逐字绘制，不必栅格化。
-            let cached = keep && window.is_none() && (delimiter.is_some() || context.is_some());
+            let cached = keep && (delimiter.is_some() || context.is_some());
             let len = line_chars.len();
             let mut parts = Vec::with_capacity(breaks.rows());
             for part in 0..breaks.rows() {
@@ -393,6 +398,7 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
                         } else {
                             Box::new([])
                         },
+                        first_part,
                         parts,
                     },
                 );

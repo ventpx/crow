@@ -94,7 +94,7 @@ impl Draw {
     }
 
     pub(super) fn capture_offset(&self) -> Option<u32> {
-        matches!(self.operation[1], 9 | 10 | 12 | 15).then_some(self.operation[2])
+        matches!(self.operation[1], 9 | 10 | 12 | 16).then_some(self.operation[2])
     }
 }
 

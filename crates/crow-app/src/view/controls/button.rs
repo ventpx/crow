@@ -21,6 +21,7 @@ pub(in crate::view) struct Button {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::view) enum ButtonRole {
     Primary,
+    PrimaryDestructive,
     Normal,
     Destructive,
 }
@@ -112,6 +113,10 @@ impl Button {
             (State::Disabled, _) => (p.hover, p.text_dim),
             (State::Hovered, ButtonRole::Primary) => (p.accent_fill.alpha(0.85), p.text_on_accent),
             (State::Idle, ButtonRole::Primary) => (p.accent_fill, p.text_on_accent),
+            (State::Hovered, ButtonRole::PrimaryDestructive) => {
+                (p.error.alpha(0.85), p.text_on_accent)
+            }
+            (State::Idle, ButtonRole::PrimaryDestructive) => (p.error, p.text_on_accent),
             (state, _) => {
                 let fill = if state == State::Hovered {
                     p.selected_inactive

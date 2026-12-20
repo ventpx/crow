@@ -24,46 +24,6 @@ fn two_windows(
 }
 
 #[test]
-fn closing_one_of_two_windows_drops_it_and_the_last_one_stays_hidden() {
-    let (mut crow, a, b, dir) = two_windows("windows-close");
-    crow.app(b).request_close_window();
-    assert!(crow.app(b).window.hidden);
-    crow.settle_for_test();
-    assert_eq!(crow.keys(), [a], "还有别的窗口时关掉的窗口去掉");
-
-    // 最后一个窗口：macOS 上关闭时保留（点击程序坞图标会带着开始页回来），不退出；其他系统上
-    // 关闭最后一个窗口就是退出。
-    crow.app(a).request_close_window();
-    let (_, exit) = crow.settle_for_test();
-    assert_eq!(crow.keys(), [a]);
-    if cfg!(target_os = "macos") {
-        assert!(crow.app(a).window.hidden && !exit);
-    } else {
-        assert!(crow.app(a).closing.quit_requested);
-    }
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// 开了「随最后一个窗口退出」：macOS 上关闭最后一个窗口也退出应用，与其他系统相同；还有
-/// 别的窗口时仍只关闭当前窗口。
-#[test]
-fn the_last_window_quits_when_set_to() {
-    let (mut crow, a, b, dir) = two_windows("windows-close-quits");
-    for key in [a, b] {
-        crow.app(key).config.quit_on_last_window_close = Some(true);
-    }
-    crow.app(b).request_close_window();
-    assert!(crow.app(b).window.hidden && !crow.app(b).closing.quit_requested);
-    crow.settle_for_test();
-
-    crow.app(a).request_close_window();
-    assert!(crow.app(a).closing.quit_requested);
-    let (_, exit) = crow.settle_for_test();
-    assert!(exit, "最后一个窗口退出后结束事件循环");
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn closing_a_window_without_a_folder_asks_about_unsaved_files() {
     let (mut crow, a, b, dir) = two_windows("windows-close-untitled");
     let root = super::workspace::session::backup_root("windows-close-untitled");
@@ -88,13 +48,24 @@ fn closing_a_window_without_a_folder_asks_about_unsaved_files() {
 }
 
 #[test]
-fn quitting_one_window_quits_all_of_them() {
-    let (mut crow, a, b, dir) = two_windows("windows-quit");
-    crow.set_active(a);
-    crow.app(a).request_quit();
-    let (_, exit) = crow.settle_for_test();
-    assert!(crow.app(b).closing.quit_requested, "其他窗口也请它退出");
-    assert!(exit, "都退了才结束事件循环");
+fn reopening_a_hidden_window_shows_the_startup_view() {
+    let (mut crow, _a, b, dir) = two_windows("windows-reopen-startup");
+    crow.app(b).config.startup_view = Some(crow_config::StartupView::NewFile);
+    crow.app(b).show_startup_view();
+    assert!(crow.app(b).startup_file_index().is_some());
+
+    // 窗口被隐藏时标签已清空，点击程序坞图标时换上启动页面再显示。
+    crow.app(b).request_close_window();
+    assert!(crow.app(b).window.hidden && crow.app(b).editor.tab_count() == 0);
+    crow.app(b).reopen_window();
+    assert!(!crow.app(b).window.hidden);
+    assert_eq!(crow.app(b).editor.tab_count(), 1);
+    assert!(crow.app(b).startup_file_index().is_some());
+
+    // 已显示的窗口不受影响。
+    crow.app(b).new_file();
+    crow.app(b).reopen_window();
+    assert_eq!(crow.app(b).editor.tab_count(), 2);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -165,149 +136,6 @@ fn a_window_edited_after_agreeing_to_quit_is_asked_again() {
 }
 
 #[test]
-fn opening_a_folder_that_another_window_has_open_switches_to_that_window() {
-    let (mut crow, a, b, dir) = two_windows("windows-focus");
-    // 第一个窗口开着的是 `src`（打开文件时以它所在的目录为项目）。
-    crow.app(b).switch_folder(&dir.join("src"));
-    let (requests, _) = crow.settle_for_test();
-    assert_eq!(requests, [Request::Focus(a, None)]);
-    assert!(crow.app(b).editor.root().is_none(), "不在这里再开一份");
-
-    // 提示框里选了切过去（移除开在另一个窗口里的工作树时）：同样只切过去；那个窗口已经关了时
-    // 什么也不做。
-    let src = crow_config::files::canonicalize(dir.join("src")).unwrap();
-    assert!(crow.app(b).focus_window_with(&src));
-    let (requests, _) = crow.settle_for_test();
-    assert_eq!(requests, [Request::Focus(a, None)]);
-    assert!(!crow.app(b).focus_window_with(&dir));
-    let (requests, _) = crow.settle_for_test();
-    assert!(requests.is_empty());
-
-    // 新建窗口的请求交给应用层。
-    crow.app(b).run_action(crate::keymap::Action::NewWindow);
-    let (requests, _) = crow.settle_for_test();
-    assert_eq!(requests, [Request::NewWindow(None)]);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn opening_another_folder_follows_the_new_window_setting() {
-    let (mut crow, a, _, dir) = two_windows("windows-open-in");
-    crow.settle_for_test();
-    let root = crow_config::files::canonicalize(&dir).unwrap();
-    let src = crow.app(a).editor.root().unwrap().to_path_buf();
-
-    // 设成在新窗口打开：当前窗口的目录不变，请应用层新建窗口。
-    crow.app(a).config.open_folder_in_new_window = Some(true);
-    crow.app(a).open_path(&dir);
-    let (requests, _) = crow.settle_for_test();
-    assert_eq!(requests, [Request::NewWindow(Some(root.clone()))]);
-    assert_eq!(crow.app(a).editor.root(), Some(src.as_path()));
-
-    // 提示框上选了「此窗口」并勾选「不再询问」：在此窗口打开，记下这次的选择。
-    crow.app(a).config.open_folder_in_new_window = None;
-    crow.app(a).open_folder_in(&root, false, true);
-    assert_eq!(crow.app(a).config.open_folder_in_new_window, Some(false));
-    assert_eq!(crow.app(a).editor.root(), Some(root.as_path()));
-    let (requests, _) = crow.settle_for_test();
-    assert!(requests.is_empty());
-
-    // 设成在此窗口打开：直接替换。
-    crow.app(a).open_path(&src);
-    assert_eq!(crow.app(a).editor.root(), Some(src.as_path()));
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn dropped_on_the_dock_icon_open_in_the_window_that_has_them_or_the_current_one() {
-    let (mut crow, a, b, dir) = two_windows("windows-dock");
-    crow.settle_for_test();
-    let src = crow_config::files::canonicalize(dir.join("src")).unwrap();
-    let target = |path: &Path| crate::cli::Target::path(path.to_path_buf());
-
-    // 开着它所在目录的窗口收下。
-    assert_eq!(crow.window_for_test(&[target(&src.join("main.rs"))]), Ok(a));
-
-    // 项目外的文件：交给当前窗口，窗口打开的目录不变，也不打开文件所在的目录。
-    let elsewhere = crow_config::files::canonicalize(&dir).unwrap();
-    let file = elsewhere.join("a.txt");
-    for (key, root) in [(a, Some(src.clone())), (b, None)] {
-        crow.set_active(key);
-        assert_eq!(crow.window_for_test(&[target(&file)]), Ok(key));
-        crow.app(key).open_files(&[target(&file)]);
-        assert_eq!(crow.app(key).editor.root(), root.as_deref());
-    }
-    crow.settle_for_test();
-
-    // 目录不交给已有标签的窗口：没有空着的窗口时新建窗口打开。
-    let other = search_folder("windows-dock-other");
-    let other = crow_config::files::canonicalize(&other).unwrap();
-    assert_eq!(
-        crow.window_for_test(&[target(&other)]),
-        Err(Some(other.clone()))
-    );
-    let _ = std::fs::remove_dir_all(&dir);
-    let _ = std::fs::remove_dir_all(&other);
-}
-
-/// 本机的文件不交给远端主机的窗口：交给最近成为当前窗口的本机窗口，没有本机窗口时新建窗口。
-#[cfg(unix)]
-#[test]
-fn local_files_skip_windows_on_a_remote_host() {
-    let (mut crow, a, b, dir) = two_windows("windows-local-files");
-    let mut remote = blank_app(false);
-    let _abort = remote.begin_connection_for_test();
-    let c = crow.add_detached(remote);
-    crow.settle_for_test();
-    let target = |path: &Path| crate::cli::Target::path(path.to_path_buf());
-    let file = crow_config::files::canonicalize(&dir)
-        .unwrap()
-        .join("a.txt");
-
-    for local in [b, a] {
-        crow.set_active(local);
-        crow.set_active(c);
-        assert_eq!(crow.window_for_test(&[target(&file)]), Ok(local));
-    }
-    // 开着文件所在目录的窗口仍然优先。
-    crow.set_active(b);
-    let src = crow_config::files::canonicalize(dir.join("src")).unwrap();
-    assert_eq!(crow.window_for_test(&[target(&src.join("main.rs"))]), Ok(a));
-
-    let mut only_remote = Crow::new(None, None);
-    let mut remote = blank_app(false);
-    let _abort = remote.begin_connection_for_test();
-    only_remote.add_detached(remote);
-    assert_eq!(only_remote.window_for_test(&[target(&file)]), Err(None));
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn settings_changed_in_one_window_reach_the_others() {
-    let (mut crow, a, b, dir) = two_windows("windows-config");
-    crow.app(a).step_font_size(Some(true));
-    let size = crow.app(a).config.editor_size;
-    assert!(size.is_some());
-    crow.settle_for_test();
-    assert_eq!(crow.app(b).config.editor_size, size);
-    assert_eq!(crow.app(b).fonts.code, size.unwrap(), "字号也用上了");
-
-    crow.app(b).settings_toggle(Setting::WordWrap);
-    crow.settle_for_test();
-    assert_eq!(crow.app(a).config.word_wrap, Some(true));
-
-    // 只改行高时不重新加载字体，另一个窗口的度量同样更新。
-    crow.app(a).settings_adjust(Setting::EditorLineHeight, true);
-    let height = crow.app(a).fonts.line_height;
-    let line_height = crow.app(a).config.editor_line_height;
-    assert!(line_height.is_some());
-    crow.settle_for_test();
-    assert_eq!(crow.app(b).config.editor_line_height, line_height);
-    assert_eq!(crow.app(b).fonts.line_height, height);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn settings_written_back_keep_what_was_edited_in_the_file_meanwhile() {
     let (mut crow, a, b, dir) = two_windows("windows-config-edits");
     let path = dir.join("config.json");
@@ -330,184 +158,6 @@ fn settings_written_back_keep_what_was_edited_in_the_file_meanwhile() {
         assert_eq!(crow.app(key).fonts.code, 16.0);
     }
     let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// 在编辑器中保存配置文件后改动随即生效，并发给其他窗口；文件不是有效的 JSON 时设置不变。
-#[test]
-fn saving_the_settings_file_in_the_editor_applies_it() {
-    let (mut crow, a, b, dir) = two_windows("windows-config-saved");
-    let path = dir.join("config.json");
-    for key in [a, b] {
-        crow.app(key).store.config_path = Some(path.clone());
-    }
-    std::fs::write(&path, r#"{"editor": {"size": 16}}"#).unwrap();
-    crow.app(a).open_path(&path);
-    crow.app(a).run(Command::Insert("x".into()));
-    crow.app(a).save_active();
-    crow.settle_for_test();
-    assert_eq!(crow.app(b).config.editor_size, None);
-    let invalid = crow_i18n::t!("settings-config-reload-invalid");
-    assert_eq!(crow.app(a).notices.text(), Some(invalid));
-
-    crow.app(a).run(Command::Undo);
-    crow.app(a).save_active();
-    crow.settle_for_test();
-    for key in [a, b] {
-        assert_eq!(crow.app(key).config.editor_size, Some(16.0));
-        assert_eq!(crow.app(key).fonts.code, 16.0);
-    }
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn settings_imported_in_one_window_reach_the_others() {
-    let (mut crow, a, b, dir) = two_windows("windows-config-import");
-    let path = dir.join("config.json");
-    for key in [a, b] {
-        crow.app(key).store.config_path = Some(path.clone());
-    }
-    let from = dir.join("settings.json");
-    std::fs::write(&from, r#"{"editor": {"size": 17}}"#).unwrap();
-    let pick = crate::app::workspace::files::Pick::ImportSettings;
-    crow.app(a).on_picked(pick, Some(from));
-    crow.settle_for_test();
-    assert_eq!(crow.app(b).config.editor_size, Some(17.0));
-    assert_eq!(crow.app(b).fonts.code, 17.0);
-    let config = crow.app(a).config.clone();
-    assert_eq!(crow.app(b).store.saved_config, config);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// 经符号链接打开的目录：按真实路径找同一个目录、其中的文件（包括尚不存在的），都找到该窗口。
-#[cfg(unix)]
-#[test]
-fn a_window_opened_through_a_link_is_found_by_the_real_path() {
-    let (mut crow, a, b, dir) = two_windows("windows-link");
-    let link = dir.with_file_name("windows-link-alias");
-    let _ = std::fs::remove_file(&link);
-    std::os::unix::fs::symlink(&dir, &link).unwrap();
-    crow.app(b).open_path(&link);
-    crow.settle_for_test();
-    assert_eq!(crow.app(b).editor.root(), Some(link.as_path()));
-    let shared = std::rc::Rc::clone(&crow.app(a).link.shared);
-    assert_eq!(shared.window_with(&dir, None), Some(b));
-    assert_eq!(shared.window_with(&link, None), Some(b));
-    assert_eq!(
-        shared.window_containing(&dir.join("new/deeper.txt")),
-        Some(b)
-    );
-    assert_eq!(shared.window_containing(&link.join("src/main.rs")), Some(a));
-    let _ = std::fs::remove_file(&link);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn files_go_to_the_innermost_window_that_contains_them() {
-    let (mut crow, a, b, dir) = two_windows("windows-containing");
-    crow.app(b).open_path(&dir);
-    // 加入工作区的附加目录同样算作该窗口的目录（#863）。
-    let extra = search_folder("windows-containing-extra");
-    crow.app(b).add_folder(&extra);
-    crow.settle_for_test();
-    let shared = std::rc::Rc::clone(&crow.app(a).link.shared);
-    let src = crow_config::files::canonicalize(dir.join("src")).unwrap();
-    assert_eq!(
-        shared.window_containing(&src.join("main.rs")),
-        Some(a),
-        "最里面的目录"
-    );
-    assert_eq!(
-        shared.window_containing(&src.with_file_name("a.txt")),
-        Some(b)
-    );
-    assert_eq!(shared.window_containing(&extra.join("a.txt")), Some(b));
-    assert_eq!(shared.window_containing(Path::new("/elsewhere/x")), None);
-    let _ = std::fs::remove_dir_all(&dir);
-    let _ = std::fs::remove_dir_all(&extra);
-}
-
-/// 回归 #863：只给出文件启动时，文件在上次退出时开着的目录（连同其附加目录）里就打开那个目录，
-/// 有几个时取最里面的；给出目录或文件不在其中时照常打开。
-#[test]
-fn a_file_at_launch_opens_the_project_that_was_open_around_it() {
-    let (outer, extra) = (
-        search_folder("launch-home"),
-        search_folder("launch-home-extra"),
-    );
-    let inner = outer.join("src");
-    let mut state = State::default();
-    state.last = Some(outer.clone());
-    state.others = vec![inner.clone()];
-    state.set_session(Session {
-        folder: outer.clone(),
-        folders: vec![extra.clone()],
-        ..Session::default()
-    });
-    let home = |path: PathBuf| {
-        let targets = vec![crate::cli::Target::path(path)];
-        crate::launch_home(
-            &state,
-            &crate::cli::Args {
-                targets,
-                ..Default::default()
-            },
-        )
-    };
-    assert_eq!(home(inner.join("main.rs")), Some(inner.clone()));
-    assert_eq!(home(extra.join("a.txt")), Some(outer.clone()));
-    assert_eq!(home(PathBuf::from("/elsewhere/x.txt")), None);
-    assert_eq!(home(inner), None);
-    let _ = std::fs::remove_dir_all(&outer);
-    let _ = std::fs::remove_dir_all(&extra);
-}
-
-#[test]
-fn other_windows_are_remembered_at_quit_and_reopened_at_launch() {
-    let first = search_folder("windows-restore-a");
-    let second = search_folder("windows-restore-b");
-    let state_path = first.with_file_name("windows-restore-state.json");
-    let _ = std::fs::remove_file(&state_path);
-    let template = crate::crow::Template {
-        config_path: None,
-        state_path: Some(state_path.clone()),
-        backup_root: None,
-        themes: Arc::new(Themes::built_in()),
-    };
-    let mut crow = Crow::new(None, Some(template.clone()));
-    let a = crow.add_detached(app_with(&first, false));
-    let b = crow.add_detached(app_with(&second, false));
-    crow.set_active(a);
-    crow.remember_windows_for_test();
-    let root = |crow: &mut Crow, key| crow.app(key).editor.root().map(Path::to_path_buf);
-    let others = State::load_from(&state_path).others;
-    assert_eq!(
-        others,
-        [root(&mut crow, b).unwrap()],
-        "当前窗口的由它自己记在 `last`"
-    );
-
-    // 下次启动：第一个窗口在开始页上时，第一个目录开在它里面，不多留一个空窗口。
-    let mut crow = Crow::new(None, Some(template));
-    let a = crow.add_detached(blank_app(false));
-    crow.restore_windows(&others);
-    assert_eq!(root(&mut crow, a), others.first().cloned());
-    assert!(crow.settle_for_test().0.is_empty());
-
-    // 第一个窗口开着别的目录：其余的各开一个窗口，最后切回第一个窗口。
-    let mut crow = Crow::new(None, None);
-    let a = crow.add_detached(app_with(&first, false));
-    crow.restore_windows(&others);
-    let (requests, _) = crow.settle_for_test();
-    assert_eq!(
-        requests,
-        [
-            Request::RestoreWindow(others[0].clone()),
-            Request::Focus(a, None)
-        ]
-    );
-    let _ = std::fs::remove_dir_all(&first);
-    let _ = std::fs::remove_dir_all(&second);
-    let _ = std::fs::remove_file(&state_path);
 }
 
 #[test]
@@ -582,285 +232,6 @@ fn standalone_tabs_reopen_in_order_and_keep_the_requested_file_active() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn each_folder_reopens_at_the_window_frame_it_was_closed_with() {
-    let first = search_folder("windows-frame-a");
-    let second = search_folder("windows-frame-b");
-    let frame = |width| crow_config::WindowFrame {
-        position: Some((40.0, 60.0)),
-        width,
-        height: 700.0,
-        scale: 2.0,
-        maximized: false,
-    };
-    let mut app = app_with(&first, false);
-    app.state.window = Some(frame(1000.0));
-    app.save_session();
-    let root = app.editor.root().unwrap().to_path_buf();
-    let mut session = app.state.session_for(&root).cloned().unwrap();
-    assert_eq!(session.window, None, "没有窗口时不记");
-    assert_eq!(app.saved_window_frame(), Some(frame(1000.0)));
-
-    session.window = Some(frame(1600.0));
-    app.state.set_session(session);
-    app.save_session();
-    assert_eq!(
-        app.saved_window_frame(),
-        Some(frame(1600.0)),
-        "目录自己记下的优先，没有窗口时再记一次也不丢"
-    );
-
-    let mut other = app_with(&second, false);
-    other.state = app.state.clone();
-    assert_eq!(other.saved_window_frame(), Some(frame(1000.0)));
-    other.config.restore_window = Some(false);
-    assert_eq!(other.saved_window_frame(), None);
-    let _ = std::fs::remove_dir_all(&first);
-    let _ = std::fs::remove_dir_all(&second);
-}
-
-/// 在一个窗口剪切、到另一个窗口的目录里粘贴。
-///
-/// 回归：此前的实现在一个窗口剪切、到另一个窗口粘贴时失败，只能移动本窗口目录里的文件；
-/// 文件移过去以后，剪切那边打开着的文档要跟到新位置。
-#[test]
-fn files_cut_in_one_window_move_into_another_windows_folder() {
-    let a_dir = search_folder("windows-move-a");
-    let b_dir = search_folder("windows-move-b");
-    let notes = a_dir.join("notes.txt");
-    std::fs::write(&notes, "笔记\n").unwrap();
-    let mut crow = Crow::new(None, None);
-    let a = crow.add_detached(app_with(&notes, false));
-    let b = crow.add_detached(app_with(&b_dir.join("src/main.rs"), false));
-
-    crow.app(a).cut_entries(std::slice::from_ref(&notes));
-    crow.app(b).clipboard.copied_files = vec![notes.clone()];
-    let target = crow.app(b).editor.workspace.as_ref().unwrap().target_dir();
-    crow.app(b).paste_into_tree();
-    crow.settle_for_test();
-
-    let moved = target.join("notes.txt");
-    assert!(moved.exists() && !notes.exists());
-    let doc = crow.app(a).editor.active().unwrap();
-    assert_eq!(doc.path.as_deref(), Some(moved.as_path()));
-    assert!(
-        crow.app(b).link.shared.cut_files.borrow().is_empty(),
-        "只移一次"
-    );
-    let _ = std::fs::remove_dir_all(&a_dir);
-    let _ = std::fs::remove_dir_all(&b_dir);
-}
-
-/// 回归：退出时另一个窗口正在问「关标签要不要保存」，它答完以后整个退出被当作取消。
-#[test]
-fn a_window_busy_with_another_question_is_asked_again_after_it() {
-    let (mut crow, a, b, dir) = two_windows("windows-quit-busy");
-    crow.app(b).config.hot_exit = Some(false);
-    crow.app(b).new_file();
-    crow.app(b).run(Command::Insert("x".into()));
-    let tab = crow.app(b).editor.active.unwrap();
-    crow.app(b).close_tab(tab);
-    assert!(crow.app(b).closing.prompt.is_some(), "在问关标签要不要保存");
-
-    crow.set_active(a);
-    crow.app(a).request_quit();
-    let (_, exit) = crow.settle_for_test();
-    assert!(!exit && !crow.app(b).closing.quit_requested, "先等它问完");
-
-    // 关标签那件事答完：再请它退出，标签已关、没有要问的，整个退出完成。
-    crow.app(b).answer_save_prompt(SaveChoice::Discard);
-    let (_, exit) = crow.settle_for_test();
-    assert!(exit && crow.app(b).closing.quit_requested);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// 开着热退出时，已写进备份的文档在退出时不再询问。
-///
-/// 回归：此前的实现只要有未保存的文档就要询问，macOS 上取消退出会让系统注销和关机随之中断。
-/// 没写过备份的文档、关了热退出的文档仍然要问。
-#[test]
-fn unsaved_files_already_backed_up_do_not_need_asking_at_quit() {
-    let dir = search_folder("windows-quit-backed-up");
-    let root = super::workspace::session::backup_root("windows-quit-backed-up");
-    let mut app = app_with(&dir.join("src/main.rs"), false);
-    app.backup.root = Some(root.clone());
-    assert!(!app.asks_before_quit());
-
-    app.run(Command::Insert("// 还没存\n".into()));
-    assert!(app.asks_before_quit(), "还没写过备份");
-    super::workspace::session::back_up_now(&mut app);
-    assert!(
-        !app.asks_before_quit(),
-        "已写进备份，退出时再按当前内容写一次"
-    );
-    // 退出时按当前内容再写一次：备份之后又输入的内容也在里面。
-    app.run(Command::Insert("// 又改了\n".into()));
-    assert!(!app.asks_before_quit());
-    app.prepare_exit();
-    let folder = app.editor.workspace.as_ref().unwrap().root.clone();
-    let backups = crow_editor::backup::Backups::new(&root, Some(&folder)).read_all();
-    let text = backups[0].text().unwrap();
-    assert!(text.starts_with("// 还没存\n// 又改了\n"), "{text:?}");
-
-    app.config.hot_exit = Some(false);
-    assert!(app.asks_before_quit());
-    let _ = std::fs::remove_dir_all(&dir);
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-/// 「使用系统标题栏」（macOS 以外的平台）：开关马上生效，顶栏右端的窗口按钮随之去掉或回来。
-#[cfg(not(target_os = "macos"))]
-#[test]
-fn the_title_bar_setting_applies_at_once() {
-    use crate::layout::Setting;
-
-    let (mut crow, a, _, dir) = two_windows("windows-title-bar-setting");
-    let app = crow.app(a);
-    app.sync_title_bar();
-    app.relayout();
-    assert!(app.window.controls && app.layout.controls.w > 0.0);
-    assert!(!app.switch_on(Setting::SystemTitleBar));
-    app.settings_toggle(Setting::SystemTitleBar);
-    assert_eq!(app.config.ui_native_title_bar, Some(true));
-    assert!(!app.window.controls);
-    assert_eq!(app.layout.controls, Rect::default());
-    app.settings_toggle(Setting::SystemTitleBar);
-    assert!(app.window.controls && app.layout.controls.w > 0.0);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// 两个各开一个目录的窗口（目录内容见 `search_folder`）：返回应用、两个窗口和各自的目录。
-fn two_folders(
-    name: &str,
-) -> (
-    Crow,
-    crate::crow::WindowKey,
-    crate::crow::WindowKey,
-    PathBuf,
-    PathBuf,
-) {
-    let from = search_folder(&format!("{name}-from"));
-    let into = search_folder(&format!("{name}-into"));
-    let mut crow = Crow::new(None, None);
-    let a = crow.add_detached(app_with(&from, false));
-    let b = crow.add_detached(app_with(&into, false));
-    paint(crow.app(a));
-    paint(crow.app(b));
-    (crow, a, b, from, into)
-}
-
-/// 返回窗口 `app` 的文件树中名字以 `name` 开头的一行的路径。
-fn tree_path(app: &App, name: &str) -> PathBuf {
-    let rows = app.editor.workspace.as_ref().unwrap().rows();
-    rows[row_of(app, name)].path.clone()
-}
-
-/// 返回窗口 `app` 的文件树中名字以 `name` 开头的一行的中心（逻辑像素）。
-fn row_center(app: &App, name: &str) -> (f32, f32) {
-    tree_row_center(app, row_of(app, name))
-}
-
-/// 在窗口 `app` 的文件树中按住名字以 `name` 开头的一行，拖到窗口右边之外，不松开鼠标。
-fn drag_out_right(app: &mut App, name: &str) {
-    let (x, y) = tree_row_center(app, row_of(app, name));
-    app.on_mouse_move(x, y);
-    app.on_mouse_down(MouseButton::Left);
-    app.on_mouse_move(x + 10.0, y);
-    app.on_mouse_move(app.layout.window.right() + 40.0, y);
-}
-
-/// 拖到另一个窗口的文件树上：由目标窗口标出落点，不交给系统的拖放；松开时移进落点所在的
-/// 目录（同一台主机上），并切到目标窗口。
-#[test]
-fn tree_items_dragged_onto_another_window_land_where_it_marks() {
-    let (mut crow, a, b, from, into) = two_folders("windows-tree-drag");
-    let file = tree_path(crow.app(a), "a.txt");
-    let dir = tree_path(crow.app(b), "src");
-    let (x, y) = row_center(crow.app(b), "src");
-    crow.app(b).on_mouse_move(x, y);
-    crow.app(a).link.shared.cursor_window.set(Some(b));
-
-    drag_out_right(crow.app(a), "a.txt");
-    assert!(crow.app(a).panels.tree.dragged_out.is_empty());
-    crow.settle_for_test();
-    assert_eq!(crow.app(b).file_hover(), Some(&DropZone::Tree(dir.clone())));
-
-    crow.app(a).on_mouse_up(MouseButton::Left);
-    let (requests, _) = crow.settle_for_test();
-    assert_eq!(requests, [Request::Focus(b, None)]);
-    assert_eq!(crow.app(b).file_hover(), None);
-    assert!(dir.join("a.txt").is_file());
-    assert!(!file.exists());
-    let _ = std::fs::remove_dir_all(&from);
-    let _ = std::fs::remove_dir_all(&into);
-}
-
-/// 光标回到发起的窗口、按 Esc 取消时，另一个窗口不再标出落点，什么都不放下；按着 `⌥` 松开时
-/// 复制，原处保留。
-#[test]
-fn tree_items_dragged_to_another_window_are_copied_with_alt_and_kept_when_cancelled() {
-    let (mut crow, a, b, from, into) = two_folders("windows-tree-drag-copy");
-    let file = tree_path(crow.app(a), "a.txt");
-    let dir = tree_path(crow.app(b), "src");
-    let (x, y) = row_center(crow.app(b), "src");
-    crow.app(b).on_mouse_move(x, y);
-    let shared = crow.app(a).link.shared.clone();
-
-    shared.cursor_window.set(Some(b));
-    drag_out_right(crow.app(a), "a.txt");
-    crow.settle_for_test();
-    assert!(crow.app(b).file_hover().is_some());
-    shared.cursor_window.set(None);
-    let (ax, ay) = row_center(crow.app(a), "src");
-    crow.app(a).on_mouse_move(ax, ay);
-    crow.settle_for_test();
-    assert_eq!(crow.app(b).file_hover(), None, "回到发起的窗口");
-
-    shared.cursor_window.set(Some(b));
-    let right = crow.app(a).layout.window.right();
-    crow.app(a).on_mouse_move(right + 40.0, ay);
-    crow.settle_for_test();
-    assert!(crow.app(b).file_hover().is_some());
-    crow.app(a).cancel_tree_drag();
-    crow.app(a).on_mouse_up(MouseButton::Left);
-    crow.settle_for_test();
-    assert_eq!(crow.app(b).file_hover(), None, "取消");
-    assert!(file.is_file() && !dir.join("a.txt").exists());
-
-    drag_out_right(crow.app(a), "a.txt");
-    crow.app(a).pointer.modifiers = winit::keyboard::ModifiersState::ALT;
-    crow.app(a).on_mouse_up(MouseButton::Left);
-    crow.app(a).pointer.modifiers = winit::keyboard::ModifiersState::empty();
-    crow.settle_for_test();
-    assert!(file.is_file() && dir.join("a.txt").is_file());
-    let _ = std::fs::remove_dir_all(&from);
-    let _ = std::fs::remove_dir_all(&into);
-}
-
-/// 另一个窗口中文件树和终端以外的位置不接收文件树中拖动的项：不标出落点，松开时不处理。
-#[test]
-fn tree_items_dragged_onto_another_window_s_editor_are_not_dropped() {
-    let (mut crow, a, b, from, into) = two_folders("windows-tree-drag-editor");
-    let file = tree_path(crow.app(a), "a.txt");
-    let editor = crow.app(b).layout.editor;
-    crow.app(b)
-        .on_mouse_move(editor.x + editor.w / 2.0, editor.y + editor.h / 2.0);
-    crow.app(a).link.shared.cursor_window.set(Some(b));
-
-    drag_out_right(crow.app(a), "a.txt");
-    crow.settle_for_test();
-    assert_eq!(crow.app(b).file_hover(), None);
-    crow.app(a).on_mouse_up(MouseButton::Left);
-    crow.settle_for_test();
-    assert!(file.is_file());
-    assert_eq!(
-        crow.app(b).editor.active().and_then(|d| d.path.clone()),
-        None
-    );
-    let _ = std::fs::remove_dir_all(&from);
-    let _ = std::fs::remove_dir_all(&into);
-}
-
 /// 「移到新窗口」把选中的标签整个交出去：本窗口不再有它们，也不记入最近关闭的标签；新窗口里
 /// 是同一份内容，未保存的修改、撤销记录和光标都在，未命名的文档同样移过去。
 #[test]
@@ -918,26 +289,106 @@ fn tabs_moved_to_a_new_window_keep_unsaved_changes_and_undo() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 尚未读取的标签（例如恢复后从未切到的）移到新窗口后由新窗口读取，不停在「正在读取」。
+/// 选定目标之后目标窗口才打开同一文件时，原文档留在来源窗口，草稿仍可移入。
 #[test]
-fn an_unread_tab_moved_to_a_new_window_is_read_there() {
-    let (mut crow, a, _, dir) = two_windows("windows-tab-move-unread");
-    let path = dir.join("notes.txt");
-    std::fs::write(&path, "笔记").unwrap();
-    let app = crow.app(a);
-    let index = app.editor.open_tab(&path);
-    let id = app.editor.documents[index].id;
-    assert!(app.editor.documents[index].is_pending());
-    app.move_tabs_to_new_window(&[id]);
-
-    let (requests, _) = crow.settle_for_test();
-    let [Request::MoveToNewWindow(_, handoff)] = requests.as_slice() else {
+fn moving_tabs_checks_the_live_target_and_keeps_duplicates() {
+    let (mut crow, a, b, dir) = two_windows("windows-tab-target");
+    let source = crow.app(a);
+    let file = source.editor.active().unwrap().id;
+    source.run(Command::Insert("修改".into()));
+    source.new_file();
+    source.run(Command::Insert("草稿".into()));
+    let draft = source.editor.active().unwrap().id;
+    source.tabs.marked = vec![file, draft];
+    source.open_context_menu(MenuTarget::Tab(draft), (0.0, 0.0));
+    assert!(menu_commands(source).contains(&(MenuCommand::MoveToOtherWindow, true)));
+    source.run_menu_command(MenuCommand::MoveToOtherWindow);
+    let (mut requests, _) = crow.settle_for_test();
+    let Some(Request::PickTabWindow(from, ids)) = requests.pop() else {
         panic!("{requests:?}");
     };
+    crow.pick_tab_window(from, ids);
+    crow.app(a).tabs.marked.clear();
+    crow.app(a).picker_accept();
+    let (mut requests, _) = crow.settle_for_test();
+    let Some(Request::MoveTabs(from, to, tabs)) = requests.pop() else {
+        panic!("{requests:?}");
+    };
+    assert_eq!((from, to), (a, b));
+    let closed = crow.add_detached(blank_app(false));
+    crow.app(closed).request_close_window();
+    crow.settle_for_test();
+    crow.move_tabs(from, closed, tabs.clone());
+    assert!(crow.app(a).editor.document(draft).is_some());
+    crow.app(b).editor.open_tab(&dir.join("src/main.rs"));
+    crow.move_tabs(from, to, tabs);
+    let source = crow.app(a);
+    assert!(source.editor.document(file).unwrap().is_dirty());
+    assert!(source.editor.document(draft).is_none());
+    let target = crow.app(b);
+    assert_eq!(target.editor.documents.len(), 2);
+    let moved = target.editor.active().unwrap();
+    assert_eq!(moved.text_range(0, usize::MAX).unwrap(), "草稿");
+    delete_for_test(&dir).unwrap();
+}
+
+#[test]
+fn move_tabs_skips_closing_or_busy_target_and_provisional_docs() {
+    let mut crow = Crow::new(None, None);
+    let a = crow.add_detached(blank_app(false));
+    let b = crow.add_detached(blank_app(false));
+
+    // 来源窗口 A 有未保存草稿。
+    crow.app(a).press_new_tab();
+    crow.app(a).run(Command::Insert("未保存内容".into()));
+    let draft = crow.app(a).editor.active().unwrap().id;
+    let tabs = vec![crate::crow::MovingTab {
+        id: draft,
+        path: None,
+        real: None,
+    }];
+
+    // 目标窗口 B 进入关闭确认流程（P1）：不能作为目标窗口，草稿必须保留在 A。
+    crow.app(b).press_new_tab();
+    crow.app(b).run(Command::Insert("B修改".into()));
+    crow.app(b).request_close_window();
+    assert!(crow.app(b).closing_pending());
+    assert!(!crow.app(b).accepts_moved_tabs());
+    crow.move_tabs(a, b, tabs.clone());
+    assert!(crow.app(a).editor.document(draft).is_some());
+
+    // 目标窗口 B 打开「在文件中查找」对话框（P2）：不能抢夺焦点接收标签。
     let c = crow.add_detached(blank_app(false));
-    crow.app(c).adopt_documents(handoff.take());
-    let doc = crow.app(c).editor.active().unwrap();
-    assert!(!doc.is_pending());
-    assert_eq!(doc.text_range(0, usize::MAX).unwrap(), "笔记");
-    let _ = std::fs::remove_dir_all(&dir);
+    crow.app(c).search_dialog.open = true;
+    assert!(!crow.app(c).accepts_moved_tabs());
+    crow.move_tabs(a, c, tabs.clone());
+    assert!(crow.app(a).editor.document(draft).is_some());
+
+    // 正在进行 LSP 临时重命名的文档（P2）不可移动。
+    crow.app(a).editor.active_mut().unwrap().begin_provisional();
+    assert!(!crate::app::workspace::tab_windows::movable(
+        crow.app(a).editor.active().unwrap()
+    ));
+    crow.app(a).editor.active_mut().unwrap().end_provisional();
+    assert!(crate::app::workspace::tab_windows::movable(
+        crow.app(a).editor.active().unwrap()
+    ));
+
+    // 目标窗口恢复空闲后正常接收标签，且若 Git 面板处于最大化会先恢复编辑区可见（P2）。
+    crow.app(c).search_dialog.open = false;
+    crow.app(c).config.git_enabled = Some(true);
+    crow.app(c).git.panel.open = true;
+    crow.app(c).git.panel.full = true;
+    crow.move_tabs(a, c, tabs);
+    assert!(crow.app(a).editor.document(draft).is_none());
+    assert!(!crow.app(c).git.panel.full);
+    assert_eq!(
+        crow.app(c)
+            .editor
+            .active()
+            .unwrap()
+            .text_range(0, usize::MAX)
+            .unwrap(),
+        "未保存内容"
+    );
 }

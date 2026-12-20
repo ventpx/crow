@@ -2,8 +2,12 @@
 [Nemo Action]
 Name=Open with crow
 Name[zh_CN]=通过 crow 打开
+Name[zh_TW]=透過 crow 開啟
+Name[zh_HK]=透過 crow 開啟
 Comment=Open the selected files in crow
 Comment[zh_CN]=在 crow 中打开所选文件
+Comment[zh_TW]=在 crow 中開啟所選檔案
+Comment[zh_HK]=在 crow 中開啟所選檔案
 Exec=crow %F
 Icon-Name=crow
 Selection=notnone

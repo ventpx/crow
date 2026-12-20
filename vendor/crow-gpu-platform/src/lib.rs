@@ -114,7 +114,7 @@ impl Presenter {
     ///
     /// Returns an error if no hardware adapter and compatible surface can be created.
     pub fn new(window: Arc<Window>) -> Result<Self, InitError> {
-        let instance = wgpu::Instance::default();
+        let instance = gpu_instance();
         let surface = instance
             .create_surface(window.clone())
             .map_err(InitError::Surface)?;
@@ -365,6 +365,18 @@ impl Presenter {
     }
 }
 
+fn gpu_instance() -> wgpu::Instance {
+    // FXC fails to compile the dynamic loops in both the compositor and SVG shaders.
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    {
+        let mut options = wgpu::InstanceDescriptor::default();
+        options.backend_options.dx12.shader_compiler = wgpu::Dx12Compiler::StaticDxc;
+        wgpu::Instance::new(&options)
+    }
+    #[cfg(not(all(target_os = "windows", target_arch = "x86_64")))]
+    wgpu::Instance::default()
+}
+
 fn color_format(formats: &[wgpu::TextureFormat]) -> Option<wgpu::TextureFormat> {
     use wgpu::TextureFormat::{Bgra8Unorm, Bgra8UnormSrgb, Rgba8Unorm, Rgba8UnormSrgb};
 
@@ -391,11 +403,11 @@ pub fn offscreen_device() -> Result<(wgpu::Device, wgpu::Queue), InitError> {
 }
 
 fn create_offscreen_device() -> Result<(wgpu::Device, wgpu::Queue), InitError> {
-    let instance = wgpu::Instance::default();
+    let instance = gpu_instance();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default()))
         .map_err(InitError::Adapter)?;
     let info = adapter.get_info();
-    if info.device_type == wgpu::DeviceType::Cpu {
+    if info.device_type == wgpu::DeviceType::Cpu && !cfg!(feature = "ci-software-adapter") {
         return Err(InitError::SoftwareAdapter(info));
     }
     pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {

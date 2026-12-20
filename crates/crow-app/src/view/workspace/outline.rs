@@ -13,9 +13,7 @@ use crow_editor::symbols::SymbolKind;
 use crow_i18n::t;
 
 use super::*;
-use crate::app::{
-    Focus, OUTLINE_GAP, OUTLINE_TOP, OutlineEmpty, OutlineTarget, outline_has_children,
-};
+use crate::app::{Focus, OUTLINE_GAP, OUTLINE_TOP, OutlineTarget, outline_has_children};
 use crate::icons::SymbolGlyph;
 use crate::theme::{BUTTON_SMALL, TREE_INDENT};
 
@@ -50,16 +48,8 @@ pub(in crate::view) fn draw_outline(app: &mut App, frame: &mut Frame<'_>) {
 
     let list = app.outline_list();
     if list.h > 0.0 {
-        if let Some(empty) = app.panels.outline.empty {
-            let title = match empty {
-                OutlineEmpty::NoFile => t!("workspace-outline-no-file"),
-                OutlineEmpty::NotText => t!("workspace-outline-unsupported"),
-                OutlineEmpty::TooLarge => t!("workspace-outline-too-large"),
-                OutlineEmpty::NoSymbols => t!("workspace-outline-no-symbols"),
-                OutlineEmpty::Reading => t!("workspace-outline-reading"),
-                OutlineEmpty::NoBookmarks => t!("workspace-outline-no-bookmarks"),
-                OutlineEmpty::NoContents => t!("workspace-outline-no-contents"),
-            };
+        if app.panels.outline.empty.is_some() {
+            let title = app.outline_empty_message();
             // 说明在列表里上下、左右居中：大纲高度可以拖动，居中参照列表本身。
             draw_empty_state(app, frame, (list, list), title, None);
         } else {

@@ -9,6 +9,7 @@ repository.workspace = true
 homepage.workspace = true
 
 [dependencies]
+regex.workspace = true
 crow-backend.workspace = true
 crow-syntax.workspace = true
 crow-i18n.workspace = true
