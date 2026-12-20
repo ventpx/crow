@@ -38,20 +38,19 @@ fn failed(error: windows::core::Error) -> String {
 /// PDF 组件随后释放缓存的 D3D11 资源时会在 amdxx64.dll 中异常终止进程。
 #[allow(unsafe_code)]
 fn prepare_d3d11() {
-    use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
+    use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
     use windows::Win32::Graphics::Direct3D11::{
         D3D11_SDK_VERSION, D3D11CreateDevice, ID3D11Device,
     };
 
     static DEVICE: std::sync::OnceLock<Option<ID3D11Device>> = std::sync::OnceLock::new();
-    // 没有硬件适配器的测试机上，系统 PDF 组件使用 WARP，同样要在它之前初始化。
-    let create = |driver| {
+    DEVICE.get_or_init(|| {
         let mut device = None;
-        // SAFETY: 使用默认适配器和特性级别，唯一的输出指针指向有效的局部变量。
-        unsafe {
+        // SAFETY: 使用默认适配器和特性级别，唯一的输出指针指向有效的局部变量。无硬件支持时仍由系统选择 PDF 后端。
+        let _ = unsafe {
             D3D11CreateDevice(
                 None,
-                driver,
+                D3D_DRIVER_TYPE_HARDWARE,
                 Default::default(),
                 Default::default(),
                 None,
@@ -60,12 +59,9 @@ fn prepare_d3d11() {
                 None,
                 None,
             )
-        }
-        .ok()?;
+        };
         device
-    };
-    DEVICE
-        .get_or_init(|| create(D3D_DRIVER_TYPE_HARDWARE).or_else(|| create(D3D_DRIVER_TYPE_WARP)));
+    });
 }
 
 /// 用 `Windows.Data.Pdf` 打开的 PDF 文档。
