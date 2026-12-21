@@ -326,14 +326,20 @@ impl Presenter {
         }
         #[cfg(target_os = "macos")]
         let prepared = self.drawables.as_mut().and_then(Drawables::take);
-        #[cfg(not(target_os = "macos"))]
-        let prepared = None;
         let result = if self.size != (self.config.width, self.config.height) {
+            #[cfg(target_os = "macos")]
             drop(prepared);
             self.configure_size();
             self.surface.get_current_texture()
         } else {
-            prepared.unwrap_or_else(|| self.surface.get_current_texture())
+            #[cfg(target_os = "macos")]
+            {
+                prepared.unwrap_or_else(|| self.surface.get_current_texture())
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                self.surface.get_current_texture()
+            }
         };
         match result {
             Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
