@@ -41,6 +41,20 @@ fn the_committed_icon_matches_the_svg() {
             .unwrap();
         let mut decoded = vec![0; reader.output_buffer_size().unwrap()];
         reader.next_frame(&mut decoded).unwrap();
+        let pixels = decoded.as_chunks::<4>().0;
+        let edge = size as usize;
+        for corner in [0, edge - 1, pixels.len() - edge, pixels.len() - 1] {
+            assert_eq!(pixels[corner][3], 0, "{size}px corner {corner}");
+        }
+        // The v5 tile is inset by 10%. Sample just inside its bounding box.
+        let inset = edge / 8;
+        let far = edge - 1 - inset;
+        for y in [inset, far] {
+            for x in [inset, far] {
+                assert!(pixels[y * edge + x][3] < 255, "{size}px rounded corner");
+            }
+            assert_eq!(pixels[y * edge + edge / 2][3], 255, "{size}px tile edge");
+        }
         // 浮点运算在不同的处理器上有细微差别，允许每个分量差一点。
         let expected = picture.render(size, size).rgba;
         let same = decoded.len() == expected.len()
