@@ -5,6 +5,45 @@ use super::*;
 use crate::keymap::Action;
 
 #[test]
+fn tree_menus_use_the_current_anchor_and_target_on_the_first_frame() {
+    let dir = search_folder("tree-popup-after-folder-toggle");
+    let mut app = app_with(&dir, true);
+    paint(&mut app);
+    let folder = tree_row_center(&app, row_of(&app, "src"));
+    for _ in 0..2 {
+        click(&mut app, folder);
+        paint_once(&mut app);
+    }
+
+    let tree = app.layout.tree;
+    for at in [
+        (tree.x + 80.0, tree.y + 220.0),
+        (tree.x + 40.0, tree.y + 310.0),
+    ] {
+        right_click(&mut app, at);
+        paint_once(&mut app);
+        let menu = app.overlays.context_menu.as_ref().unwrap();
+        assert_eq!(menu.target, MenuTarget::Tree(None));
+        let rect = app.popup().unwrap().levels[0].rect;
+        assert_eq!((rect.x, rect.y), at);
+        app.dismiss_popup();
+        paint_once(&mut app);
+    }
+
+    let more = app.hits.tree_more.unwrap();
+    click(&mut app, (more.x + more.w / 2.0, more.y + more.h / 2.0));
+    paint_once(&mut app);
+    let menu = app.overlays.context_menu.as_ref().unwrap();
+    assert_eq!(menu.target, MenuTarget::TreeTools);
+    let rect = app.popup().unwrap().levels[0].rect;
+    assert_eq!(
+        (rect.x, rect.y),
+        crate::app::input::context_menu::menu_below(more)
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn closing_unsaved_tabs_asks_save_discard_or_cancel() {
     let dir = search_folder("closing");
     let mut app = app_with(&dir, false);

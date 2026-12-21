@@ -22,7 +22,7 @@ pub(crate) struct Target {
     pub purgeable_at: Option<crate::Instant>,
     blit: wgpu::RenderPipeline,
     direct: Option<wgpu::RenderPipeline>,
-    blit_bindings: Option<((u32, u32), wgpu::BindGroup)>,
+    blit_bindings: Option<wgpu::BindGroup>,
     timing: Option<Timing>,
 }
 
@@ -74,6 +74,8 @@ impl Target {
     pub fn resize(&mut self, width: u32, height: u32) {
         if self.platform.size() != (width, height) {
             self.history.invalidate();
+            // Direct frames can resize the canvas and return to the previous dimensions
+            // before the next blit. Its bindings would still read the old pixel buffer.
             self.blit_bindings = None;
             self.platform.resize(width, height);
         }
@@ -156,11 +158,7 @@ impl Target {
             if !canvas.encode_retained(&mut self.scene, device, queue, &mut encoder, update) {
                 return false;
             }
-            if self
-                .blit_bindings
-                .as_ref()
-                .is_none_or(|(old, _)| *old != size)
-            {
+            if self.blit_bindings.is_none() {
                 let dimensions = [width, height, 0, 0];
                 presentation_upload = std::mem::size_of_val(&dimensions) as u64;
                 let dimensions = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -182,9 +180,9 @@ impl Target {
                         },
                     ],
                 });
-                self.blit_bindings = Some((size, resources));
+                self.blit_bindings = Some(resources);
             }
-            let (_, resources) = self
+            let resources = self
                 .blit_bindings
                 .as_ref()
                 .expect("blit resources initialized");
@@ -248,4 +246,43 @@ impl Target {
         }
         true
     }
+}
+
+#[cfg(all(test, target_os = "windows"))]
+#[test]
+#[allow(deprecated)]
+fn popup_after_direct_resize_binds_the_current_frame() {
+    use winit::event_loop::EventLoop;
+    use winit::platform::windows::EventLoopBuilderExtWindows;
+
+    let events = EventLoop::builder().with_any_thread(true).build().unwrap();
+    let window = Arc::new(
+        events
+            .create_window(Window::default_attributes().with_visible(false))
+            .unwrap(),
+    );
+    let platform = crow_gpu_platform::Presenter::new(window.clone()).unwrap();
+    let mut target = Target::new(window, platform);
+    let draw = |target: &mut Target, width, popup| {
+        target.resize(width, 80);
+        target.scene.set_target((width, 80));
+        target.scene.clear(0xff101010);
+        if let Some(x) = popup {
+            let area = [x, 10, x + 20, 70];
+            target.scene.capture(area).unwrap();
+            target.scene.rect(area, area, 0xffffffff, [0.0; 4]);
+        }
+        let frame = target.platform.acquire().unwrap();
+        assert!(target.draw(frame, None, false));
+    };
+
+    draw(&mut target, 120, Some(45));
+    let first = target.blit_bindings.clone().unwrap();
+    draw(&mut target, 120, Some(15));
+    assert_eq!(target.blit_bindings.as_ref().unwrap(), &first);
+    // Without a popup these frames draw directly, bypassing the cached blit.
+    draw(&mut target, 160, None);
+    draw(&mut target, 120, None);
+    draw(&mut target, 120, Some(80));
+    assert_ne!(target.blit_bindings.as_ref().unwrap(), &first);
 }
