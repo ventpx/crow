@@ -60,7 +60,7 @@ pub(super) fn draw_other_rows(
                     let side = app.git.commit.staging().then_some(false);
                     draw_other_file(app, frame, (list, band), (repo, entry, side, 0), hits);
                 }
-                OtherRow::Dir(repo, group, ref dir, ref label, depth) => {
+                OtherRow::Dir(repo, group, ref dir, ref label, count, depth) => {
                     let target = CommitTarget::OtherDir(i);
                     let staged = (app.git.commit.staging()).then_some(group == OtherGroup::Staged);
                     let actions = other_dir_actions(i, staged);
@@ -92,6 +92,17 @@ pub(super) fn draw_other_rows(
                     let text_x = icon_x + icons::FOLDER_WIDTH + LABEL_GAP;
                     let strip = hovered.then(|| actions_home(band, actions.len(), 0.0));
                     let end = strip.map_or(band.right() - 6.0, |s| s.first.x - 4.0);
+                    let end = if !hovered
+                        && app
+                            .git
+                            .repositories
+                            .get(repo)
+                            .is_some_and(|root| app.git.commit.fold_by_default(root, dir))
+                    {
+                        directory_pin(app, frame, band, end, (!open).then_some(count), list)
+                    } else {
+                        end
+                    };
                     let room = (end - text_x).max(0.0);
                     let parts = dir_parts(app, frame, label, Some(room));
                     draw_dir_parts(app, frame, (text_x, band), &parts, |_| 1.0, "", list);

@@ -67,6 +67,7 @@ impl App {
         if self.git.commit.staging {
             return self.stage_paths(paths, on);
         }
+        let paths: HashSet<_> = paths.iter().collect();
         let entries = self.git.status.iter().flat_map(|s| &s.entries);
         let entries: Vec<Entry> = entries
             .filter(|e| paths.contains(&e.path))

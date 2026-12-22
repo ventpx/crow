@@ -135,7 +135,10 @@ impl CommitState {
     pub(in crate::app::git) fn record_pick(&mut self, root: &Path, entry: &Entry, checked: bool) {
         let rel = relative_path(root, &entry.path);
         let data = self.changelists.entry(root.to_path_buf()).or_default();
-        data.set_checked(&rel, entry.untracked(), checked);
+        // 排除目录里的显式勾选仅用于本次提交。
+        if !self.picks.excluded_by_dir(&entry.path) {
+            data.set_checked(&rel, entry.untracked(), checked);
+        }
         if data.is_empty() {
             self.changelists.remove(root);
         }
@@ -221,6 +224,7 @@ impl App {
         if let Some(root) = self.git.root.clone() {
             self.git.commit.restore_picks_for(&root);
         }
+        self.load_commit_directories();
         self.git.commit.layout += 1;
     }
 

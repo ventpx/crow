@@ -566,7 +566,7 @@ impl App {
             return;
         }
         let amend = self.git.commit.amend;
-        let scope = CommitScope::of(status);
+        let scope = CommitScope::of(status, &self.git.commit);
         // 修改上次提交、合并或变基暂停时只动当前仓库。
         let held = amend || status.operation.is_some();
         let others = if held {

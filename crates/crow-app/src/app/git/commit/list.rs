@@ -97,9 +97,12 @@ impl App {
         } else {
             !self.git.commit.checked(&entry)
         };
-        if self.commit_multi_selected() && self.commit_is_selected(&entry.path) {
+        if !self.git.commit.picks.excluded_by_dir(&entry.path)
+            && self.commit_multi_selected()
+            && self.commit_is_selected(&entry.path)
+        {
             let paths = self.commit_selection();
-            self.set_commit_checked(&paths, on);
+            self.set_bulk_checked(paths, on);
         } else {
             self.set_commit_checked(&[entry.path], on);
         }

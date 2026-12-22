@@ -11,6 +11,8 @@ use super::*;
 pub(crate) struct Checks {
     /// 取消勾选的已跟踪文件；其余已跟踪的文件都勾着。
     excluded: HashSet<PathBuf>,
+    /// 当前仓库的绝对目录，不随单个文件的勾选记录重置。
+    pub(in crate::app::git) excluded_dirs: Vec<PathBuf>,
     /// 勾上的未跟踪文件；其余未跟踪的文件都不勾。
     included: HashSet<PathBuf>,
     /// 勾上的文件里取消勾选的各处改动：这些文件只提交其余的改动。
@@ -29,9 +31,19 @@ impl Checks {
         self.version += 1;
     }
 
-    /// 文件 `entry` 是否勾上：已跟踪的文件默认勾上，未跟踪的文件勾上后才算。
+    pub(in crate::app::git) fn excluded_by_dir(&self, path: &Path) -> bool {
+        self.excluded_dirs.iter().any(|dir| path.starts_with(dir))
+    }
+
+    pub(in crate::app::git) fn clear_directory(&mut self, path: &Path) {
+        self.included.retain(|p| !p.starts_with(path));
+        self.skipped.retain(|p, _| !p.starts_with(path));
+        self.touch();
+    }
+
+    /// 排除目录里的文件和未跟踪文件一样，仅在明确勾选后参与提交。
     pub(in crate::app::git) fn picked(&self, entry: &Entry) -> bool {
-        if entry.untracked() {
+        if entry.untracked() || self.excluded_by_dir(&entry.path) {
             self.included.contains(&entry.path)
         } else {
             !self.excluded.contains(&entry.path)
@@ -47,6 +59,14 @@ impl Checks {
     pub(in crate::app::git) fn set(&mut self, path: &Path, on: bool) {
         self.version += 1;
         self.skipped.remove(path);
+        if self.excluded_by_dir(path) {
+            if on {
+                self.included.insert(path.to_path_buf());
+            } else {
+                self.included.remove(path);
+            }
+            return;
+        }
         let (add, drop) = match on {
             true => (&mut self.included, &mut self.excluded),
             false => (&mut self.excluded, &mut self.included),
@@ -66,7 +86,7 @@ impl Checks {
         self.version += 1;
         self.included.remove(path);
         self.excluded.remove(path);
-        match (on, untracked) {
+        match (on, untracked || self.excluded_by_dir(path)) {
             (true, true) => _ = self.included.insert(path.to_path_buf()),
             (false, false) => _ = self.excluded.insert(path.to_path_buf()),
             _ => {}

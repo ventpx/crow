@@ -118,8 +118,8 @@ pub(crate) enum OtherRow {
     /// 另一个仓库中有更改的文件：仓库的下标，文件在该仓库状态各项中的下标。暂存区视图中是
     /// 尚未暂存的那一部分。
     File(usize, usize),
-    /// 其他仓库更改树中的目录：仓库、分组、相对路径、合并显示的名称、层数。
-    Dir(usize, OtherGroup, PathBuf, String, usize),
+    /// 其他仓库更改树中的目录：仓库、分组、相对路径、合并显示的名称、文件数、层数。
+    Dir(usize, OtherGroup, PathBuf, String, usize, usize),
     /// 其他仓库更改树中的文件：仓库、状态下标、分组、层数。
     TreeFile(usize, usize, OtherGroup, usize),
 }
@@ -177,6 +177,9 @@ fn push_other_level<'a>(
     for (NaturalName(name), mut sub) in dirs {
         let mut label = PathBuf::from(name);
         while let Some(next) = only_subdir(&sub).filter(|_| commit.compact) {
+            if commit.has_directory_rule(root, &dir.join(&label)) {
+                break;
+            }
             label.push(next);
             for (_, path) in &mut sub {
                 let rest: &'a Path = path;
@@ -189,7 +192,14 @@ fn push_other_level<'a>(
             .map(|p| p.as_os_str().to_string_lossy())
             .collect::<Vec<_>>()
             .join("/");
-        out.push(OtherRow::Dir(repo, group, full.clone(), label, depth));
+        out.push(OtherRow::Dir(
+            repo,
+            group,
+            full.clone(),
+            label,
+            sub.len(),
+            depth,
+        ));
         if !commit
             .other_collapsed_dirs
             .contains(&(root.to_path_buf(), group, full.clone()))
@@ -609,6 +619,7 @@ impl App {
             self.git.commit.clear_selection();
         }
         if on {
+            self.restore_commit_folds();
             self.git_read_summaries();
         }
         self.hits.commit.clear();
@@ -913,25 +924,44 @@ impl App {
         }) else {
             return;
         };
-        let on = !paths.iter().all(|p| self.other_checked(p));
+        let on = paths.iter().any(|p| {
+            !self.other_checked(p) && (entry.is_some() || !self.git.commit.excluded_in(&root, p))
+        });
         if entry.is_some()
-            && paths.first().is_some_and(|p| self.commit_is_selected(p))
+            && paths.first().is_some_and(|p| {
+                self.commit_is_selected(p) && !self.git.commit.excluded_in(&root, p)
+            })
             && self.commit_multi_selected()
         {
             paths = self.commit_selection();
+        }
+        if on && entry.is_none() {
+            paths.retain(|p| !self.git.commit.excluded_in(&root, p));
         }
         self.check_commit_paths(&root, &paths, on);
     }
 
     pub(super) fn check_commit_paths(&mut self, root: &Path, paths: &[PathBuf], on: bool) {
         if self.git.root.as_deref() == Some(root) {
-            return self.set_commit_checked(paths, on);
+            return if paths.len() > 1 {
+                self.set_bulk_checked(paths.to_vec(), on)
+            } else {
+                self.set_commit_checked(paths, on)
+            };
         }
         if self.git.commit.staging() {
-            return self.stage_other_entries(root, |_, e| paths.contains(&e.path), on);
+            return self.stage_other_entries(
+                root,
+                |_, e| paths.contains(&e.path),
+                on,
+                paths.len() > 1,
+            );
         }
         let commit = &mut self.git.commit;
         for path in paths {
+            if on && paths.len() > 1 && commit.excluded_in(root, path) {
+                continue;
+            }
             commit.other_skipped.remove(path);
             if on {
                 commit.other_checked.insert(path.clone());
@@ -1033,7 +1063,12 @@ impl App {
         let Some(root) = self.git.repositories.get(repo).cloned() else {
             return;
         };
-        self.stage_other_entries(&root, |i, _| entry.is_none_or(|n| n == i), on);
+        self.stage_other_entries(
+            &root,
+            |i, _| entry.is_none_or(|n| n == i),
+            on,
+            entry.is_none(),
+        );
     }
 
     /// 暂存（`on` 为真）或取消暂存第 `repo` 个仓库中的文件 `paths`。
@@ -1041,7 +1076,7 @@ impl App {
         let Some(root) = self.git.repositories.get(repo).cloned() else {
             return;
         };
-        self.stage_other_entries(&root, |_, e| paths.contains(&e.path), on);
+        self.stage_other_entries(&root, |_, e| paths.contains(&e.path), on, true);
     }
 
     /// 暂存（`on` 为真）或取消暂存仓库 `root` 中 `wanted` 选出的文件：界面立即变化，命令在后台
@@ -1051,6 +1086,7 @@ impl App {
         root: &Path,
         wanted: impl Fn(usize, &Entry) -> bool,
         on: bool,
+        bulk: bool,
     ) {
         let root = root.to_path_buf();
         let mut touched = Vec::new();
@@ -1060,7 +1096,11 @@ impl App {
                 return;
             };
             let entries = status.entries.iter_mut().enumerate();
-            let wanted = entries.filter(|(i, e)| wanted(*i, e) && !e.conflicted());
+            let wanted = entries.filter(|(i, e)| {
+                wanted(*i, e)
+                    && !e.conflicted()
+                    && !(bulk && on && self.git.commit.excluded_in(&root, &e.path))
+            });
             for (_, e) in wanted {
                 staging::flip_staged(e, on, &mut touched);
             }

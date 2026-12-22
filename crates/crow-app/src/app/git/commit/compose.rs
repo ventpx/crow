@@ -301,7 +301,11 @@ impl App {
         let (mut tracked, mut untracked) = (Vec::new(), Vec::new());
         if !staged {
             let entries: Vec<&Entry> = match everything {
-                true => status.entries.iter().filter(|e| !e.conflicted()).collect(),
+                true => status
+                    .entries
+                    .iter()
+                    .filter(|e| !e.conflicted() && !self.git.commit.picks.excluded_by_dir(&e.path))
+                    .collect(),
                 false => self.git.commit.picked_entries(status).collect(),
             };
             for entry in entries {

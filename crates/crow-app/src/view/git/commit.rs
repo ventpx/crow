@@ -685,6 +685,31 @@ fn draw_list_fade(app: &App, frame: &mut Frame<'_>, list: Rect, rest: f32) {
     });
 }
 
+/// 默认折叠的目录右侧保留图钉，收起时标出文件数。
+fn directory_pin(
+    app: &App,
+    frame: &mut Frame<'_>,
+    band: Rect,
+    end: f32,
+    count: Option<usize>,
+    clip: Rect,
+) -> f32 {
+    let x = end - 10.0;
+    icons::pin(
+        frame,
+        (x, band.y + band.h / 2.0),
+        app.palette.text_dim,
+        clip,
+    );
+    let mut left = x - 10.0;
+    if let Some(n) = count {
+        let text = n.to_string();
+        left -= frame.measure(Font::ui(app.fonts.ui_small), &text) + 6.0;
+        ui_text_small(frame, app, left, band, &text, app.palette.text_dim, clip);
+    }
+    left
+}
+
 /// 在行底色 `row` 右端用淡色写数字 `count`，右边和行右端的悬停按钮对齐。
 pub(in crate::view) fn draw_count_pill(
     app: &App,

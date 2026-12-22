@@ -241,6 +241,8 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::CommitRun => t!("git-commit-button"),
         MenuCommand::CommitDiscardAll => t!("menu-commit-discard-all"),
         MenuCommand::CommitDiscardChecked => t!("menu-commit-discard-checked"),
+        MenuCommand::CommitFoldByDefault => t!("git-dir-fold-default"),
+        MenuCommand::CommitExcludeByDefault => t!("git-dir-exclude-default"),
         MenuCommand::CommitCheckAll(true) => t!("menu-commit-check-all"),
         MenuCommand::CommitCheckAll(false) => t!("menu-commit-uncheck-all"),
         MenuCommand::CommitTree => t!("menu-commit-tree"),

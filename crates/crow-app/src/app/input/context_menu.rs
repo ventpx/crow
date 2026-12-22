@@ -733,6 +733,10 @@ pub enum MenuCommand {
     CommitChangelistMove(Option<u32>),
     /// 变更列表中放弃当前仓库已勾选文件的更改（先确认）。
     CommitDiscardChecked,
+    /// Git 面板中的目录偏好，只保存在本机。
+    CommitFoldByDefault,
+    /// 自动勾选和批量提交时跳过目录。
+    CommitExcludeByDefault,
     /// 提交视图的「⋯」：变更列表里勾上（为真）或取消勾选全部文件。
     CommitCheckAll(bool),
     /// 提交视图的「⋯」：按目录排成树（排成树时打勾）。

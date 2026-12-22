@@ -460,6 +460,9 @@ impl App {
             return;
         }
 
+        if view == SidebarView::Commit {
+            self.restore_commit_folds();
+        }
         let from = std::mem::replace(&mut self.panels.sidebar.view, view);
         if from == SidebarView::Commit {
             self.git.commit_repository = self

@@ -4,6 +4,96 @@ use super::*;
 use crow_editor::git::{Change, Entry, Status};
 
 #[test]
+fn commit_directory_preferences_survive_refresh_and_skip_bulk_selection() {
+    use crate::app::CommitGroup::{Changes, Untracked};
+    use crate::app::input::context_menu::MenuCommand::*;
+
+    let mut app = blank_app(true);
+    let root = PathBuf::from("repo");
+    let docs = PathBuf::from("docs");
+    let status = Status {
+        entries: [
+            ("docs/local/a.md", Change::Modified),
+            ("docs/local/b.md", Change::Untracked),
+            ("docs-site/public.md", Change::Untracked),
+        ]
+        .into_iter()
+        .map(|(path, change)| Entry {
+            path: root.join(path),
+            from: None,
+            staged: None,
+            unstaged: Some(change),
+            is_dir: false,
+        })
+        .collect(),
+        ..Status::default()
+    };
+    app.git.root = Some(root.clone());
+    app.git.status = Some(status.clone());
+    app.git.commit.set_flat(false);
+    app.git.commit.set_compact(false);
+    app.set_sidebar(true);
+    app.set_sidebar_view(SidebarView::Commit);
+    paint(&mut app);
+    let row = |app: &App| {
+        app.commit_rows()
+            .iter()
+            .position(|r| matches!(r, CommitRow::Dir {group: Untracked, dir, ..} if dir == &docs))
+            .unwrap()
+    };
+    let target = CommitTarget::Dir(row(&app));
+    let band = app
+        .hits
+        .commit
+        .iter()
+        .find(|(_, t)| *t == target)
+        .unwrap()
+        .0;
+    right_click(&mut app, (band.x + band.w * 0.6, band.y + band.h / 2.0));
+    assert_eq!(app.menu_check(CommitFoldByDefault), Some(false));
+    app.run_menu_command(CommitFoldByDefault);
+    assert!(app.git.commit.dir_collapsed(Changes, &docs));
+    assert!(app.git.commit.dir_collapsed(Untracked, &docs));
+    assert!(app.git.commit.checked(&status.entries[0]));
+    app.git.commit.set_compact(true);
+    shoot_if_asked(&mut app, "git-folded-directory");
+    app.press_commit(CommitTarget::Dir(row(&app)));
+    app.git.generation += 1;
+    paint(&mut app);
+    assert!(!app.git.commit.dir_collapsed(Untracked, &docs));
+    app.set_sidebar_view(SidebarView::Files);
+    app.set_sidebar_view(SidebarView::Commit);
+    assert!(app.git.commit.dir_collapsed(Untracked, &docs));
+    app.run_commit_more_command(CommitExpandAll);
+    assert!(app.git.commit.dir_collapsed(Untracked, &docs));
+
+    app.toggle_commit_directory(root.clone(), docs.clone(), CommitExcludeByDefault);
+    app.run_commit_more_command(CommitCheckAll(true));
+    let checked = |app: &App, i: usize| app.git.commit.checked(&status.entries[i]);
+    assert!(!checked(&app, 0) && !checked(&app, 1) && checked(&app, 2));
+    app.set_commit_checked(std::slice::from_ref(&status.entries[1].path), true);
+    assert!(checked(&app, 1));
+    app.run_commit_more_command(CommitCheckAll(false));
+    app.press_commit(CommitTarget::GroupCheck(Untracked));
+    assert!(!checked(&app, 1) && checked(&app, 2));
+    app.press_commit(CommitTarget::GroupCheck(Untracked));
+    assert!(!checked(&app, 2));
+    assert_eq!(app.git.status.as_ref(), Some(&status));
+    let saved = crow_config::State::parse(&app.state.to_json());
+    let prefs = &saved.changelists[&root];
+    assert_eq!(prefs.folded_dirs, std::slice::from_ref(&docs));
+    assert_eq!(prefs.excluded_dirs, std::slice::from_ref(&docs));
+    app.git.commit.set_staging(true);
+    assert_eq!(app.commit_scope(), Some(CommitScope::All(1)));
+    app.git.commit.set_staging(false);
+    assert!(!app.git.commit.fold_by_default(Path::new("another"), &docs));
+    app.toggle_commit_directory(root.clone(), docs.clone(), CommitFoldByDefault);
+    assert!(!app.git.commit.dir_collapsed(Untracked, &docs));
+    app.toggle_commit_directory(root, docs, CommitExcludeByDefault);
+    assert!(checked(&app, 0));
+}
+
+#[test]
 fn repository_picker_has_no_footer_but_worktrees_keep_the_new_button() {
     use crate::app::workspace::picker::picker_parts;
 

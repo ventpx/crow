@@ -56,9 +56,20 @@ impl App {
         match menu.target {
             MenuTarget::Tree(path) => self.run_tree_command(command, path),
             MenuTarget::Tab(id) => self.run_tab_command(command, id),
-            MenuTarget::CommitFile(root, paths) => {
-                self.run_commit_file_command(command, root, paths)
-            }
+            MenuTarget::CommitFile(root, paths, dir) => match (command, dir) {
+                (
+                    MenuCommand::CommitFoldByDefault | MenuCommand::CommitExcludeByDefault,
+                    Some(dir),
+                ) => {
+                    self.toggle_commit_directory(root, dir, command);
+                }
+                (MenuCommand::CommitCheck(on), Some(_))
+                    if self.git.root.as_ref() == Some(&root) =>
+                {
+                    self.set_bulk_checked(paths, on)
+                }
+                _ => self.run_commit_file_command(command, root, paths),
+            },
             MenuTarget::CommitGroup(root, group) => {
                 self.run_commit_group_command(command, root, group);
             }

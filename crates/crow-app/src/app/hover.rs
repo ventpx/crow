@@ -195,7 +195,7 @@ impl Hover {
                 | Hover::TreeRow(_)
                 | Hover::Result(_)
                 | Hover::Commit(
-                    CommitTarget::File(_) | CommitTarget::Dir(_) | CommitTarget::Sticky(..)
+                    CommitTarget::File(_) | CommitTarget::Dir(_) | CommitTarget::OtherDir(_) | CommitTarget::Sticky(..)
                 )
                 | Hover::GitPanel(
                     git::panel::PanelHit::ToEditor

@@ -342,7 +342,7 @@ impl App {
             MenuCommand::CommitCheckAll(on) => {
                 let entries = self.git.status.iter().flat_map(|s| &s.entries);
                 let paths: Vec<PathBuf> = entries.map(|e| e.path.clone()).collect();
-                self.set_commit_checked(&paths, on);
+                self.set_bulk_checked(paths, on);
             }
             MenuCommand::CommitDiscardChecked => self.confirm_discard_checked(),
             MenuCommand::CommitChangelistNew => {
@@ -388,6 +388,7 @@ impl App {
         if !collapse {
             let root = self.git.root.clone();
             self.git.commit.collapse_all(root.as_deref(), false);
+            self.restore_commit_folds();
             self.git.commit.other_folds.clear();
             self.git.commit.motion = None;
             self.git.commit.fold_motion = None;
@@ -569,7 +570,7 @@ impl App {
                         .filter(|e| self.git.commit.group_holds(Some(&root), group, e))
                         .map(|e| e.path.clone())
                         .collect();
-                    self.set_commit_checked(&paths, on);
+                    self.set_bulk_checked(paths, on);
                 }
             }
             _ => {}

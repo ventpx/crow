@@ -957,6 +957,27 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
             };
             Some((rect, tip))
         }
+        Hover::Commit(target @ (CommitTarget::Dir(i) | CommitTarget::OtherDir(i))) => {
+            let pinned = if matches!(target, CommitTarget::Dir(_)) {
+                let rows = app.commit_rows();
+                let crate::app::CommitRow::Dir { dir, .. } = rows.get(i)? else {
+                    return None;
+                };
+                app.git
+                    .commit
+                    .fold_by_default(app.git.root.as_deref()?, dir)
+            } else {
+                let rows = app.commit_other_rows();
+                let crate::app::OtherRow::Dir(repo, _, dir, ..) = rows.get(i)? else {
+                    return None;
+                };
+                app.git
+                    .commit
+                    .fold_by_default(app.git.repositories.get(*repo)?, dir)
+            };
+            let rect = app.hits.commit.iter().find(|(_, t)| *t == target)?.0;
+            pinned.then(|| (rect, t!("git-dir-fold-default").to_owned()))
+        }
         // 提交按钮：无法提交时显示原因，可以提交时显示提交目标和快捷键。
         Hover::Commit(CommitTarget::Commit) => {
             use crow_editor::git::{Head, Operation};

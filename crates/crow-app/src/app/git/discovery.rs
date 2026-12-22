@@ -570,6 +570,7 @@ impl App {
         self.git.branch.finished = None;
         self.reset_commit_view();
         self.git.root = root;
+        self.load_commit_directories();
         self.restore_kept_refs();
         // 换到的仓库的状态读到以后（下面已知的，或稍后刷新读到的），把它的勾选带回来。
         self.git.commit.carry_in = carrying;

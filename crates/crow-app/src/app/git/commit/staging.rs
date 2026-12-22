@@ -50,7 +50,10 @@ impl App {
             return true;
         }
         let entries = self.git.status.iter().flat_map(|s| &s.entries);
-        let paths: Vec<PathBuf> = entries.map(|e| e.path.clone()).collect();
+        let paths: Vec<PathBuf> = entries
+            .filter(|e| !self.git.commit.picks.excluded_by_dir(&e.path))
+            .map(|e| e.path.clone())
+            .collect();
         // 暂存的是磁盘上的内容：编辑器中未保存的修改先保存。
         if self.save_dirty_documents(&paths) {
             self.git.commit.stage_all = StageAll::Done;
@@ -63,8 +66,9 @@ impl App {
     /// 询问是否暂存全部更改并提交，写明文件数和其中未跟踪的文件数。
     fn ask_stage_all(&mut self) {
         let entries = self.git.status.iter().flat_map(|s| &s.entries);
-        let (untracked, tracked): (Vec<&Entry>, Vec<&Entry>) =
-            (entries.filter(|e| !e.conflicted())).partition(|e| e.untracked());
+        let (untracked, tracked): (Vec<&Entry>, Vec<&Entry>) = (entries
+            .filter(|e| !e.conflicted() && !self.git.commit.picks.excluded_by_dir(&e.path)))
+        .partition(|e| e.untracked());
         let count = untracked.len() + tracked.len();
         let detail = match untracked.len() {
             0 => t!("git-commit-stage-all-detail", count = count),
@@ -306,6 +310,7 @@ impl App {
         if !on && let Some(root) = self.git.root.clone() {
             self.git.commit.restore_picks_for(&root);
         }
+        self.restore_commit_folds();
         self.sync_index_texts();
         // 全部仓库共用新的列表样式，重新读取它们的状态。
         if self.commit_shows_others() {
@@ -322,6 +327,7 @@ impl App {
         let staging = self.git.commit.staging();
         let entries = self.git.status.iter().flat_map(|s| &s.entries);
         let paths: Vec<PathBuf> = entries
+            .filter(|e| !on || !self.git.commit.picks.excluded_by_dir(&e.path))
             .filter(|e| match (on, staging) {
                 (true, true) => CommitGroup::Changes.holds(e, true),
                 (true, false) => !e.untracked(),

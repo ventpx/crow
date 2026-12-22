@@ -23,6 +23,18 @@ impl App {
     pub(in crate::app) fn menu_check(&self, command: MenuCommand) -> Option<bool> {
         // 设置中的默认语言：当前的设置打勾。
         let target = self.overlays.context_menu.as_ref().map(|menu| &menu.target);
+        if let Some(MenuTarget::CommitFile(root, _, Some(dir))) = target {
+            let prefs = self.git.commit.repo_changelists(root);
+            match command {
+                MenuCommand::CommitFoldByDefault => {
+                    return Some(prefs.is_some_and(|p| p.folded_dirs.contains(dir)));
+                }
+                MenuCommand::CommitExcludeByDefault => {
+                    return Some(prefs.is_some_and(|p| p.excluded_dirs.contains(dir)));
+                }
+                _ => {}
+            }
+        }
         if let Some(&MenuTarget::MarkdownBlock(element, _)) = target {
             return match command {
                 MenuCommand::MarkdownBlock(BlockOp::Convert(want)) => {

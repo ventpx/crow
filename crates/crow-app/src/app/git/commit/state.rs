@@ -43,7 +43,7 @@ impl CommitState {
         if unresolved > 0 {
             return Some(t!("git-commit-blocker-conflicts", count = unresolved));
         }
-        let nothing = matches!(CommitScope::of(status), CommitScope::Nothing)
+        let nothing = matches!(CommitScope::of(status, self), CommitScope::Nothing)
             && !status.entries.iter().any(Entry::conflicted)
             && others == 0;
         if nothing && !self.amend && status.operation.is_none() {
@@ -241,8 +241,12 @@ impl CommitState {
             } if *g == group && d.starts_with(dir) => Some(d.clone()),
             _ => None,
         });
+        let prefs = self.changelists.get(root);
         let dirs = self.collapsed_dirs.entry(group).or_default();
         for path in under {
+            if !collapse && path != dir && prefs.is_some_and(|p| p.folded_dirs.contains(&path)) {
+                continue;
+            }
             if collapse {
                 dirs.insert(path);
             } else {
@@ -331,6 +335,7 @@ impl CommitState {
     }
 
     /// 仓库 `root` 中一组的勾选状态，含义同 [`CommitState::members_state`]。
+    #[cfg(test)]
     pub fn group_state_in(
         &self,
         root: Option<&Path>,
@@ -381,7 +386,7 @@ impl CommitState {
                 self.sort_files(status, &mut files);
                 out.push_files(&files, group, 0);
             } else {
-                self.push_level(status, group, Path::new(""), files, 0, &mut out);
+                self.push_level((root, status), group, Path::new(""), files, 0, &mut out);
             }
             out.groups.push((group, start..out.members.len()));
         }
@@ -392,7 +397,7 @@ impl CommitState {
     /// 往下排），再是文件。
     fn push_level<'a>(
         &self,
-        status: &Status,
+        (root, status): (&Path, &Status),
         group: CommitGroup,
         dir: &Path,
         items: Vec<(usize, &'a Path)>,
@@ -416,6 +421,9 @@ impl CommitState {
             // 只有一个子目录、没有文件：按设置和子目录合成一行。
             let mut label = PathBuf::from(name);
             while let Some(next) = only_subdir(&sub).filter(|_| self.compact) {
+                if self.has_directory_rule(root, &dir.join(&label)) {
+                    break;
+                }
                 label.push(next);
                 for (_, p) in &mut sub {
                     let rest: &'a Path = p;
@@ -433,7 +441,7 @@ impl CommitState {
             if self.dir_collapsed(group, &full) {
                 out.members.extend(sub.iter().map(|&(index, _)| index));
             } else {
-                self.push_level(status, group, &full, sub, depth + 1, out);
+                self.push_level((root, status), group, &full, sub, depth + 1, out);
             }
             out.dirs.insert((group, full), start..out.members.len());
         }
@@ -466,8 +474,12 @@ pub(crate) enum CommitScope {
 
 impl CommitScope {
     /// 返回状态 `status` 下的提交范围；冲突中的文件不计入，由提交的入口另行处理。
-    pub(crate) fn of(status: &Status) -> CommitScope {
-        let plain = || status.entries.iter().filter(|e| !e.conflicted());
+    pub(crate) fn of(status: &Status, commit: &CommitState) -> CommitScope {
+        let plain = || {
+            status.entries.iter().filter(|e| {
+                !e.conflicted() && (e.staged.is_some() || !commit.picks.excluded_by_dir(&e.path))
+            })
+        };
         let staged = plain().filter(|e| e.staged.is_some()).count();
         match (staged, plain().count()) {
             (0, 0) => CommitScope::Nothing,

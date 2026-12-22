@@ -38,12 +38,20 @@ pub struct RepoChangelists {
     pub unchecked: Vec<PathBuf>,
     /// 勾选式下勾上的未跟踪文件（相对仓库根目录）。
     pub checked_untracked: Vec<PathBuf>,
+    /// Git 面板打开时自动收起的仓库相对目录。
+    pub folded_dirs: Vec<PathBuf>,
+    /// 默认勾选和批量勾选时跳过的仓库相对目录。
+    pub excluded_dirs: Vec<PathBuf>,
 }
 
 impl RepoChangelists {
     /// 是否没有任何自定义列表和持久化勾选记录。
     pub fn is_empty(&self) -> bool {
-        self.lists.is_empty() && self.unchecked.is_empty() && self.checked_untracked.is_empty()
+        self.lists.is_empty()
+            && self.unchecked.is_empty()
+            && self.checked_untracked.is_empty()
+            && self.folded_dirs.is_empty()
+            && self.excluded_dirs.is_empty()
     }
 
     /// 是否有至少一个自定义列表。
@@ -282,6 +290,8 @@ fn read_repo_changelists(object: &BTreeMap<String, Json>) -> RepoChangelists {
         lists,
         unchecked: read_paths("unchecked"),
         checked_untracked: read_paths("checkedUntracked"),
+        folded_dirs: read_paths("foldedDirs"),
+        excluded_dirs: read_paths("excludedDirs"),
     }
 }
 
@@ -316,6 +326,12 @@ pub(super) fn changelists_json(changelists: &BTreeMap<PathBuf, RepoChangelists>)
         }
         if !data.unchecked.is_empty() {
             fields.push(("unchecked", paths_json(&data.unchecked)));
+        }
+        if !data.folded_dirs.is_empty() {
+            fields.push(("foldedDirs", paths_json(&data.folded_dirs)));
+        }
+        if !data.excluded_dirs.is_empty() {
+            fields.push(("excludedDirs", paths_json(&data.excluded_dirs)));
         }
         if !data.checked_untracked.is_empty() {
             fields.push(("checkedUntracked", paths_json(&data.checked_untracked)));

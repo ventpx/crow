@@ -73,11 +73,7 @@ impl App {
             CommitTarget::CurrentCheck => {
                 let entries = self.git.status.iter().flat_map(|s| &s.entries);
                 let paths: Vec<PathBuf> = entries.map(|e| e.path.clone()).collect();
-                let all =
-                    self.git.status.as_ref().is_some_and(|s| {
-                        self.git.commit.picked_entries(s).count() == s.entries.len()
-                    });
-                self.set_commit_checked(&paths, !all);
+                self.toggle_bulk_checked(paths);
             }
             CommitTarget::OtherStage(..) | CommitTarget::OtherGroupStage(..) => {
                 self.press_other_stage(target);
@@ -180,13 +176,12 @@ impl App {
                     return;
                 };
                 let root = self.git.root.as_deref();
-                let on = self.git.commit.group_state_in(root, status, group) != Some(true);
                 let held = status
                     .entries
                     .iter()
                     .filter(|e| self.git.commit.group_holds(root, group, e));
                 let paths: Vec<PathBuf> = held.map(|e| e.path.clone()).collect();
-                self.set_commit_checked(&paths, on);
+                self.toggle_bulk_checked(paths);
             }
             CommitTarget::GroupRevert(group) => self.ask_rollback(group),
             // ⌘ 单击目录把它下面的文件加入或移出选区，⇧ 单击选到它：只改选区，不收起展开。
@@ -211,11 +206,10 @@ impl App {
                     return;
                 };
                 let members = rows.dir(*group, dir);
-                let on = self.git.commit.members_state(status, members) != Some(true);
                 let paths: Vec<PathBuf> = (members.iter())
                     .map(|&i| status.entries[i].path.clone())
                     .collect();
-                self.set_commit_checked(&paths, on);
+                self.toggle_bulk_checked(paths);
             }
             CommitTarget::Check(i) => self.toggle_commit_check(i),
             CommitTarget::File(i) => {
@@ -293,7 +287,7 @@ impl App {
                 let paths: Vec<PathBuf> = (members.filter_map(|&m| status.entries.get(m)))
                     .map(|e| e.path.clone())
                     .collect();
-                self.stage_paths(&paths, on);
+                self.set_bulk_checked(paths, on);
             }
             CommitTarget::GroupStage(group) => {
                 let Some(status) = self.git.status.as_ref() else {
@@ -301,7 +295,7 @@ impl App {
                 };
                 let held = status.entries.iter().filter(|e| group.holds(e, true));
                 let paths: Vec<PathBuf> = held.map(|e| e.path.clone()).collect();
-                self.stage_paths(&paths, group != CommitGroup::Staged);
+                self.set_bulk_checked(paths, group != CommitGroup::Staged);
             }
             // 其余目标由 [`Self::press_commit`] 交给别的函数。
             _ => {}

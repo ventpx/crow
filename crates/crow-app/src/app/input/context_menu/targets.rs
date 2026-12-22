@@ -136,9 +136,46 @@ impl App {
         }
     }
 
+    /// 保留点击的目录路径，折叠或只有一个文件时也能设置目录偏好。
+    pub(super) fn commit_directory_target(
+        &mut self,
+        x: f32,
+        y: f32,
+    ) -> Option<(PathBuf, PathBuf, Vec<PathBuf>)> {
+        if !self.commit_shown() || self.git.commit.hits_generation != self.git.generation {
+            return None;
+        }
+        match hit(&self.hits.commit, x, y)? {
+            CommitTarget::Dir(row) | CommitTarget::DirCheck(row) => {
+                let rows = self.commit_rows();
+                let crate::app::CommitRow::Dir { dir, .. } = rows.get(row)? else {
+                    return None;
+                };
+                let files = self.commit_dir_files(row);
+                if !files.iter().all(|f| self.commit_is_selected(f)) {
+                    self.select_commit_files(files);
+                }
+                self.set_focus(Focus::CommitList);
+                Some((self.git.root.clone()?, dir.clone(), self.commit_selection()))
+            }
+            CommitTarget::OtherDir(row) => {
+                let rows = self.commit_other_rows();
+                let crate::app::OtherRow::Dir(repo, _, dir, ..) = rows.get(row)? else {
+                    return None;
+                };
+                Some((
+                    self.git.repositories.get(*repo)?.clone(),
+                    dir.clone(),
+                    Vec::new(),
+                ))
+            }
+            _ => None,
+        }
+    }
+
     /// 右键点在提交视图改动列表里的一个文件上：选中它（不打开预览），返回它的路径。
     ///
-    /// 点击目录或组标题时选中其下的各个文件，返回第一个文件的路径。
+    /// 点击组标题时选中其下的各个文件，返回第一个文件的路径。
     pub(super) fn commit_context_target(&mut self, x: f32, y: f32) -> Option<PathBuf> {
         if !self.panels.sidebar.visible
             || self.panels.sidebar.view != SidebarView::Commit
@@ -154,16 +191,6 @@ impl App {
             }
             CommitTarget::File(i) | CommitTarget::Check(i) => {
                 (i, self.git.status.as_ref()?.entries.get(i)?.path.clone())
-            }
-            // 目录：菜单作用于它下面的各个文件（都已在选区里时作用于整个选区）。
-            CommitTarget::Dir(row) | CommitTarget::DirCheck(row) => {
-                let files = self.commit_dir_files(row);
-                let first = files.first()?.clone();
-                if !files.iter().all(|f| self.commit_is_selected(f)) {
-                    self.select_commit_files(files);
-                }
-                self.set_focus(Focus::CommitList);
-                return Some(first);
             }
             // 组标题的处理方式同目录：菜单作用于组内的各个文件，组收起时同样适用。
             CommitTarget::Group(group) | CommitTarget::GroupCheck(group) => {

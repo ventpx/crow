@@ -9,6 +9,13 @@ use crate::app::preview::images::is_picture_file;
 use super::prepare::Prepared;
 use super::*;
 
+fn directory_options() -> Vec<MenuEntry> {
+    vec![
+        MenuEntry::Item(MenuCommand::CommitFoldByDefault, true),
+        MenuEntry::Item(MenuCommand::CommitExcludeByDefault, true),
+    ]
+}
+
 /// 子菜单 `items` 这一行用谁的图标：第一项打开整个目录组时用它的，其余子菜单没有图标。
 pub(super) fn submenu_lead(items: &[MenuEntry]) -> Option<MenuCommand> {
     match items.first() {
@@ -148,6 +155,8 @@ impl App {
             MenuTarget::Repository(root)
         } else if let Some((root, group)) = self.commit_group_target(x, y) {
             MenuTarget::CommitGroup(root, group)
+        } else if let Some((root, dir, paths)) = self.commit_directory_target(x, y) {
+            MenuTarget::CommitFile(root, paths, Some(dir))
         } else if let Some(path) = self.commit_context_target(x, y) {
             let Some(root) = self.commit_selection_root() else {
                 return;
@@ -157,7 +166,7 @@ impl App {
             } else {
                 vec![path]
             };
-            MenuTarget::CommitFile(root.to_owned(), paths)
+            MenuTarget::CommitFile(root.to_owned(), paths, None)
         } else if self.in_commit_overflow(x, y) {
             // 改动行伸出侧栏的一段遮挡下方；其中的按钮没有菜单，右键点击不传给下方。
             return;
@@ -906,7 +915,8 @@ impl App {
                 }
                 menu
             }
-            MenuTarget::CommitFile(root, paths) => {
+            MenuTarget::CommitFile(_, paths, Some(_)) if paths.is_empty() => directory_options(),
+            MenuTarget::CommitFile(root, paths, dir) => {
                 let Some(path) = paths.first() else { return };
                 let multi = paths.len() > 1;
                 let mut menu = if multi {
@@ -944,6 +954,10 @@ impl App {
                             .unwrap_or_default();
                         menu.splice(at..=at, stage);
                     }
+                }
+                if dir.is_some() {
+                    menu.push(MenuEntry::Separator);
+                    menu.extend(directory_options());
                 }
                 menu
             }
@@ -1186,7 +1200,7 @@ impl App {
         let place = match &target {
             MenuTarget::Tree(path) => path.as_deref().or(self.editor.root()),
             MenuTarget::Tab(id) => self.document_file_target(*id),
-            MenuTarget::CommitFile(_, paths) => paths.first().map(PathBuf::as_path),
+            MenuTarget::CommitFile(_, paths, _) => paths.first().map(PathBuf::as_path),
             MenuTarget::LogFile(_, path) | MenuTarget::Repository(path) => Some(path.as_path()),
             _ => None,
         };

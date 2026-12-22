@@ -34,6 +34,7 @@ pub(crate) use drawer::*;
 mod worktrees;
 pub(crate) use worktrees::WorktreeLine;
 mod changelists;
+mod directories;
 mod into;
 mod last;
 mod menu;
@@ -1287,7 +1288,7 @@ impl App {
         }
         // 其他仓库暂存的内容一并提交；此时当前仓库只提交已暂存的部分。
         let others = self.other_staged_count();
-        match CommitScope::of(status) {
+        match CommitScope::of(status, &self.git.commit) {
             CommitScope::Staged(count) => Some(CommitScope::Staged(count + others)),
             _ if others > 0 => Some(CommitScope::Staged(others)),
             scope => Some(scope).filter(|scope| *scope != CommitScope::Nothing),

@@ -269,7 +269,6 @@ fn draw_dir_row(
         ..
     } = *r;
     let cy = y + COMMIT_ROW / 2.0;
-    // 组标题已经写了文件数，展开后每个文件都看得见，每层再写一遍是重复信息。
     let level = depth + 1;
     let hovered = (y..y + COMMIT_ROW).contains(&app.mouse().1)
         && matches!(
@@ -300,6 +299,20 @@ fn draw_dir_row(
     let text_end = actions.map_or(text_clip.right(), |strip| {
         (strip.first.x - 4.0).min(text_clip.right())
     });
+    let open = !app.git.commit.dir_collapsed(group, dir);
+    let pinned = !hovered && app.git.commit.fold_by_default(r.cx.root, dir);
+    let text_end = if pinned {
+        directory_pin(
+            app,
+            frame,
+            band,
+            text_end,
+            (!open).then_some(members.len()),
+            text_clip,
+        )
+    } else {
+        text_end
+    };
     let room = (!wanted).then(|| (text_end - text_x).max(0.0));
     let parts = dir_parts(app, frame, name, room);
     let width = parts_width(app, frame, &parts, true);
@@ -320,7 +333,6 @@ fn draw_dir_row(
     if let Some(color) = color {
         r.fill(frame, color, retracting);
     }
-    let open = !app.git.commit.dir_collapsed(group, dir);
     chevron(
         app,
         frame,

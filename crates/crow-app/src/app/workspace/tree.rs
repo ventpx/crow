@@ -158,6 +158,9 @@ impl App {
         }
 
         let from = self.sidebar_shown();
+        if visible && self.panels.sidebar.view == crate::layout::SidebarView::Commit {
+            self.restore_commit_folds();
+        }
         self.panels.sidebar.visible = visible;
         self.panels.sidebar.motion = self
             .clock(SIDEBAR_ANIMATION)
