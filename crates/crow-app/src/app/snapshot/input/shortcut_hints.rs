@@ -1,7 +1,7 @@
 //! 长按主修饰键的计时、按键优先级、卡片命中和推荐绑定。
 
 use super::*;
-use crate::app::input::shortcut_hints::{PRIMARY, PRIMARY_KEY};
+use crate::app::input::shortcut_hints::{Guide, PRIMARY, PRIMARY_KEY};
 use crate::keymap::{self, Action, Custom, Preset};
 use crow_i18n::t;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, TouchPhase};
@@ -102,12 +102,36 @@ fn suggestions_follow_the_selection_custom_bindings_and_focus() {
             "transparent card: {contrast}"
         );
         app.palette = palette;
+        let f1 = Key::Named(NamedKey::F1);
+        assert!(app.shortcut_hint_key("", &f1, ElementState::Pressed, false));
+        let entries = app.shortcut_sections().iter().flat_map(|s| &s.entries);
+        let label = keymap::keys_label(keys, keymap::Os::CURRENT);
+        assert!(
+            entries
+                .clone()
+                .any(|e| e.description == Action::Copy.title() && e.keys == label)
+        );
+        assert!(
+            !entries
+                .clone()
+                .any(|e| e.description == Action::Find.title())
+        );
+        assert!(app.shortcut_hint_key("", &f1, ElementState::Released, false));
         app.modifiers_changed(ModifiersState::empty());
         assert!(app.shortcut_hint_rows().is_empty());
         app.focus = Focus::Terminal;
         app.config.terminal_enabled = Some(true);
         hold_primary(&mut app);
         assert_eq!(app.shortcut_hint_rows()[0].action, Action::FindInTerminal);
+        shoot_if_asked(&mut app, &format!("shortcut-terminal-{theme}"));
+        assert!(app.shortcut_hint_key("", &f1, ElementState::Pressed, false));
+        assert_eq!(app.shortcut_sections()[0].title, t!("cmd-when-terminal"));
+        assert!(
+            !app.shortcut_sections()
+                .iter()
+                .flat_map(|s| &s.entries)
+                .any(|e| e.description == Action::RenameFile.title())
+        );
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -132,7 +156,7 @@ fn paste_is_only_intercepted_after_the_card_has_been_drawn() {
     assert!(!app.shortcut_hint_key("v", &v, down, false));
     paint(&mut app);
     assert!(app.shortcut_hint_key("v", &v, down, false));
-    assert!(app.vim_reference().unwrap().group.is_none());
+    assert_eq!(app.shortcut_guide(), Some(Guide::Vim));
     assert!(app.shortcut_hint_key("v", &v, down, true));
     app.modifiers_changed(ModifiersState::empty());
     assert!(app.shortcut_hint_layout().is_none());
@@ -142,7 +166,7 @@ fn paste_is_only_intercepted_after_the_card_has_been_drawn() {
 }
 
 #[test]
-fn clicking_browses_groups_and_scrolls_without_editing_or_zooming() {
+fn guides_open_in_one_step_and_scroll_without_editing_or_zooming() {
     let dir = sample_folder("vim-shortcut-guide");
     for (dark, theme) in [(false, "light"), (true, "dark")] {
         let mut app = app_with(&dir.join("short.rs"), dark);
@@ -156,12 +180,13 @@ fn clicking_browses_groups_and_scrolls_without_editing_or_zooming() {
             app.on_mouse_down(MouseButton::Left);
             app.on_mouse_up(MouseButton::Left);
         };
-        click(&mut app, layout.footer);
+        click(&mut app, layout.button(Guide::Vim));
         shoot_if_asked(&mut app, &format!("vim-shortcut-groups-{theme}"));
-        let v = app.vim_reference().unwrap();
-        assert!(v.sections.iter().all(|s| !s.entries.is_empty()));
+        assert_eq!(app.shortcut_guide(), Some(Guide::Vim));
+        let sections = app.shortcut_sections();
+        assert!(sections.iter().all(|s| !s.entries.is_empty()));
         let has = |key: &str| {
-            v.sections
+            sections
                 .iter()
                 .any(|s| s.entries.iter().any(|e| e.keys == key))
         };
@@ -171,39 +196,41 @@ fn clicking_browses_groups_and_scrolls_without_editing_or_zooming() {
         assert!(!has("Q") && !has("zd"));
         assert!(has("@@") && has("Ctrl+["));
         layout = app.shortcut_hint_layout().unwrap();
-        click(&mut app, layout.row(0, 0.0));
-        shoot_if_asked(&mut app, &format!("vim-shortcut-input-{theme}"));
-        assert_eq!(app.vim_reference().unwrap().group, Some(0));
+        assert_eq!(layout.sections.len(), sections.len());
+        assert!(layout.sections[1].x > layout.sections[0].x);
+        assert!(layout.card.w > SIZE.0 * 0.85);
+        let search = sections
+            .iter()
+            .position(|s| s.title == t!("vim-guide-group-search"))
+            .unwrap();
+        assert_eq!(app.shortcut_links().len(), sections.len());
+        let link = app.shortcut_links()[search];
+        click(&mut app, link);
+        shoot_if_asked(&mut app, &format!("vim-shortcut-search-{theme}"));
         layout = app.shortcut_hint_layout().unwrap();
+        assert_eq!(layout.sections[search].y, layout.body.y);
         app.on_mouse_move(layout.body.x + 5.0, layout.body.y + 8.0);
         let font = app.fonts.ui;
         app.on_wheel_event(MouseScrollDelta::LineDelta(0.0, -2.0), TouchPhase::Moved);
-        assert!(
-            app.vim_reference()
-                .unwrap()
-                .offset(layout.row_h, layout.body.h)
-                > 0.0
-        );
+        assert!(app.shortcut_hint_layout().unwrap().scroll > layout.scroll);
         assert_eq!(app.fonts.ui, font);
-        click(&mut app, layout.footer);
-        assert!(app.vim_reference().unwrap().group.is_none());
-        assert!(app.shortcut_hint_key(
-            "",
-            &Key::Named(NamedKey::ArrowDown),
-            ElementState::Pressed,
-            false
-        ));
-        assert!(app.shortcut_hint_key(
-            "",
-            &Key::Named(NamedKey::Enter),
-            ElementState::Pressed,
-            false
-        ));
-        assert_eq!(app.vim_reference().unwrap().group, Some(1));
+        click(&mut app, layout.button(Guide::Current));
+        shoot_if_asked(&mut app, &format!("shortcut-grid-{theme}"));
+        assert_eq!(app.shortcut_guide(), Some(Guide::Current));
+        assert!(app.shortcut_sections().len() > 1);
+        assert_eq!(app.shortcut_hint_layout().unwrap().scroll, 0.0);
+        let key = |app: &mut App, key| {
+            app.shortcut_hint_key("", &Key::Named(key), ElementState::Pressed, false)
+        };
+        assert!(key(&mut app, NamedKey::End));
+        layout = app.shortcut_hint_layout().unwrap();
+        assert_eq!(layout.scroll, layout.max_scroll);
+        assert!(key(&mut app, NamedKey::Escape));
+        assert_eq!(app.shortcut_guide(), None);
         assert_eq!(app.editor.active().unwrap().selection, before);
         assert_eq!(app.focus, Focus::Editor);
         app.modifiers_changed(ModifiersState::empty());
-        assert!(app.vim_reference().is_none());
+        assert!(app.shortcut_hint_layout().is_none());
     }
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -226,9 +253,8 @@ fn guide_expands_the_configured_leader_even_with_vim_disabled() {
         ElementState::Pressed,
         false
     ));
-    let reference = app.vim_reference().unwrap();
-    let custom = reference
-        .sections
+    let custom = app
+        .shortcut_sections()
         .iter()
         .find(|s| s.title == t!("vim-guide-group-custom"))
         .unwrap();
@@ -236,4 +262,33 @@ fn guide_expands_the_configured_leader_even_with_vim_disabled() {
         && e.description == "gg"
         && e.modes == t!("vim-guide-ordinary")));
     assert!(app.vim.is_none());
+}
+
+#[test]
+fn narrow_hints_scroll_and_guides_reflow_to_a_single_column() {
+    let mut app = blank_app(true);
+    app.frame.renderer = Some(offscreen(&app, (340.0, 182.0), SCALE));
+    app.relayout();
+    hold_primary(&mut app);
+    let f1 = Key::Named(NamedKey::F1);
+    assert!(!app.shortcut_hint_key("", &f1, ElementState::Pressed, false));
+    shoot_if_asked(&mut app, "shortcut-small");
+    let layout = app.shortcut_hint_layout().unwrap();
+    assert!(layout.max_scroll > 0.0);
+    app.on_mouse_move(layout.body.x + 5.0, layout.body.y + 5.0);
+    app.on_wheel_event(MouseScrollDelta::LineDelta(0.0, -3.0), TouchPhase::Moved);
+    assert!(app.shortcut_hint_layout().unwrap().scroll > 0.0);
+    assert!(app.shortcut_hint_key("", &f1, ElementState::Pressed, false));
+    shoot_if_asked(&mut app, "shortcut-small-grid");
+    let grid = app.shortcut_hint_layout().unwrap();
+    assert!(grid.sections.len() > 1);
+    assert!(app.shortcut_links().is_empty());
+    assert!(
+        grid.sections
+            .windows(2)
+            .all(|pair| pair[0].bottom() <= pair[1].y)
+    );
+    app.modifiers_changed(ModifiersState::empty());
+    assert!(app.shortcut_hint_key("", &f1, ElementState::Released, false));
+    assert!(!app.shortcut_hint_key("", &f1, ElementState::Pressed, false));
 }

@@ -126,6 +126,12 @@ impl App {
         } else if setting == Setting::SplitPreviewPosition {
             let text = crate::layout::split_preview_position_label(self.split_position());
             (text.to_owned(), false)
+        } else if setting == Setting::NotificationPosition {
+            let position = self.config.notification_position.unwrap_or_default();
+            (
+                crate::layout::notification_position_label(position).to_owned(),
+                false,
+            )
         } else if setting == Setting::OutlinePosition {
             let position = self.config.outline_position.unwrap_or_default();
             (

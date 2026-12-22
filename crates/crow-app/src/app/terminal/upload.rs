@@ -275,8 +275,7 @@ impl App {
                 && tab.ended.is_none()
                 && let [path] = paths.as_slice()
             {
-                let marker = watch_marker && tab.modes.has(Modes::BRACKETED_PASTE);
-                tab.remember_pasted_path(path.clone(), text.clone(), preview, marker);
+                tab.remember_pasted_path(path.clone(), text.clone(), preview, watch_marker);
             }
             self.confirmed_terminal_paste(id, text);
         } else {

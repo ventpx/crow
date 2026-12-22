@@ -45,6 +45,49 @@ fn marker(tab: &TermTab, line: u64, col: usize) -> Option<(u8, Range<usize>)> {
 }
 
 #[test]
+fn native_image_without_bracketed_paste_matches_the_new_marker() {
+    use crate::app::snapshot::{blank_app, paint};
+    let mut app = blank_app(false);
+    app.config.terminal_enabled = Some(true);
+    app.terminal.primary.open = true;
+    app.terminal.height = crate::app::terminal::DEFAULT_HEIGHT;
+    app.relayout();
+    let size = app.terminal_size();
+    let mut term = crow_pty::Terminal::new(size.cols.into(), size.rows.into(), 100);
+    let mut tab = TermTab::new(1, size);
+    tab.process = "codex".into();
+    app.terminal.tabs.push(tab);
+    app.focus = crate::app::Focus::Terminal;
+    app.clipboard.copied_image =
+        Some(crow_editor::paste::encode_png(1, 1, &[17, 173, 231, 255]).unwrap());
+    app.note_forwarded_image_paste();
+    term.feed(b"[Image #1]");
+    app.terminal
+        .tab_mut()
+        .unwrap()
+        .apply(term.take_frame().unwrap());
+    paint(&mut app);
+    let grid = app.terminal_grid();
+    let x = grid.x + 5.5 * app.metrics.terminal_cell;
+    let y = grid.y + 0.5 * app.fonts.terminal_line_height;
+    app.pointer.cursor_inside = true;
+    app.on_mouse_move(x, y);
+    assert!(app.hovered_terminal_attachment().is_some());
+    paint(&mut app);
+    let frame = app.frame.renderer.as_ref().unwrap().snapshot().unwrap();
+    assert!(
+        frame
+            .pixels
+            .iter()
+            .filter(|p| **p & 0xffffff == 0x11ade7)
+            .count()
+            > 512
+    );
+    app.on_mouse_move(x, y + app.fonts.terminal_line_height);
+    assert!(app.hovered_terminal_attachment().is_none());
+}
+
+#[test]
 fn old_markers_do_not_claim_a_new_paste() {
     let mut tab = tab();
     observe(&mut tab, vec![row("[Image #1]"), row("")]);

@@ -89,6 +89,7 @@ pub(in crate::view) fn draw_commit(app: &mut App, frame: &mut Frame<'_>) -> Opti
     app.set_commit_message_lines(wrap.lines());
     // 底行的勾选框、按钮和「撤销」按文字宽度排：先量好，排版时就用上了。
     let size = app.fonts.ui_small;
+    // 始终测量普通提交文案，避免临界宽度下两种布局来回切换。
     let text = commit_button_text(app);
     app.set_commit_labels(CommitLabels {
         amend: AMEND_TEXT + frame.measure(Font::ui(size), &amend_text(app)) + AMEND_END,
@@ -1015,7 +1016,11 @@ fn draw_card(
     }
     hits.push((menu, CommitTarget::CommitMenu));
     let size = app.fonts.ui_small;
-    let text = commit_button_text(app);
+    let text = if app.commit_pushes() {
+        t!("git-commit-push-button").to_owned()
+    } else {
+        commit_button_text(app)
+    };
     let text_w = frame.measure(Font::ui(size), &text);
     let x = (main.x + (main.w - text_w) / 2.0).round();
     let clip = panel.intersect(main);
@@ -1093,7 +1098,6 @@ fn commit_button_text(app: &App) -> String {
     let clean = (app.git.status.as_ref()).is_some_and(|s| s.entries.is_empty());
     let text = match (busy, operation, app.git.commit.amend) {
         _ if let Some((oid, _)) = done => t!("git-commit-button-committed", oid = oid.as_str()),
-        _ if app.commit_pushes() => return t!("menu-commit-and-push").to_owned(),
         (false, None, _) if app.git.commit.into.is_some() => {
             return t!("git-commit-button-rebase").to_owned();
         }

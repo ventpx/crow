@@ -306,6 +306,10 @@ impl App {
             MenuTarget::OutlinePosition => (crow_config::OutlinePosition::ALL.into_iter())
                 .map(|position| MenuEntry::Item(MenuCommand::OutlinePosition(position), true))
                 .collect(),
+            MenuTarget::NotificationPosition => (crow_config::NotificationPosition::ALL
+                .into_iter())
+            .map(|position| MenuEntry::Item(MenuCommand::NotificationPosition(position), true))
+            .collect(),
             MenuTarget::DefaultLanguage => {
                 document_language_menu(self.editor.languages(), false, &[], false)
             }
@@ -1257,6 +1261,7 @@ impl App {
                 | MenuTarget::TextWidth
                 | MenuTarget::SplitPreviewPosition
                 | MenuTarget::OutlinePosition
+                | MenuTarget::NotificationPosition
                 | MenuTarget::DefaultLanguage
                 | MenuTarget::TerminalPosition
                 | MenuTarget::TerminalTabPosition
@@ -1294,6 +1299,7 @@ impl App {
             MenuTarget::TextWidth => Some(Setting::TextWidth),
             MenuTarget::SplitPreviewPosition => Some(Setting::SplitPreviewPosition),
             MenuTarget::OutlinePosition => Some(Setting::OutlinePosition),
+            MenuTarget::NotificationPosition => Some(Setting::NotificationPosition),
             MenuTarget::DefaultLanguage => Some(Setting::DefaultLanguage),
             MenuTarget::TerminalPosition => Some(Setting::TerminalPosition),
             MenuTarget::TerminalTabPosition => Some(Setting::TerminalTabPosition),

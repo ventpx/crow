@@ -4,9 +4,29 @@ use crow_editor::git::{Branch, Forge, WebRepo};
 use crow_i18n::t;
 
 use super::branch::split_upstream;
-use crate::app::{App, NoticeKind};
+use crate::app::{App, NoticeAction, NoticeKind};
 
 impl App {
+    /// 推送完成后提供与这次推送绑定的入口，切换仓库或分支不影响已显示的通知。
+    pub(super) fn offer_merge_request(&mut self, push: crow_editor::git::PushedBranch) {
+        let Some(url) = push.merge_request(|host| {
+            self.config
+                .git_forges
+                .get(host)
+                .and_then(|f| Forge::parse(f))
+        }) else {
+            return;
+        };
+        self.notify_with(
+            NoticeKind::Done,
+            t!("git-branch-pushed", branch = push.branch),
+            NoticeAction::MergeRequest {
+                url,
+                existing: push.iid.is_some(),
+            },
+        );
+    }
+
     /// 远程 `remote` 的网页；`None` 时取当前分支上游所在的远程，其次是 `origin`，再次是第一个
     /// 远程。远程地址没有网页（本地路径）时为 `None`。
     pub(in crate::app) fn web_repo(&self, remote: Option<&str>) -> Option<WebRepo> {

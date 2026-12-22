@@ -14,6 +14,7 @@ impl App {
             root: Some(root.into()),
             what,
             result: Ok((String::new(), Then::Nothing)),
+            pushed: Vec::new(),
         });
         self.poll_branch_ops();
     }

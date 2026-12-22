@@ -384,7 +384,7 @@ fn draw_contents(app: &mut App, frame: &mut Frame<'_>) {
     shortcut_hints::draw(app, frame);
 }
 
-/// 提示和冲突卡片留在所属区域内，终端最大化时随区域移到终端内容上。
+/// 冲突卡片跟随编辑区，通知按整个窗口定位。
 fn draw_notices(app: &mut App, frame: &mut Frame<'_>) {
     let area = app.overlay_area();
     let merge_start = app.hits.merge.len();
@@ -398,7 +398,6 @@ fn draw_notices(app: &mut App, frame: &mut Frame<'_>) {
         let mut hits = std::mem::take(&mut app.hits.merge);
         app.hits.merge_card = git::merge::draw_merge_card(app, frame, top, &mut hits);
         app.hits.merge = hits;
-        app.hits.notices = draw_notice_stack(app, frame);
     });
     // 被裁掉的按钮和卡片不再遮挡侧栏或相邻窗格；冲突标记行已有的按钮保持各自范围。
     for (rect, _) in &mut app.hits.merge[merge_start..] {
@@ -411,9 +410,20 @@ fn draw_notices(app: &mut App, frame: &mut Frame<'_>) {
         }
     }
     app.hits.merge_card = app.hits.merge_card.map(|r| r.intersect(area));
+    let window = app.layout.window;
+    let top = app.layout.top_bar.bottom();
+    let area = Rect::new(
+        window.x,
+        top,
+        window.w,
+        (app.layout.status.y - top).max(0.0),
+    );
+    app.hits.notices = frame.within(area, |frame| draw_notice_stack(app, frame));
     for hit in &mut app.hits.notices {
         hit.card = hit.card.intersect(area);
         hit.button = hit.button.map(|r| r.intersect(area));
+        hit.secondary = hit.secondary.map(|r| r.intersect(area));
+        hit.fix = hit.fix.map(|r| r.intersect(area));
         hit.close = hit.close.map(|r| r.intersect(area));
     }
 }

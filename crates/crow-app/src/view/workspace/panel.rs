@@ -957,7 +957,7 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
             };
             Some((rect, tip))
         }
-        // 提交按钮：无法提交时显示原因，可以提交时显示提交目标和快捷键；按住 ⌥ 时是提交并推送。
+        // 提交按钮：无法提交时显示原因，可以提交时显示提交目标和快捷键。
         Hover::Commit(CommitTarget::Commit) => {
             use crow_editor::git::{Head, Operation};
             let parts = app.commit_parts();

@@ -113,6 +113,87 @@ impl WebRepo {
     }
 }
 
+/// 推送实际更新的远程分支。只保留去掉凭据的项目地址。
+pub struct PushedBranch {
+    /// 目标分支，不含 refs/heads/ 前缀。
+    pub branch: String,
+    /// GitLab 返回的已有合并请求编号。
+    pub iid: Option<u64>,
+    repo: WebRepo,
+}
+
+impl PushedBranch {
+    /// 打开已有的 GitLab 合并请求，或预填远端源分支，由 GitLab 选择默认目标。
+    pub fn merge_request(&self, forges: impl Fn(&str) -> Option<Forge>) -> Option<String> {
+        let host = super::remote_host(&self.repo.base)?;
+        if forges(&host).unwrap_or(self.repo.forge) != Forge::GitLab {
+            return None;
+        }
+        let base = &self.repo.base;
+        let path = match self.iid {
+            Some(iid) => iid.to_string(),
+            None => {
+                let source = encode(&self.branch).replace('/', "%2F");
+                format!("new?merge_request%5Bsource_branch%5D={source}")
+            }
+        };
+        Some(format!("{base}/-/merge_requests/{path}"))
+    }
+}
+
+/// 只从 git push --porcelain 的标准输出取实际目标。远端消息仅用于识别同一项目的 MR 编号。
+pub(super) fn report_push(
+    stdout: &[u8],
+    stderr: &[u8],
+    reports: &std::sync::mpsc::Sender<PushedBranch>,
+) -> Option<String> {
+    let output = String::from_utf8_lossy(stdout);
+    let mut repo = None;
+    let mut summary = None;
+    let mut branches = Vec::new();
+    for line in output.lines() {
+        if let Some(url) = line.strip_prefix("To ") {
+            repo = WebRepo::of(url, |_| None);
+            continue;
+        }
+        let mut fields = line.split('\t');
+        let (Some(flag), Some(refs), Some(status)) = (fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        let Some((source, target)) = refs.split_once(':') else {
+            continue;
+        };
+        fn short(name: &str) -> &str {
+            name.strip_prefix("refs/heads/")
+                .or_else(|| name.strip_prefix("refs/tags/"))
+                .unwrap_or(name)
+        }
+        summary = Some(format!("{status} {} -> {}", short(source), short(target)));
+        if matches!(flag, "*" | " " | "+")
+            && let Some(branch) = target.strip_prefix("refs/heads/")
+            && let Some(repo) = repo.clone()
+        {
+            branches.push(PushedBranch {
+                repo,
+                branch: branch.to_owned(),
+                iid: None,
+            });
+        }
+    }
+    // 同时更新多个分支时不能把一个分支的 MR 编号套给另一个。
+    if let [push] = branches.as_mut_slice() {
+        let prefix = format!("{}/-/merge_requests/", push.repo.base);
+        push.iid = String::from_utf8_lossy(stderr)
+            .split_whitespace()
+            .find_map(|word| word.strip_prefix(&prefix)?.parse::<u64>().ok());
+    }
+    for push in branches {
+        let _ = reports.send(push);
+    }
+    summary
+}
+
 /// 把分支名、提交号写进网址的路径：保留 `/`，其余不是字母、数字和 `-._~` 的字节按百分号编码。
 fn encode(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -125,4 +206,60 @@ fn encode(text: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pushes(output: &str, remote: &str) -> Vec<PushedBranch> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        report_push(output.as_bytes(), remote.as_bytes(), &tx);
+        rx.try_iter().collect()
+    }
+
+    #[test]
+    fn gitlab_push_opens_only_the_matching_projects_request() {
+        let output = "To git@gitlab.example.com:org/team/app.git\n \tHEAD:refs/heads/topic\t123..456\nDone\n";
+        let base = "https://gitlab.example.com/org/team/app/-/merge_requests";
+        let message = format!("remote: View merge request for topic:\nremote:   {base}/376   \n");
+        let pushed = pushes(output, &message).pop().unwrap();
+        assert_eq!(pushed.iid, Some(376));
+        assert_eq!(pushed.merge_request(|_| None), Some(format!("{base}/376")));
+        assert!(pushed.merge_request(|_| Some(Forge::GitHub)).is_none());
+        let unrelated = message.replace("team/app", "team/other");
+        assert!(pushes(output, &unrelated)[0].iid.is_none());
+    }
+
+    #[test]
+    fn gitlab_push_prefills_actual_remote_branch_without_credentials() {
+        let output = "To https://user:secret@git.example.com:8443/a/b.git\n+\trefs/heads/local:refs/heads/fix/中+#\tforced update\n";
+        let pushed = pushes(
+            output,
+            "remote: https://unrelated.example.com/-/merge_requests/4",
+        )
+        .pop()
+        .unwrap();
+        assert!(pushed.merge_request(|_| None).is_none());
+        assert_eq!(
+            pushed
+                .merge_request(|host| (host == "git.example.com").then_some(Forge::GitLab))
+                .unwrap(),
+            "https://git.example.com:8443/a/b/-/merge_requests/new?merge_request%5Bsource_branch%5D=fix%2F%E4%B8%AD%2B%23"
+        );
+    }
+
+    #[test]
+    fn gitlab_push_skips_tags_deletions_and_unchanged_branches() {
+        let output = "To ssh://git@gitlab.example.com:2222/a/b.git\n=\tHEAD:refs/heads/main\t[up to date]\n-\t:refs/heads/old\t[deleted]\n*\trefs/tags/v1:refs/tags/v1\t[new tag]\n*\tHEAD:refs/heads/new\t[new branch]\nDone\n";
+        let pushed = pushes(output, "");
+        assert_eq!(pushed.len(), 1);
+        assert_eq!(pushed[0].branch, "new");
+        assert!(
+            pushed[0]
+                .merge_request(|_| None)
+                .unwrap()
+                .starts_with("https://gitlab.example.com/a/b/")
+        );
+    }
 }

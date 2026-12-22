@@ -179,6 +179,7 @@ impl Setting {
             | Setting::RestoreWindow
             | Setting::OpenFilesInNewWindow
             | Setting::Animations
+            | Setting::TerminalSplitHighlight
             | Setting::SmoothScrolling
             | Setting::RemoteImages
             | Setting::MarkdownFitTables
@@ -269,6 +270,7 @@ impl Setting {
             | Setting::TextWidth
             | Setting::SplitPreviewPosition
             | Setting::OutlinePosition
+            | Setting::NotificationPosition
             | Setting::DefaultLanguage
             | Setting::Zoom
             | Setting::RenderWhitespace

@@ -322,6 +322,18 @@ pub(super) const EDITOR: &[Field] = &[
     bool_field!("diffIndentHeuristic", diff_indent_heuristic),
     bool_field!("lineNumbers", line_numbers),
     bool_field!("statusBar", status_bar),
+    Field {
+        key: "notificationPosition",
+        hint: Hint::String,
+        read: |config, value, name, problems| match NotificationPosition::ALL
+            .into_iter()
+            .find(|position| value.as_str() == Some(position.key()))
+        {
+            Some(position) => config.notification_position = Some(position),
+            None => problems.push(t!("config-notification-position-invalid", name = name)),
+        },
+        write: |config| Some(Json::String(config.notification_position?.key().into())),
+    },
     bool_field!("fullTabNames", full_tab_names),
     bool_field!("closeTabOnDoubleClick", close_tab_on_double_click),
     bool_field!("renameOnTabClick", rename_on_tab_click),

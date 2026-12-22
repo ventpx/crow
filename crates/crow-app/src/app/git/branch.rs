@@ -224,6 +224,7 @@ struct Done {
     /// 做的是什么（「推送」「签出「dev」」），用在提示里。
     what: String,
     result: Result<(String, Then), String>,
+    pushed: Vec<crow_editor::git::PushedBranch>,
 }
 
 /// 输入请求从后台线程到界面线程的通道，每项是所属操作的编号和请求。
@@ -1255,13 +1256,14 @@ impl App {
         let remember = self.config.git_remember_credentials != Some(false)
             && crow_editor::git::runs_here(&dir);
         self.spawn_git(UserEvent::GitOperated, move |tool| {
+            let (reports, pushes) = channel();
             let result = match tool {
                 Ok(git) => {
                     // 端点只在操作期间存在，`listener` 在本分支结束时被丢弃。
                     let listener =
                         wake.and_then(|proxy| question::listen(proxy, questions, id, remember));
                     let askpass = listener.as_ref().and_then(Listener::askpass);
-                    let result = work(&git.with_askpass(askpass), &dir);
+                    let result = work(&git.with_askpass(askpass).with_push_reports(reports), &dir);
                     if let Some(listener) = &listener {
                         // 部分失败以提醒返回，其中带有失败原因，按失败处理。
                         listener.finish(match &result {
@@ -1279,6 +1281,7 @@ impl App {
                 root,
                 what,
                 result,
+                pushed: pushes.try_iter().collect(),
             });
         });
         self.request_redraw();
@@ -1296,6 +1299,9 @@ impl App {
     pub(in crate::app) fn poll_branch_ops(&mut self) {
         while let Ok(done) = self.git.branch.results.1.try_recv() {
             self.end_git_questions(done.id);
+            for push in done.pushed {
+                self.offer_merge_request(push);
+            }
             if self
                 .git
                 .branch

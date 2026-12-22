@@ -81,7 +81,6 @@ pub(in crate::app) use platforms::{matches_platform, program_arch, program_platf
 pub(crate) use reads::ReadDirs;
 #[cfg(test)]
 pub(in crate::app) use registry::SAMPLE as COMMUNITY_SAMPLE;
-#[cfg(test)]
 pub(in crate::app) use shortcuts::PluginKey;
 pub(in crate::app) use snippets::SnippetEntry;
 

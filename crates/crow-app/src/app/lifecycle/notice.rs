@@ -1,6 +1,6 @@
-//! 提示条：编辑区右上角的提示、状态栏的临时消息，以及提示条上的按钮。
+//! 提示条：窗口内的通知、状态栏的临时消息，以及提示条上的按钮。
 //!
-//! 右上角的提示按栈排列（见 [`stack`]）：多条提示同时显示，各自到期；正在进行的事情以来源
+//! 通知按栈排列（见 [`stack`]）：多条提示同时显示，各自到期；正在进行的事情以来源
 //! （[`NoticeKey`]）显示常驻的提示，由来源更新和撤下。显示过的提示可在快速打开面板中查看（见
 //! `history`）。
 
@@ -55,6 +55,8 @@ pub enum NoticeAction {
     FormatSettings,
     /// 「查看输出」：在只读标签中打开 Git 操作的输出。
     GitOutput,
+    /// 在浏览器中创建或查看本次推送的 GitLab 合并请求。
+    MergeRequest { url: String, existing: bool },
     /// 「信任此仓库…」：操作因这个仓库的配置不可信而被拒绝，再次询问是否信任。
     TrustGitRepository(PathBuf),
     /// 「重新连接」：重新连接远端主机并回到其上的目录。
@@ -144,6 +146,10 @@ impl NoticeAction {
             NoticeAction::ShowOutput(_) | NoticeAction::GitOutput | NoticeAction::PluginLog(_) => {
                 t!("workspace-notice-show-output")
             }
+            NoticeAction::MergeRequest { existing: true, .. } => t!("git-view-merge-request"),
+            NoticeAction::MergeRequest {
+                existing: false, ..
+            } => t!("git-create-merge-request"),
             NoticeAction::ShowSkippedKeymap(_) => t!("settings-keys-view-skipped"),
             NoticeAction::InstallRequired { .. } => t!("settings-plugin-required-install"),
             NoticeAction::Install { .. } | NoticeAction::OpenUrl(_) => {
@@ -188,7 +194,7 @@ const FLASH_PER_CHAR: Duration = Duration::from_millis(200);
 /// 状态栏消息中每个 ASCII 字符所需的阅读时间（70 毫秒，每秒约 15 个字母）。
 const FLASH_PER_ASCII: Duration = Duration::from_millis(70);
 
-/// 编辑区右上角提示条显示的时间（5 秒）。
+/// 窗口内提示条显示的时间（5 秒）。
 const NOTICE_DURATION: Duration = Duration::from_secs(5);
 
 /// 带按钮的提示条显示的时间（10 秒）；比普通提示更长，便于用户来得及点击。
@@ -197,7 +203,7 @@ const NOTICE_ACTION_DURATION: Duration = Duration::from_secs(10);
 impl App {
     /// 在状态栏显示一条临时消息，用于操作结果和一般提示；显示时间见 [`flash_duration`]。
     ///
-    /// 隐藏状态栏时改用右上角的提示（[`App::notify`]），否则这条消息看不到。
+    /// 隐藏状态栏时改用窗口内的提示（[`App::notify`]），否则这条消息看不到。
     pub(crate) fn flash(&mut self, message: impl Into<String>) {
         if !self.status_bar_shown() {
             self.post_notice(Posted {
@@ -252,7 +258,7 @@ impl App {
         self.request_redraw();
     }
 
-    /// 在编辑区右上角显示一条 `kind` 种类的提示，显示时间为 [`NOTICE_DURATION`]，用于出错、
+    /// 在窗口内显示一条 `kind` 种类的提示，显示时间为 [`NOTICE_DURATION`]，用于出错、
     /// 冲突、未保存等需要用户注意的情况。
     ///
     /// 出错消息统一写成「无法……：原因」。
@@ -475,6 +481,7 @@ impl App {
                 self.show_output_tab(t!("settings-keys-skipped-title"), &text);
             }
             NoticeAction::Install { tools, dir } => self.show_install_guide(&tools, &dir),
+            NoticeAction::MergeRequest { url, .. } => self.open_web_link(url, false),
             NoticeAction::OpenUrl(url) => {
                 if let Err(e) = crate::system::open_url(&url) {
                     let error = e.to_string();

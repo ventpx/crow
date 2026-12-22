@@ -63,6 +63,7 @@ config-vim-keys-invalid = { $name } 應為對映的陣列，各項含 mode（nor
 config-background-fit-invalid = { $name } 的值只能是 fill、fit、stretch 或 tile，已忽略
 config-text-width-invalid = { $name } 的值只能是 standard、wide 或 full，已忽略
 config-split-preview-position-invalid = { $name } 的值只能是 right、left、bottom 或 top，已忽略
+config-notification-position-invalid = { $name } 的值只能是 bottomCenter、topLeft、topRight、bottomLeft 或 bottomRight，已忽略
 config-outline-position-invalid = { $name } 的值只能是 sidebar、bottom 或 right，已忽略
 config-language-invalid = { $name } 的值只能是 auto、zh-CN、zh-Hant 或 en-US，已忽略
 config-not-integer = { $name } 應為整數（目前為 { $value }），已忽略

@@ -182,6 +182,8 @@ pub enum Setting {
     HighlightActiveBracketPair,
     /// 显示状态栏。
     StatusBar,
+    /// 窗口内通知的位置。
+    NotificationPosition,
     /// 编辑器的标签按文件名加宽，不截短文件名。
     FullTabNames,
     /// 双击编辑器的标签时关闭该标签（`editor.closeTabOnDoubleClick`）。
@@ -198,6 +200,8 @@ pub enum Setting {
     OpenFilesInNewWindow,
     /// 播放界面的过渡动画。
     Animations,
+    /// 高亮当前终端窗格相邻的分隔线。
+    TerminalSplitHighlight,
     /// 鼠标滚轮平滑滚动（`editor.smoothScrolling`）。
     SmoothScrolling,
     /// 窗口的背景图片（`ui.backgroundImage`）。

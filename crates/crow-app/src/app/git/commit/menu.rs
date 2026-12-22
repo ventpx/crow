@@ -189,12 +189,21 @@ impl App {
         entries
     }
 
-    /// 「提交 ⌄」拆分按钮右边箭头的菜单：提交并推送（只在卡片里没有并排的「提交并推送…」按钮时
-    /// 列出，不重复；合并、变基停着时没有推送这回事，没有要提交的更改时与主按钮一样不能提交，
-    /// 都灰显）；随后是签署和本次跳过钩子两个开关。
+    /// 下拉菜单补上卡片里放不下的提交操作。
     pub(in crate::app) fn commit_button_menu(
         &self,
     ) -> Vec<crate::app::input::context_menu::MenuEntry> {
+        if self.commit_pushes() {
+            use crate::app::input::context_menu::MenuEntry;
+            let mut items = self.commit_menu_items(false);
+            let ready = self
+                .git
+                .status
+                .as_ref()
+                .is_some_and(|s| self.commit_blocker(s).is_none());
+            items.insert(0, MenuEntry::Item(MenuCommand::CommitRun, ready));
+            return items;
+        }
         self.commit_menu_items(self.commit_parts().push.is_none())
     }
 
@@ -245,6 +254,7 @@ impl App {
     /// 「提交 ⌄」的菜单选了 `command`。
     pub(in crate::app) fn run_commit_button_command(&mut self, command: MenuCommand) {
         match command {
+            MenuCommand::CommitRun => self.git_commit(),
             MenuCommand::CommitPush => self.confirm_commit_and_push(),
             MenuCommand::CommitSync => self.confirm_commit_and_sync(),
             MenuCommand::CommitAmend => self.toggle_amend(),

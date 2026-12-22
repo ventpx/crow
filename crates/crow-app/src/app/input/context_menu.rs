@@ -495,6 +495,8 @@ pub enum MenuCommand {
     SplitPreviewPosition(crow_config::SplitPosition),
     /// 设置中「大纲位置」菜单的一项。
     OutlinePosition(crow_config::OutlinePosition),
+    /// 设置中「通知位置」菜单的一项。
+    NotificationPosition(crow_config::NotificationPosition),
     /// 大纲标题行、大纲标签菜单中的一项：把大纲移到文件树下方或某个辅助栏。
     MoveOutline(crow_config::OutlinePosition),
     /// 辅助标签菜单中的一项：把这个辅助标签移到右侧（`true`）或下方的辅助栏。

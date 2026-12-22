@@ -4,10 +4,10 @@ mod labels;
 
 use super::workspace::{list_shortcuts, tree_shortcuts};
 use crate::app::App;
+use crate::app::input::shortcut_hints::{Section, Shortcut};
 use crow_i18n::t;
 use crow_vim::command::{Arg, ENTRIES, Entry, Force, Kind, Mode, Modes, Shorthand, Support};
 use crow_vim::{Action, Mapped, Motion, notation};
-use winit::keyboard::NamedKey;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Group {
@@ -60,27 +60,8 @@ impl Group {
     }
 }
 
-pub(crate) struct Shortcut {
-    pub keys: String,
-    pub description: String,
-    pub modes: String,
-}
-
-pub(crate) struct Section {
-    pub title: &'static str,
-    pub entries: Vec<Shortcut>,
-}
-
-pub(crate) struct VimReference {
-    pub sections: Vec<Section>,
-    pub group: Option<usize>,
-    pub selected: usize,
-    scroll: f32,
-    index_scroll: f32,
-}
-
-impl VimReference {
-    pub(in crate::app) fn new(app: &App) -> Self {
+impl App {
+    pub(in crate::app) fn vim_shortcuts(&self) -> Vec<Section> {
         let mut sections: Vec<_> = Group::ALL
             .into_iter()
             .map(|g| Section {
@@ -203,7 +184,7 @@ impl VimReference {
         for (key, title) in tree_shortcuts() {
             push(Group::Tree, key.to_string(), title.into(), Modes::N);
         }
-        for mapping in app
+        for mapping in self
             .vim_mappings()
             .into_iter()
             .filter(|m| !m.keys.is_empty())
@@ -237,74 +218,7 @@ impl VimReference {
             });
         }
         sections.retain(|section| !section.entries.is_empty());
-        Self {
-            sections,
-            group: None,
-            selected: 0,
-            scroll: 0.0,
-            index_scroll: 0.0,
-        }
-    }
-
-    pub fn len(&self) -> usize {
-        self.group
-            .map_or(self.sections.len(), |g| self.sections[g].entries.len())
-    }
-
-    pub fn offset(&self, row: f32, height: f32) -> f32 {
-        self.scroll
-            .clamp(0.0, (self.len() as f32 * row - height).max(0.0))
-    }
-
-    pub(in crate::app) fn scroll_by(&mut self, dy: f32, row: f32, height: f32) {
-        self.scroll =
-            (self.offset(row, height) + dy).clamp(0.0, (self.len() as f32 * row - height).max(0.0));
-    }
-
-    pub(in crate::app) fn open_group(&mut self, index: usize) {
-        if index < self.sections.len() {
-            self.index_scroll = self.scroll;
-            self.selected = index;
-            self.group = Some(index);
-            self.scroll = 0.0;
-        }
-    }
-
-    pub(in crate::app) fn back(&mut self) {
-        self.group = None;
-        self.scroll = self.index_scroll;
-    }
-
-    pub(in crate::app) fn key(&mut self, key: NamedKey, row: f32, height: f32) -> bool {
-        let in_index = self.group.is_none();
-        let jump = match key {
-            NamedKey::Enter | NamedKey::ArrowRight if in_index => {
-                self.open_group(self.selected);
-                return true;
-            }
-            NamedKey::ArrowLeft | NamedKey::Backspace | NamedKey::Escape if !in_index => {
-                self.back();
-                return true;
-            }
-            NamedKey::ArrowDown => 1,
-            NamedKey::ArrowUp => -1,
-            NamedKey::PageDown => (height / row).max(1.0) as isize,
-            NamedKey::PageUp => -((height / row).max(1.0) as isize),
-            NamedKey::Home => -(self.len() as isize),
-            NamedKey::End => self.len() as isize,
-            _ => return false,
-        };
-        if in_index {
-            self.selected = self
-                .selected
-                .saturating_add_signed(jump)
-                .min(self.len() - 1);
-            let top = self.selected as f32 * row;
-            self.scroll = self.scroll.clamp((top + row - height).max(0.0), top);
-        } else {
-            self.scroll_by(jump as f32 * row, row, height);
-        }
-        true
+        sections
     }
 }
 

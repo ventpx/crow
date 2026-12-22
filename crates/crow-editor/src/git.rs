@@ -37,7 +37,7 @@ pub use remote::{
     CloneProgress, PluginTrees, Remote, TagTarget, repository_dir_name, valid_dir_name,
 };
 pub use sync::{Carried, MINIMUM_VERSION, Outgoing, SyncSettings, Synced, TransferPreview};
-pub use web::{Forge, WebRepo};
+pub use web::{Forge, PushedBranch, WebRepo};
 mod discover;
 pub use discover::{
     are_repositories, find_repositories, find_root, is_repository, nested_repositories,
@@ -679,6 +679,8 @@ pub struct Git {
     trust: Arc<Mutex<Trust>>,
     /// 处理输入请求的 askpass 程序，见 [`Git::with_askpass`]。
     askpass: Option<Askpass>,
+    /// 只对当前界面操作收集实际推到的分支，包括一并推送的其他仓库。
+    push_reports: Option<std::sync::mpsc::Sender<PushedBranch>>,
     /// 是否为插件运行：插件的命令不受「Git 使用代理」开关控制。
     plugin: bool,
     /// 远端的仓库没有提交者身份时是否借用本机的，见 [`Git::borrow_identity`]。各个副本共用。
@@ -1051,7 +1053,20 @@ impl Git {
             }
         }
         prepare(&mut command);
-        command.args(args).stderr(Stdio::piped());
+        let report = self
+            .push_reports
+            .as_ref()
+            .filter(|_| args.first().is_some_and(|arg| arg.as_ref() == "push"));
+        if report.is_some() {
+            command
+                .env("LC_ALL", "C")
+                .args(&args[..1])
+                .arg("--porcelain")
+                .args(&args[1..]);
+        } else {
+            command.args(args);
+        }
+        command.stderr(Stdio::piped());
         // 命令一开始就记下，输出随到随记：开着的输出标签不用等命令结束。
         let live = output::begin(root, args);
         let watch: process::Watch = {
@@ -1071,6 +1086,14 @@ impl Git {
                 text.extend_from_slice(&output.stdout);
                 output::finish(&live, output.status.code(), &text);
                 if output.status.success() {
+                    if let Some(report) = report {
+                        let start = text.len() - output.stdout.len();
+                        if let Some(summary) =
+                            web::report_push(&output.stdout, &text[..start], report)
+                        {
+                            return Ok(summary);
+                        }
+                    }
                     Ok(summary(&text))
                 } else {
                     Err(failure(&text))
@@ -1082,6 +1105,13 @@ impl Git {
                 Err(reason)
             }
         }
+    }
+
+    /// 将成功更新的远程分支报告给发起这次操作的窗口。
+    #[must_use]
+    pub fn with_push_reports(mut self, reports: std::sync::mpsc::Sender<PushedBranch>) -> Self {
+        self.push_reports = Some(reports);
+        self
     }
 
     /// 返回使用 `askpass` 处理输入请求的副本；`None` 表示需要输入时直接失败。

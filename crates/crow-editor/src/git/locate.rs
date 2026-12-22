@@ -53,6 +53,7 @@ impl Git {
             shell: shell.clone(),
             trust: Arc::default(),
             askpass: None,
+            push_reports: None,
             plugin: false,
             identity: Arc::default(),
         })

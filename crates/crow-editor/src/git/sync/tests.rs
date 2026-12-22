@@ -333,6 +333,41 @@ fn a_differently_named_upstream_is_pushed_to_explicitly() {
     );
 }
 
+#[test]
+fn gitlab_push_reports_the_updated_branch_once() {
+    // 用本机的裸仓库代替 SSH 服务端，模拟 GitLab 在推送时返回详情链接。
+    let mut vars: Vec<_> = std::env::vars_os().collect();
+    vars.push(("GIT_SSH_VARIANT".into(), "simple".into()));
+    vars.push((
+        "GIT_SSH_COMMAND".into(),
+        "sh -c 'echo remote: https://gitlab.example.test/team/app/-/merge_requests/27 >&2; exec git receive-pack ../remote'".into(),
+    ));
+    let Some(git) =
+        super::super::tests::git_with_shell(crate::tools::shell::Shell::with_vars(vars))
+    else {
+        return;
+    };
+    let (work, _) = cloned("push-report");
+    sh(
+        &work,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "git@gitlab.example.test:team/app.git",
+        ],
+    );
+    let (tx, rx) = std::sync::mpsc::channel();
+    let git = git.with_push_reports(tx);
+    let push = || git.push_to(&work, ("HEAD", "origin", "feat/test"), false, false, None);
+    push().unwrap();
+    let pushed = rx.try_recv().unwrap();
+    assert_eq!(pushed.branch, "feat/test");
+    assert_eq!(pushed.iid, Some(27));
+    push().unwrap();
+    assert!(rx.try_recv().is_err());
+}
+
 /// 推送的引用规则（`remote.<名字>.push`）只取对应当前分支的一项；推送去的远程配置了时
 /// `push.default` 不起作用（与 `git` 相同），别的远程的配置不算。
 #[test]

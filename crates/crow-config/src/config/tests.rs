@@ -22,6 +22,26 @@ fn auto_save_reads_its_values_and_the_old_switch() {
     assert!(!problems.is_empty());
 }
 
+#[test]
+fn notification_position_round_trips_and_defaults_to_bottom_center() {
+    for position in NotificationPosition::ALL {
+        let (config, problems) = Config::parse(&format!(
+            r#"{{"editor":{{"notificationPosition":"{}"}}}}"#,
+            position.key()
+        ));
+        assert!(problems.is_empty());
+        assert_eq!(config.notification_position, Some(position));
+        assert_eq!(Config::parse(&config.to_json()).0, config);
+    }
+    let (config, problems) = Config::parse(r#"{"editor":{"notificationPosition":"middle"}}"#);
+    assert_eq!(problems.len(), 1);
+    assert_eq!(config.notification_position, None);
+    assert_eq!(
+        config.notification_position.unwrap_or_default(),
+        NotificationPosition::BottomCenter
+    );
+}
+
 /// `appIcon` 读各个款式的写法，不认识的报告并忽略。
 #[test]
 fn app_icon_reads_its_keys_and_reports_unknown_ones() {

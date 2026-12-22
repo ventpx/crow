@@ -1192,28 +1192,32 @@ fn draw_folder_rows(
     hits
 }
 
-/// 提示条与所在区域（[`App::overlay_area`]）右上角之间的距离（逻辑像素），上边和右边相同。
+/// 提示条与窗口边缘及相邻提示之间的距离（逻辑像素）。
 const NOTICE_MARGIN: f32 = 8.0;
 /// 提示条、冲突卡片左侧图标的中心离卡片左边的距离（逻辑像素）。
 const NOTICE_ICON_X: f32 = 16.0;
 /// 提示条、冲突卡片中文字离卡片左边的距离（逻辑像素）。
 pub(crate) const NOTICE_TEXT_X: f32 = 30.0;
-/// 提示条出现时滑动的距离（逻辑像素）：从角上往下滑出来。
+/// 提示条出现时滑动的距离（逻辑像素）：从所选边缘滑入。
 const NOTICE_SLIDE: f32 = 6.0;
 
 /// 提示条的高度（逻辑像素）。
 const NOTICE_H: f32 = 36.0;
 
-/// 绘制右上角的提示栈：较新的提示在上，排在冲突卡片、合并冲突卡片下方；返回正在显示的各条
-/// 提示的位置。
-///
-/// 提示出现时从上方滑入并淡入；收起时原地淡出，所占的高度随之收拢，下方的提示上移。
+/// 最新的通知靠近所选边缘。收起时原地淡出，其余通知向边缘靠拢。
 pub(super) fn draw_notice_stack(app: &App, frame: &mut Frame<'_>) -> Vec<NoticeHit> {
-    let disk = app.hits.conflict_card.as_ref().map(|(card, _)| *card);
-    let mut top = match app.hits.merge_card.or(disk) {
-        Some(card) => card.bottom(),
-        None => app.overlay_top(),
-    } + NOTICE_MARGIN;
+    let position = app.config.notification_position.unwrap_or_default();
+    let direction = if position.at_top() { 1.0 } else { -1.0 };
+    let mut edge = if position.at_top() {
+        let disk = app.hits.conflict_card.as_ref().map(|(card, _)| *card);
+        app.hits
+            .merge_card
+            .or(disk)
+            .map_or_else(|| app.overlay_top(), |card| card.bottom())
+            .max(app.layout.top_bar.bottom())
+    } else {
+        app.layout.status.y
+    } + direction * NOTICE_MARGIN;
     let mut hits = Vec::new();
     for notice in app.notices.cards() {
         let (opacity, dy, share) = match (notice.leaving, notice.entering) {
@@ -1228,8 +1232,10 @@ pub(super) fn draw_notice_stack(app: &App, frame: &mut Frame<'_>) -> Vec<NoticeH
             }
             (None, None) => (1.0, 0.0, 1.0),
         };
-        let hit = frame.with_opacity(opacity, |frame| draw_notice(app, frame, notice, top + dy));
-        top += (hit.card.h + NOTICE_MARGIN) * share;
+        let hit = frame.with_opacity(opacity, |frame| {
+            draw_notice(app, frame, notice, edge + direction * dy)
+        });
+        edge += direction * (hit.card.h + NOTICE_MARGIN) * share;
         if notice.live() {
             hits.push(hit);
         }

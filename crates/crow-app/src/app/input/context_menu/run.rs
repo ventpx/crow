@@ -518,6 +518,13 @@ impl App {
                     self.set_split_preview_position(position);
                 }
             }
+            MenuTarget::NotificationPosition => {
+                if let MenuCommand::NotificationPosition(position) = command {
+                    self.config.notification_position = Some(position);
+                    self.save_config();
+                    self.request_redraw();
+                }
+            }
             MenuTarget::OutlinePosition => {
                 if let MenuCommand::OutlinePosition(position) = command {
                     self.set_outline_position(position);

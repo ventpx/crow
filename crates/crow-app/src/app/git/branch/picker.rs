@@ -70,8 +70,6 @@ pub enum PickerPart {
     NewBranch,
     /// 底栏的「新建工作树」。
     NewWorktree,
-    /// 仓库选择器底栏的「显示全部仓库」。
-    ShowAllRepositories,
     /// 最近目录列表第几行行尾的「✕」：从最近列表中移除该目录。
     ForgetFolder(usize),
     /// 连接远端主机的面板中第几行行尾的「✕」：从最近的记录中移除这个目录或主机。
@@ -578,10 +576,6 @@ impl App {
                 self.close_picker();
                 self.open_worktree_dialog();
             }
-            PickerPart::ShowAllRepositories => {
-                self.close_picker();
-                self.toggle_all_repositories();
-            }
             PickerPart::ForgetFolder(row) => self.forget_picker_folder(row),
             PickerPart::ForgetRemote(row) => self.forget_remote_row(row),
             PickerPart::DockPlaces => self.pin_places(),
@@ -667,12 +661,9 @@ impl App {
         !self.picker_compares_branch() && !self.picker_chooses_form_base()
     }
 
-    /// 日志筛选和工作树选择器的底栏用于新建，仓库选择器的底栏用于切换显示范围。
+    /// 只有日志筛选和工作树选择器需要底栏。
     pub(crate) fn git_picker_footer(&self) -> f32 {
-        if self.picker_lists_worktrees()
-            || self.overlays.picker.log_choices.is_some()
-            || (self.picker_lists_repositories() && self.git.repositories.len() > 1)
-        {
+        if self.picker_lists_worktrees() || self.overlays.picker.log_choices.is_some() {
             GIT_PICKER_FOOT
         } else {
             0.0

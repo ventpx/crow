@@ -178,7 +178,7 @@ impl App {
     }
 
     /// 勾选式下提交卡片底行 `footer` 的各个按钮：「提交」「提交并推送…」靠左并排，下拉箭头在
-    /// 最右，开启「AI 生成提交信息」时生成按钮在箭头左侧。空间不足时先将「提交并推送…」移入下拉
+    /// 最右，开启「AI 生成提交信息」时生成按钮在箭头左侧。空间不足时先将「提交」移入下拉
     /// 菜单，仍然不足时不显示生成按钮。
     fn classic_card_buttons(&self, footer: Rect) -> CardButtons {
         let labels = self.git.commit.labels;
@@ -188,22 +188,30 @@ impl App {
         let natural = labels.button + 2.0 * BUTTON_PAD;
         let width = (self.git.commit.button_motion)
             .map_or(natural, |(from, clock)| clock.between(from, natural));
-        let commit = Rect::new(footer.x, footer.y, width.min(room), FOOTER_H);
         let generate_x = commit_menu.x - PUSH_GAP - BUTTON_MENU_W;
-        let generate = (self.commit_generation_on() && commit.right() + PUSH_GAP <= generate_x)
-            .then(|| Rect::new(generate_x, footer.y, BUTTON_MENU_W, FOOTER_H));
-        let end = generate.map_or(commit_menu.x, |rect| rect.x);
         let push_w = labels.push + 2.0 * BUTTON_PAD;
-        let fits = commit.right() + PUSH_GAP + push_w + PUSH_GAP <= end;
-        let push = (self.commit_push_beside() && fits)
+        let generation = self.commit_generation_on();
+        let end = if generation {
+            generate_x
+        } else {
+            commit_menu.x
+        };
+        let fits = footer.x + width.max(natural) + PUSH_GAP + push_w + PUSH_GAP <= end;
+        let available = self.commit_push_available();
+        let width = if available && !fits { push_w } else { width };
+        let commit = Rect::new(footer.x, footer.y, width.min(room), FOOTER_H);
+        let generate = (generation && commit.right() + PUSH_GAP <= generate_x)
+            .then(|| Rect::new(generate_x, footer.y, BUTTON_MENU_W, FOOTER_H));
+        let push = (available && fits)
             .then(|| Rect::new(commit.right() + PUSH_GAP, footer.y, push_w, FOOTER_H));
         (commit, commit_menu, push, generate)
     }
 
-    /// 这时是否把「提交并推送…」排在提交按钮旁边：有文字宽度可用，没有进行中的合并、变基，
-    /// 也没有在修改上一次提交或并入历史提交（这些情况推送没有意义或需要强制推送）。
-    fn commit_push_beside(&self) -> bool {
+    /// 保留提交中、已提交和历史修改等状态的专用按钮。
+    pub(super) fn commit_push_available(&self) -> bool {
         self.git.commit.labels.push > 0.0
+            && !self.git.commit.busy
+            && self.git.commit.committed.is_none()
             && !self.git.commit.amend
             && self.git.commit.into.is_none()
             && (self.git.status.as_ref()).is_some_and(|s| s.operation.is_none())

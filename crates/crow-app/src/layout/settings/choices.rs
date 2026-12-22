@@ -52,6 +52,18 @@ pub fn app_icon_label(icon: crow_config::AppIcon) -> &'static str {
     }
 }
 
+/// 返回「通知位置」设置中选项 `position` 的名字。
+pub fn notification_position_label(position: crow_config::NotificationPosition) -> &'static str {
+    use crow_config::NotificationPosition::*;
+    match position {
+        BottomCenter => t!("settings-notification-bottom-center"),
+        TopLeft => t!("settings-notification-top-left"),
+        TopRight => t!("settings-notification-top-right"),
+        BottomLeft => t!("settings-notification-bottom-left"),
+        BottomRight => t!("settings-notification-bottom-right"),
+    }
+}
+
 /// 返回「大纲位置」设置中选项 `position` 的名字。
 pub fn outline_position_label(position: crow_config::OutlinePosition) -> &'static str {
     use crow_config::OutlinePosition::{Bottom, Right, Sidebar};

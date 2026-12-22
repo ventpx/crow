@@ -174,6 +174,8 @@ pub(crate) struct TermTab {
     pub ended: Option<TabEnd>,
     /// 从菜单选的 shell 的启动命令；`None` 是默认 shell。
     pub shell: Option<String>,
+    /// 启动 WSL 时选定的发行版；shell 上报的 Unix 目录本身不含发行版名。
+    pub wsl_distro: Option<String>,
     /// 是否向其中输入过内容。
     pub typed: bool,
     /// 保存最近输出的文件名（见 `App::terminal_outputs_dir`）；不保存时为 `None`。
@@ -347,6 +349,7 @@ impl TermTab {
             process: String::new(),
             ended: None,
             shell: None,
+            wsl_distro: None,
             typed: false,
             output: None,
             remote_target: None,

@@ -6,6 +6,44 @@ use crate::app::workspace::panes::TabDrop;
 use crow_editor::panes::Axis;
 use crow_pty::protocol::Line;
 
+#[cfg(windows)]
+#[test]
+fn terminal_image_paste_shortcuts() {
+    use crate::app::terminal::local_paste::DIR;
+    use crow_pty::protocol::Modes;
+
+    let mut app = blank_app(false);
+    app.config.terminal_enabled = Some(true);
+    app.terminal.primary.open = true;
+    app.relayout();
+    let mut tab = TermTab::new(1, app.terminal_size());
+    tab.process = "codex".into();
+    tab.modes.set(Modes::BRACKETED_PASTE, true);
+    app.terminal.tabs.push(tab);
+    app.focus = Focus::Terminal;
+    let png = crow_editor::paste::encode_png(1, 1, &[12, 34, 56, 255]).unwrap();
+    app.clipboard.copied_image = Some(png.clone());
+    for (cwd, distro) in [
+        (r"D:\work", None),
+        ("/D:/work", None),
+        (r"\\wsl.localhost\Ubuntu\home\me", None),
+        ("/home/me", Some("Ubuntu")),
+    ] {
+        let tab = app.terminal.tab_mut().unwrap();
+        tab.cwd = cwd.as_bytes().to_vec();
+        tab.wsl_distro = distro.map(String::from);
+        for key in ["ctrl+v", "ctrl+shift+v"] {
+            let cache = tempfile::tempdir().unwrap();
+            let cache = cache.path().join(key);
+            DIR.set(Some(cache.clone()));
+            assert!(app.on_shortcut(crate::keymap::parse_spec(key).unwrap().0));
+            DIR.set(None);
+            let file = std::fs::read_dir(cache).unwrap().next().unwrap().unwrap();
+            assert_eq!(std::fs::read(file.path()).unwrap(), png);
+        }
+    }
+}
+
 fn terminal_app(name: &str) -> (App, PathBuf, DocumentId) {
     let dir = sample_folder(name);
     let mut app = app_with(&dir.join("short.rs"), false);
@@ -24,6 +62,107 @@ fn terminal_app(name: &str) -> (App, PathBuf, DocumentId) {
     app.focus = Focus::Terminal;
     paint(&mut app);
     (app, dir, file)
+}
+
+#[test]
+fn split_terminal_titles_resize_in_place_without_reopening_the_tab() {
+    use crate::app::terminal::HeaderHit;
+    use std::time::Duration;
+
+    let (mut app, dir, _) = terminal_app("terminal-split-title");
+    let size = app.terminal_size();
+    let mut wide = TermTab::new(2, size);
+    wide.name = "feature/long-terminal-title".into();
+    app.terminal.tabs[0].insert_pane(wide, Some(Axis::Row));
+    let mut other = TermTab::new(3, size);
+    other.name = "feature/other-long-terminal".into();
+    app.terminal.tabs[0].insert_pane(other, Some(Axis::Column));
+    app.terminal.tabs.push(TermTab::new(4, size));
+    paint(&mut app);
+    let wide_width = app.terminal.strip.sizes[0];
+    app.focus_terminal_pane(0);
+    paint(&mut app);
+    let header = |app: &App, i| {
+        app.hits.terminal_groups[0]
+            .iter()
+            .find(|(_, hit)| *hit == HeaderHit::Tab(i))
+            .unwrap()
+            .0
+    };
+    let original = header(&app, 0);
+    let next = header(&app, 1);
+    app.terminal.strip.frozen = Some(Duration::ZERO);
+    let divider = app.terminal_pane_dividers()[0].line;
+    click(&mut app, (divider.right() + 20.0, divider.y + 20.0));
+    paint(&mut app);
+    assert_eq!(app.terminal.tabs[0].id, 2);
+    assert_eq!(header(&app, 0), original);
+    assert_eq!(header(&app, 1), next);
+    assert_eq!(app.terminal.strip.grow(2), 1.0);
+
+    app.terminal.strip.frozen = Some(Duration::from_millis(40));
+    app.cycle_terminal_pane(true);
+    paint(&mut app);
+    assert_eq!(app.terminal.tabs[0].id, 3);
+    let middle = header(&app, 0);
+    assert_eq!(middle.x, original.x);
+    assert!(original.w < middle.w && middle.w < wide_width);
+    assert_eq!(
+        header(&app, 1).x - middle.right(),
+        next.x - original.right()
+    );
+    app.terminal.strip.frozen = Some(Duration::ZERO);
+    app.focus_terminal_pane(0);
+    paint(&mut app);
+    assert_eq!(header(&app, 0), middle);
+    app.terminal.strip.frozen = Some(Duration::from_millis(200));
+    app.focus_terminal_pane(2);
+    paint(&mut app);
+    assert_eq!(header(&app, 0).w, wide_width);
+    app.terminal.strip.frozen = None;
+    app.focus_terminal_pane(0);
+    paint(&mut app);
+    assert_eq!(header(&app, 0), original);
+    app.terminal.strip.frozen = Some(Duration::ZERO);
+    app.terminal.tabs.push(TermTab::new(5, size));
+    paint(&mut app);
+    assert_eq!(app.terminal.strip.grow(5), 0.0);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn terminal_dividers_follow_focus_and_appearance_switch() {
+    let (mut app, dir, _) = terminal_app("terminal-split-focus");
+    app.window.focused = true;
+    let size = app.terminal_size();
+    app.terminal.tabs[0].insert_pane(TermTab::new(2, size), Some(Axis::Row));
+    app.terminal.tabs[0].insert_pane(TermTab::new(3, size), Some(Axis::Column));
+    let dividers = app.terminal_pane_dividers();
+    let vertical = dividers[0].line;
+    let horizontal = dividers[1].line;
+    let upper = (vertical.x, vertical.y + 20.0);
+    let lower = (vertical.x, vertical.bottom() - 20.0);
+    let middle = (horizontal.x + 20.0, horizontal.y);
+    let blue = |app: &App, point| near(pixel(app, point), Color::hex(0x58A6FF));
+    paint(&mut app);
+    assert!(!blue(&app, upper));
+    assert!(blue(&app, lower));
+    assert!(blue(&app, middle));
+    assert!(!blue(&app, (vertical.right() + 1.0, lower.1)));
+
+    click(&mut app, (upper.0 + 20.0, upper.1));
+    paint(&mut app);
+    assert!(blue(&app, upper));
+    assert!(!blue(&app, lower));
+    app.settings_toggle(Setting::TerminalSplitHighlight);
+    paint(&mut app);
+    assert!(!blue(&app, upper));
+    assert!(!blue(&app, middle));
+    app.settings_toggle(Setting::TerminalSplitHighlight);
+    app.window.focused = false;
+    paint(&mut app);
+    assert!(!blue(&app, upper));
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

@@ -10,7 +10,7 @@ use crow_backend::fs;
 use crow_i18n::t;
 use crow_preview::image::Pixels;
 
-use super::editor::path_text;
+use super::editor::{path_text, shell_quote};
 use super::paste_preview::thumbnail;
 use super::upload::write_new;
 use super::*;
@@ -32,11 +32,15 @@ impl App {
     /// （[`App::terminal_image_saved`]）；剪贴板中没有图片时返回 `false`。
     ///
     /// 测试中没有事件循环，就地完成。
-    pub(in crate::app) fn save_clipboard_image(&mut self, id: u16) -> bool {
+    pub(super) fn save_clipboard_image(&mut self, id: u16, distro: Option<String>) -> bool {
         let Some(image) = self.clipboard.image() else {
             return false;
         };
-        let task = move || save(&paste_dir(), image).map_err(|e| e.to_string());
+        let task = move || {
+            paste_dir(distro.as_deref())
+                .and_then(|dir| save(&dir, image))
+                .map_err(|e| e.to_string())
+        };
         match self.link.proxy.clone() {
             Some(proxy) => {
                 crow_editor::background::spawn_blocking(move || {
@@ -68,18 +72,12 @@ impl App {
                 return;
             }
         };
-        let text = path_text(&path);
+        let (native, text) = image_path(&path);
         let watch_marker = !self.terminal_at_prompt();
         let connected = self.terminal.client.is_some();
         if let Some(tab) = self.terminal.tab_mut().filter(|tab| tab.id == id) {
             if connected && tab.ended.is_none() {
-                let marker = watch_marker && tab.modes.has(Modes::BRACKETED_PASTE);
-                tab.remember_pasted_path(
-                    crow_backend::native_lossy(&path).into_owned(),
-                    text.clone(),
-                    preview,
-                    marker,
-                );
+                tab.remember_pasted_path(native, text.clone(), preview, watch_marker);
             }
             self.confirmed_terminal_paste(id, text);
         } else {
@@ -91,15 +89,33 @@ impl App {
     }
 }
 
+/// 预览和终端输入都使用程序所在系统的路径，只有输入需要引号。
+fn image_path(path: &Path) -> (String, String) {
+    if let Some(place) = crow_editor::wsl::locate_here(path) {
+        let text = shell_quote(Path::new(&place.path));
+        return (place.path, text);
+    }
+    (
+        crow_backend::native_lossy(path).into_owned(),
+        path_text(path),
+    )
+}
+
 /// 返回存放图片的目录：用户缓存目录下的 `paste`（见 [`crow_config::files::cache_dir`]），
 /// 无法确定时为系统临时目录下的 `crow/paste`。
-fn paste_dir() -> PathBuf {
+fn paste_dir(distro: Option<&str>) -> io::Result<PathBuf> {
     #[cfg(test)]
     if let Some(dir) = DIR.with_borrow(Clone::clone) {
-        return dir;
+        return Ok(dir);
+    }
+    if let Some(distro) = distro {
+        let root = crow_editor::wsl::distro_root(distro);
+        let home = crow_editor::wsl::home_dir(&root)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "WSL $HOME"))?;
+        return Ok(home.join(".cache").join("crow").join("paste"));
     }
     let base = crow_config::files::cache_dir().unwrap_or_else(|| std::env::temp_dir().join("crow"));
-    base.join("paste")
+    Ok(base.join("paste"))
 }
 
 /// 把 `image` 编码为 PNG，存入 `dir`，返回文件的路径；名字是 `<毫秒时间戳>-paste.png`，重名时

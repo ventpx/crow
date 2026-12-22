@@ -74,8 +74,10 @@ pub(crate) struct Strip {
     pub max_scroll: f32,
     /// 上一帧正在看的标签、标签数和可视长度：变化时显示当前标签。
     pub revealed: Option<(u16, usize, f32)>,
-    /// 上一帧见过的标签，和这一帧比认出新建的。
+    /// 上一帧各标签里的所有终端编号，包括不在前台的拆分窗格。
     known: Option<Vec<u16>>,
+    /// 同一标签切换窗格时，从上一帧的实际宽度伸缩到新标题宽度。
+    resizing: Option<(u16, f32, Clock)>,
     /// 正在长出来的标签：（标签编号，进度时钟）。
     opening: Vec<(u16, Clock)>,
     /// 刚关掉、还在原位收窄淡出的标签。
@@ -107,6 +109,7 @@ impl Strip {
         self.max_scroll = 0.0;
         self.revealed = None;
         self.known = None;
+        self.resizing = None;
         self.opening.clear();
         self.closing.clear();
         self.slides.clear();
@@ -162,6 +165,7 @@ impl Strip {
     /// 是否有出现、消失或滑动的动画还没结束。
     pub fn animating(&self) -> bool {
         !self.opening.is_empty()
+            || self.resizing.is_some()
             || !self.closing.is_empty()
             || !self.slides.is_empty()
             || self.stop_motion.is_some()
@@ -171,6 +175,7 @@ impl Strip {
     /// 去掉结束了的动画。
     pub fn settle(&mut self) {
         self.opening.retain(|(_, c)| !c.done());
+        self.resizing = self.resizing.filter(|(_, _, clock)| !clock.done());
         self.closing.retain(|g| !g.clock.done());
         self.slides.retain(|s| !s.2.done());
         self.stop_motion = self.stop_motion.take().filter(|clock| !clock.done());
@@ -228,24 +233,55 @@ impl App {
         if vertical {
             return;
         }
-        let ids: Vec<u16> = self.terminal.tabs.iter().map(|t| t.id).collect();
-        let new: Vec<u16> = match &self.terminal.strip.known {
-            Some(known) => ids
+        // 切换或增减窗格会更换前台的 tab.id，仍有旧窗格的标签不重播入场动画。
+        let tabs = &self.terminal.tabs;
+        let new = self.terminal.strip.known.as_ref().and_then(|known| {
+            let mut added = tabs
                 .iter()
-                .filter(|id| !known.contains(id))
-                .copied()
-                .collect(),
-            None => Vec::new(),
-        };
-        if let [id] = new[..]
+                .filter(|tab| !tab.panes().any(|p| known.contains(&p.id)));
+            let id = added.next()?.id;
+            added.next().is_none().then_some(id)
+        });
+        let ids: Vec<_> = tabs
+            .iter()
+            .flat_map(|tab| tab.panes().map(|p| p.id))
+            .collect();
+        if let Some(id) = new
             && let Some(clock) = self.strip_clock()
         {
             self.terminal.strip.opening.push((id, clock));
         }
         let strip = &mut self.terminal.strip;
-        strip.opening.retain(|(id, _)| ids.contains(id));
-        strip.slides.retain(|s| ids.contains(&s.0));
+        let visible = |id| self.terminal.tabs.iter().any(|tab| tab.id == id);
+        strip.opening.retain(|&(id, _)| visible(id));
+        strip.slides.retain(|s| visible(s.0));
         strip.known = Some(ids);
+    }
+
+    /// 在分配标签栏空间之前插值，让相邻标签、加号和点击区域都跟随可见宽度。
+    pub(crate) fn resize_split_terminal_tab(&mut self) {
+        let index = self.terminal.active;
+        let Some(tab) = self.terminal.tabs.get(index) else {
+            return;
+        };
+        let id = tab.id;
+        let strip = &self.terminal.strip;
+        if let Some((previous, count, room)) = strip.revealed
+            && previous != id
+            && tab.pane_index(previous).is_some()
+            && let Some(&from) = strip.sizes.get(index)
+        {
+            // 同一标签无需重新滚到可见区。连续切换时从当前绘制宽度接续。
+            self.terminal.strip.revealed = Some((id, count, room));
+            self.terminal.strip.resizing = self.strip_clock().map(|clock| (id, from, clock));
+        }
+        let strip = &mut self.terminal.strip;
+        if let Some((target, from, clock)) = strip.resizing
+            && target == id
+        {
+            let width = &mut strip.wanted[index];
+            *width = clock.between(from, width.min(TAB_MAX)).round();
+        }
     }
 
     /// 关闭第 `index` 个标签前记录动画：在原位淡出、收起，后续标签沿排列方向补位。

@@ -856,7 +856,7 @@ pub(in crate::view) fn meta_room(total: f32, taken: f32) -> Option<f32> {
     (room >= META_MIN).then_some(room)
 }
 
-/// 位置选择器的底栏：仓库列表提供显示范围开关，工作树列表提供新建入口。
+/// 日志筛选的操作栏或工作树列表的新建入口。
 fn draw_footer(
     app: &App,
     frame: &mut Frame<'_>,
@@ -875,17 +875,8 @@ fn draw_footer(
     draw_divider(frame, p, foot, foot.y, foot);
 
     let size = app.fonts.ui_small;
-    let (part, text) = if app.picker_lists_repositories() {
-        (
-            PickerPart::ShowAllRepositories,
-            t!("menu-commit-all-repositories"),
-        )
-    } else {
-        (
-            PickerPart::NewWorktree,
-            t!("git-branch-picker-new-worktree"),
-        )
-    };
+    let part = PickerPart::NewWorktree;
+    let text = t!("git-branch-picker-new-worktree");
     let x = foot.x + GUTTER;
     let y = foot.bottom() - GUTTER - BUTTON_SMALL;
     let room = foot.w - 2.0 * GUTTER - (TEXT_LEFT - GUTTER) - 8.0;
@@ -895,18 +886,7 @@ fn draw_footer(
     let hovered = app.pointer.hover == Hover::PickerPart(part);
     let color = Button::new(button, hovered).tool(frame, p, foot);
     let icon = (foot.x + ICON_CENTER, icon_center_y(app, button, size));
-    if part == PickerPart::ShowAllRepositories {
-        controls::checkbox(
-            frame,
-            p,
-            icon,
-            app.commit_all_repositories().then_some(true),
-            p.text_dim,
-            foot,
-        );
-    } else {
-        icons::plus(frame, icon, 8.0, color, foot);
-    }
+    icons::plus(frame, icon, 8.0, color, foot);
     ui_text_small(frame, app, foot.x + TEXT_LEFT, button, &text, color, foot);
     hits.push((button, part));
 }

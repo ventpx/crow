@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use crow_preview::image::{self, Pixels};
-use crow_pty::protocol::{Line, Modes};
+use crow_pty::protocol::Line;
 
 use super::tab::{Point, TermTab, col_at, logical_text};
 use super::*;
@@ -623,7 +623,9 @@ impl App {
                 | b"\x1b[118;7u"
                 | b"\x1b[200~\x1b[201~"
         ) {
-            self.note_forwarded_image_paste();
+            if self.terminal.client.is_some() {
+                self.note_forwarded_image_paste();
+            }
         } else if !bytes.is_empty()
             && let Some(tab) = self.terminal.tab_mut()
         {
@@ -633,13 +635,13 @@ impl App {
 
     /// Capture a local clipboard image without altering the terminal's key bytes.
     fn note_forwarded_image_paste(&mut self) {
-        if self.terminal.client.is_none() || self.terminal_at_prompt() {
+        if self.terminal_at_prompt() {
             return;
         }
+        // Native paste shortcuts read the clipboard independently of bracketed text paste.
         let Some(tab) = self.terminal.tab().filter(|tab| {
             tab.ended.is_none()
                 && tab.attachments.captures.len() < MAX_CAPTURE_JOBS
-                && tab.modes.has(Modes::BRACKETED_PASTE)
                 && tab.remote_target.is_none()
                 && super::paste::local_destination(&tab.cwd)
         }) else {

@@ -162,7 +162,13 @@ impl SettingsPage {
                 sections
             }
             SettingsPage::Appearance => {
-                let mut interface = vec![S::Zoom, S::StatusBar, S::Animations];
+                let mut interface = vec![
+                    S::Zoom,
+                    S::StatusBar,
+                    S::NotificationPosition,
+                    S::Animations,
+                    S::TerminalSplitHighlight,
+                ];
                 if cfg!(any(windows, target_os = "macos")) {
                     interface.push(S::SmoothScrolling);
                 }
@@ -649,9 +655,13 @@ impl Setting {
             | S::UiFont
             | S::UiSize
             | S::FontWeight => SettingsPage::Appearance,
-            S::Zoom | S::StatusBar | S::Animations | S::SmoothScrolling | S::SystemTitleBar => {
-                SettingsPage::Appearance
-            }
+            S::Zoom
+            | S::StatusBar
+            | S::NotificationPosition
+            | S::Animations
+            | S::TerminalSplitHighlight
+            | S::SmoothScrolling
+            | S::SystemTitleBar => SettingsPage::Appearance,
             S::BackgroundImage
             | S::BackgroundFit
             | S::BackgroundOpacity

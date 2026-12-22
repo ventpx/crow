@@ -124,7 +124,6 @@ impl App {
                 self.open_branch_picker(GitAnchor::Branch);
             }
             CommitTarget::Sync => self.git_sync(),
-            // 按住 ⌥ 时按钮写的是「提交并推送」（见 `App::commit_pushes`）。
             CommitTarget::Commit if self.commit_pushes() => self.confirm_commit_and_push(),
             CommitTarget::Commit => self.git_commit(),
             CommitTarget::Amend if self.git.commit.into.is_some() => self.cancel_commit_into(),

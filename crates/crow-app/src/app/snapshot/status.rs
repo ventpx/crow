@@ -1,6 +1,62 @@
 use super::*;
 
 #[test]
+fn notification_positions_stack_inward_and_buttons_follow() {
+    use crow_config::NotificationPosition::{self, *};
+    let mut app = blank_app(true);
+    app.config.ui_animations = Some(false);
+    app.notify_detailed(
+        NoticeKind::Warning,
+        "配置提示",
+        "第二行",
+        NoticeAction::GitOutput,
+    );
+    app.notify_with(
+        NoticeKind::Done,
+        "已推送 feature/sidebar",
+        NoticeAction::MergeRequest {
+            url: "https://gitlab.example.com/team/project/-/merge_requests/new".into(),
+            existing: false,
+        },
+    );
+    for position in NotificationPosition::ALL {
+        if position != BottomCenter {
+            app.config.notification_position = Some(position);
+        }
+        shoot_if_asked(&mut app, &format!("notice-{}", position.key()));
+        let hits = &app.hits.notices;
+        assert_eq!(hits.len(), 2);
+        let (card, older) = (hits[0].card, hits[1].card);
+        assert!(older.h > card.h);
+        let width = app.layout.window.w;
+        for rect in [card, older] {
+            match position {
+                BottomCenter => assert!((rect.x + rect.w / 2.0 - width / 2.0).abs() <= 1.0),
+                TopLeft | BottomLeft => assert_eq!(rect.x, 8.0),
+                TopRight | BottomRight => assert!((rect.right() - (width - 8.0)).abs() <= 1.0),
+            }
+        }
+        if position.at_top() {
+            assert!(card.y >= app.layout.top_bar.bottom());
+            assert!(card.bottom() < older.y);
+        } else {
+            assert_eq!(card.bottom(), app.layout.status.y - 8.0);
+            assert!(older.bottom() < card.y);
+        }
+        let button = hits[0].button.unwrap();
+        let close = hits[0].close.unwrap();
+        assert!(matches!(
+            app.hover_at(button.x + 4.0, button.y + 4.0),
+            Hover::NoticeButton(..)
+        ));
+        assert!(matches!(
+            app.hover_at(close.x + 4.0, close.y + 4.0),
+            Hover::NoticeClose(..)
+        ));
+    }
+}
+
+#[test]
 fn an_open_menu_remeasures_on_scale_or_font_change_and_reuses_geometry_on_hover() {
     let dir = search_folder("menu-metrics");
     let mut app = app_with(&dir, false);

@@ -1,15 +1,16 @@
-//! 长按平台主修饰键查看当前焦点的推荐键位，或进入 Vim 速查。
+//! 长按平台主修饰键查看当前焦点的推荐键位，或展开当前区域和 Vim 的分类速查表。
 
 use std::time::{Duration, Instant};
 
-use super::super::vim::reference::VimReference;
 use super::*;
-use crate::keymap::{self, Action, Binding, Context, Lookup};
+use crate::app::plugins::PluginKey;
+use crate::keymap::{self, Action, Binding, Context, Lookup, Module, Os};
+use crow_i18n::t;
 use winit::event::{MouseButton, MouseScrollDelta};
 use winit::keyboard::{Key, NamedKey};
 
 const HOLD: Duration = Duration::from_millis(500);
-const MAX_HINTS: usize = 6;
+const MAX_HINTS: usize = 8;
 pub(in crate::app) const PRIMARY: ModifiersState = if cfg!(target_os = "macos") {
     ModifiersState::SUPER
 } else {
@@ -24,8 +25,8 @@ pub(in crate::app) const PRIMARY_KEY: NamedKey = if cfg!(target_os = "macos") {
 #[derive(Default)]
 pub(in crate::app) struct ShortcutHints {
     state: State,
-    // 弹层先于 V 或鼠标按键松开时，余下的事件仍属于弹层。
-    consumed_v: bool,
+    // 弹层先于速查键或鼠标按键松开时，余下的事件仍属于弹层。
+    consumed: [bool; 2],
     pressed: Option<MouseButton>,
 }
 
@@ -36,9 +37,41 @@ enum State {
     Waiting(Instant),
     Visible {
         rows: Vec<Binding>,
-        vim: Option<VimReference>,
+        preferred_width: f32,
+        guide: Option<Guide>,
+        sections: Vec<Section>,
+        links: Vec<Rect>,
+        scroll: f32,
         drawn: bool,
     },
+}
+
+pub(crate) struct Shortcut {
+    pub keys: String,
+    pub description: String,
+    pub modes: String,
+}
+
+pub(crate) struct Section {
+    pub title: &'static str,
+    pub entries: Vec<Shortcut>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Guide {
+    Current,
+    Vim,
+}
+
+impl Guide {
+    pub const ALL: [Self; 2] = [Self::Current, Self::Vim];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Current => t!("workspace-shortcut-all"),
+            Self::Vim => t!("vim-guide-title"),
+        }
+    }
 }
 
 pub(crate) struct HintLayout {
@@ -47,16 +80,22 @@ pub(crate) struct HintLayout {
     pub body: Rect,
     pub footer: Rect,
     pub row_h: f32,
+    pub sections: Vec<Rect>,
+    pub scroll: f32,
+    pub max_scroll: f32,
 }
 
 impl HintLayout {
-    pub fn row(&self, index: usize, scroll: f32) -> Rect {
-        Rect::new(
-            self.body.x,
-            self.body.y + index as f32 * self.row_h - scroll,
-            self.body.w,
-            self.row_h,
-        )
+    pub fn button(&self, guide: Guide) -> Rect {
+        let w = (self.footer.w / 2.0).min(148.0);
+        let right = self.footer.right() - if guide == Guide::Current { w } else { 0.0 };
+        Rect::new(right - w, self.footer.y, w, self.footer.h)
+    }
+
+    fn guide_at(&self, x: f32, y: f32) -> Option<Guide> {
+        Guide::ALL
+            .into_iter()
+            .find(|&g| self.button(g).contains(x, y))
     }
 }
 
@@ -89,9 +128,24 @@ impl App {
         self.shortcut_hints.state = State::Hidden;
         if self.can_show_shortcut_hints() {
             self.taps = Default::default();
+            let rows = self.recommended_shortcuts();
+            let fonts = self.fonts();
+            let preferred_width = rows
+                .iter()
+                .map(|b| {
+                    fonts.measure(Font::ui(self.fonts.ui), b.action.title())
+                        + fonts.measure(Font::mono(self.fonts.ui_small), &b.label(Os::CURRENT))
+                        + 4.0 * ISLAND_MARGIN
+                        + 46.0
+                })
+                .fold(328.0_f32, f32::max);
             self.shortcut_hints.state = State::Visible {
-                rows: self.recommended_shortcuts(),
-                vim: None,
+                rows,
+                preferred_width,
+                guide: None,
+                sections: Vec::new(),
+                links: Vec::new(),
+                scroll: 0.0,
                 drawn: false,
             };
             self.update_cursor_icon();
@@ -100,9 +154,17 @@ impl App {
         None
     }
 
-    pub(crate) fn shortcut_hint_drawn(&mut self) {
-        if let State::Visible { drawn, .. } = &mut self.shortcut_hints.state {
+    pub(crate) fn shortcut_hint_drawn(&mut self, targets: Vec<Rect>) {
+        if let State::Visible { drawn, links, .. } = &mut self.shortcut_hints.state {
             *drawn = true;
+            *links = targets;
+        }
+    }
+
+    pub(in crate::app) fn shortcut_links(&self) -> &[Rect] {
+        match &self.shortcut_hints.state {
+            State::Visible { links, .. } => links,
+            _ => &[],
         }
     }
 
@@ -113,61 +175,146 @@ impl App {
         }
     }
 
-    pub(crate) fn vim_reference(&self) -> Option<&VimReference> {
-        match &self.shortcut_hints.state {
-            State::Visible { vim, .. } => vim.as_ref(),
+    pub(crate) fn shortcut_guide(&self) -> Option<Guide> {
+        match self.shortcut_hints.state {
+            State::Visible { guide, .. } => guide,
             _ => None,
         }
     }
 
+    pub(crate) fn shortcut_sections(&self) -> &[Section] {
+        match &self.shortcut_hints.state {
+            State::Visible { sections, .. } => sections,
+            _ => &[],
+        }
+    }
+
+    pub(crate) fn shortcut_context_title(&self) -> &'static str {
+        match self.key_context() {
+            Context::Terminal => t!("cmd-when-terminal"),
+            Context::Tree => t!("cmd-when-tree"),
+            Context::Changes => t!("cmd-when-changes"),
+            Context::Panel => t!("cmd-when-panel"),
+            Context::Find => t!("cmd-find"),
+            Context::Replace => t!("cmd-replace"),
+            Context::Markdown => t!("settings-page-markdown"),
+            _ if self.focus == Focus::GitPanel => t!("settings-page-git"),
+            Context::Editor => t!("cmd-when-editor"),
+            _ => t!("cmd-group-general"),
+        }
+    }
+
     pub(crate) fn shortcut_hint_layout(&self) -> Option<HintLayout> {
-        let State::Visible { rows, vim, .. } = &self.shortcut_hints.state else {
+        let State::Visible {
+            rows,
+            preferred_width,
+            guide,
+            sections,
+            scroll,
+            ..
+        } = &self.shortcut_hints.state
+        else {
             return None;
         };
         let margin = ISLAND_MARGIN * 2.0;
         let bottom = self.layout.status.y - ISLAND_MARGIN;
-        let bar_h = PICKER_ROW.max(self.fonts.ui + 8.0);
-        let row_h = if vim.as_ref().is_some_and(|v| v.group.is_some()) {
-            (self.fonts.ui + self.fonts.ui_small + 10.0).max(38.0)
-        } else {
-            bar_h
-        };
-        let count = vim.as_ref().map_or(rows.len(), |v| {
-            if v.group.is_some() {
-                v.len().min(11)
-            } else {
-                v.len()
-            }
-        });
-        let width = if vim.is_some() { 500.0_f32 } else { 316.0 };
-        let width = width.min(self.layout.window.w - margin * 2.0);
+        let row_h = PICKER_ROW.max(self.fonts.ui + 10.0);
+        let bar_h = row_h + 6.0;
         let available = bottom - margin - 2.0 * POPUP_PAD - 2.0 * bar_h;
-        if width < 2.0 * margin || available < row_h {
+        let room = self.layout.window.w - 2.0 * margin;
+        if room < 2.0 * margin || available < row_h {
             return None;
         }
-        let body_h = count.min((available / row_h) as usize) as f32 * row_h;
+        let mut blocks = Vec::new();
+        let (width, content) = if guide.is_some() {
+            let gap = 12.0;
+            let width = (room * 0.96).min(1440.0);
+            let inner = width - 2.0 * margin;
+            let cols = ((inner + gap) / (self.fonts.ui * 21.0 + gap))
+                .floor()
+                .clamp(1.0, 4.0) as usize;
+            let w = (inner + gap) / cols as f32 - gap;
+            let mut heights = [0.0_f32; 4];
+            // 分组依次放进最短的一列。底部留白和组间距合计一行，跳转时各列仍对齐。
+            let vertical_gap = row_h - 8.0;
+            for section in sections {
+                let col = (0..cols)
+                    .min_by(|&a, &b| heights[a].total_cmp(&heights[b]))
+                    .unwrap();
+                let h = (section.entries.len() + 1) as f32 * row_h + 8.0;
+                blocks.push(Rect::new(col as f32 * (w + gap), heights[col], w, h));
+                heights[col] += h + vertical_gap;
+            }
+            let content = heights.into_iter().fold(0.0, f32::max) - vertical_gap;
+            (width, content.max(row_h))
+        } else {
+            (preferred_width.min(room), rows.len() as f32 * row_h)
+        };
+        let body_h = content.min((available / row_h).floor() * row_h);
         let height = 2.0 * POPUP_PAD + 2.0 * bar_h + body_h;
-        let card = Rect::new(margin, bottom - height, width, height);
+        let card = if guide.is_some() {
+            Rect::new(
+                (self.layout.window.w - width) / 2.0,
+                (bottom + margin - height) / 2.0,
+                width,
+                height,
+            )
+        } else {
+            Rect::new(margin, bottom - height, width, height)
+        };
         let inner = card.inset(margin, POPUP_PAD);
         let header = Rect::new(inner.x, inner.y, inner.w, bar_h);
         let body = Rect::new(inner.x, header.bottom(), inner.w, body_h);
         let footer = Rect::new(inner.x, body.bottom(), inner.w, bar_h);
+        let max_scroll = (content - body_h).max(0.0);
+        let scroll = scroll.clamp(0.0, max_scroll);
+        for block in &mut blocks {
+            block.x += body.x;
+            block.y += body.y - scroll;
+        }
         Some(HintLayout {
             card,
             header,
             body,
             footer,
             row_h,
+            sections: blocks,
+            scroll,
+            max_scroll,
         })
     }
 
-    fn open_vim_reference(&mut self) {
-        let reference = VimReference::new(self);
-        if let State::Visible { vim, .. } = &mut self.shortcut_hints.state {
-            *vim = Some(reference);
+    fn show_shortcut_guide(&mut self, next: Option<Guide>) {
+        if self.shortcut_guide() == next {
+            return;
+        }
+        let content = match next {
+            Some(Guide::Vim) => self.vim_shortcuts(),
+            Some(Guide::Current) => self.current_shortcuts(),
+            None => Vec::new(),
+        };
+        if let State::Visible {
+            guide,
+            sections,
+            links,
+            scroll,
+            ..
+        } = &mut self.shortcut_hints.state
+        {
+            *guide = next;
+            *sections = content;
+            links.clear();
+            *scroll = 0.0;
         }
         self.update_cursor_icon();
         self.request_redraw();
+    }
+
+    fn scroll_shortcuts(&mut self, layout: &HintLayout, dy: f32) {
+        if let State::Visible { scroll, .. } = &mut self.shortcut_hints.state {
+            *scroll = (layout.scroll + dy).clamp(0.0, layout.max_scroll);
+            self.request_redraw();
+        }
     }
 
     pub(in crate::app) fn shortcut_hint_key(
@@ -177,12 +324,20 @@ impl App {
         state: ElementState,
         repeat: bool,
     ) -> bool {
-        if base.eq_ignore_ascii_case("v") {
-            if self.shortcut_hints.consumed_v && (repeat || state == ElementState::Released) {
-                self.shortcut_hints.consumed_v = state != ElementState::Released;
+        let shortcut = if base.eq_ignore_ascii_case("v") {
+            Some(Guide::Vim)
+        } else if *key == Key::Named(NamedKey::F1) {
+            Some(Guide::Current)
+        } else {
+            None
+        };
+        if let Some(guide) = shortcut {
+            let consumed = &mut self.shortcut_hints.consumed[guide as usize];
+            if *consumed && (repeat || state == ElementState::Released) {
+                *consumed = state != ElementState::Released;
                 return true;
             }
-            self.shortcut_hints.consumed_v = false;
+            *consumed = false;
         }
         if state != ElementState::Pressed
             || !matches!(
@@ -192,25 +347,32 @@ impl App {
         {
             return false;
         }
-        if base.eq_ignore_ascii_case("v") {
-            self.shortcut_hints.consumed_v = true;
-            if self.vim_reference().is_none() {
-                self.open_vim_reference();
-            }
+        if let Some(guide) = shortcut {
+            self.shortcut_hints.consumed[guide as usize] = true;
+            self.show_shortcut_guide(Some(guide));
             return true;
         }
         let Key::Named(key) = key else { return false };
         let Some(layout) = self.shortcut_hint_layout() else {
             return false;
         };
-        let State::Visible { vim: Some(v), .. } = &mut self.shortcut_hints.state else {
-            return false;
-        };
-        if !v.key(*key, layout.row_h, layout.body.h) {
+        if self.shortcut_guide().is_none() && layout.max_scroll == 0.0 {
             return false;
         }
-        self.update_cursor_icon();
-        self.request_redraw();
+        let jump = match key {
+            NamedKey::Escape | NamedKey::Backspace if self.shortcut_guide().is_some() => {
+                self.show_shortcut_guide(None);
+                return true;
+            }
+            NamedKey::ArrowDown => layout.row_h,
+            NamedKey::ArrowUp => -layout.row_h,
+            NamedKey::PageDown => layout.body.h,
+            NamedKey::PageUp => -layout.body.h,
+            NamedKey::Home => -layout.max_scroll,
+            NamedKey::End => layout.max_scroll,
+            _ => return false,
+        };
+        self.scroll_shortcuts(&layout, jump);
         true
     }
 
@@ -219,15 +381,15 @@ impl App {
         if !layout.card.contains(x, y) {
             return None;
         }
-        let clickable = match self.vim_reference() {
-            Some(v) if v.group.is_none() => layout.body.contains(x, y),
-            _ => layout.footer.contains(x, y),
-        };
-        Some(if clickable {
-            CursorIcon::Pointer
-        } else {
-            CursorIcon::Default
-        })
+        Some(
+            if layout.guide_at(x, y).is_some()
+                || self.shortcut_links().iter().any(|r| r.contains(x, y))
+            {
+                CursorIcon::Pointer
+            } else {
+                CursorIcon::Default
+            },
+        )
     }
 
     pub(in crate::app) fn shortcut_hint_click(&mut self, button: MouseButton) -> bool {
@@ -246,25 +408,14 @@ impl App {
             return false;
         };
         self.shortcut_hints.pressed = Some(button);
-        if button != MouseButton::Left {
-            return true;
-        }
-        let State::Visible { vim, .. } = &mut self.shortcut_hints.state else {
-            return false;
-        };
-        if let Some(v) = vim {
-            if v.group.is_none() && layout.body.contains(x, y) {
-                let index = ((y - layout.body.y + v.offset(layout.row_h, layout.body.h))
-                    / layout.row_h) as usize;
-                v.open_group(index);
-            } else if layout.footer.contains(x, y) && v.group.is_some() {
-                v.back();
+        if button == MouseButton::Left {
+            if let Some(guide) = layout.guide_at(x, y) {
+                self.show_shortcut_guide(Some(guide));
+            } else if let Some(index) = self.shortcut_links().iter().position(|r| r.contains(x, y))
+            {
+                self.scroll_shortcuts(&layout, layout.sections[index].y - layout.body.y);
             }
-        } else if layout.footer.contains(x, y) {
-            self.open_vim_reference();
         }
-        self.update_cursor_icon();
-        self.request_redraw();
         true
     }
 
@@ -284,18 +435,16 @@ impl App {
         else {
             return false;
         };
-        if let State::Visible { vim: Some(v), .. } = &mut self.shortcut_hints.state {
-            let dy = match delta {
-                MouseScrollDelta::LineDelta(_, lines) => -lines * layout.row_h * 3.0,
-                MouseScrollDelta::PixelDelta(p) => {
-                    -(p.y as f32) / self.frame.renderer.as_ref().map_or(1.0, |r| r.scale())
-                }
-            };
-            v.scroll_by(dy, layout.row_h, layout.body.h);
-            self.request_redraw();
-        }
+        let dy = match delta {
+            MouseScrollDelta::LineDelta(_, lines) => -lines * layout.row_h * 3.0,
+            MouseScrollDelta::PixelDelta(p) => {
+                -(p.y as f32) / self.frame.renderer.as_ref().map_or(1.0, |r| r.scale())
+            }
+        };
+        self.scroll_shortcuts(&layout, dy);
         true
     }
+
     fn can_show_shortcut_hints(&self) -> bool {
         self.window.focused
             && !self.unseen()
@@ -321,7 +470,12 @@ impl App {
                 NewTerminal,
                 SplitTerminal,
                 NextTerminal,
+                PreviousTerminal,
+                TerminalCopy,
+                TerminalPaste,
                 PreviousCommand,
+                NextCommand,
+                CloseTerminal,
                 ToggleTerminal,
             ],
             Context::Find => &[
@@ -347,7 +501,14 @@ impl App {
                 ToggleWord,
                 ToggleRegex,
             ],
-            Context::Changes => &[ChangesShowDiff, ChangesOpenSource, ShowCommit],
+            Context::Changes => &[
+                ChangesShowDiff,
+                ChangesOpenSource,
+                GitFocusChanges,
+                ShowCommit,
+                NextDifference,
+                PreviousDifference,
+            ],
             Context::Tree
                 if self
                     .editor
@@ -359,6 +520,8 @@ impl App {
                     OpenSelected,
                     PreviewSelected,
                     RenameFile,
+                    NewFileInCurrentFolder,
+                    CollapseAllFolders,
                     CopyPath,
                     FindInFolder,
                     FindInFiles,
@@ -387,10 +550,18 @@ impl App {
                 SelectAllOccurrences,
                 Find,
                 CompareWithClipboard,
+                Cut,
+                Replace,
             ],
-            Context::Editor if doc.is_some_and(|d| d.edits_text()) => {
-                &[Find, GoToLine, GoToSymbol, QuickOpen, SplitRight]
-            }
+            Context::Editor if doc.is_some_and(|d| d.edits_text()) => &[
+                Find,
+                GoToLine,
+                GoToSymbol,
+                QuickOpen,
+                SplitRight,
+                Replace,
+                GoToDefinition,
+            ],
             _ => &[],
         };
         let common = [
@@ -424,13 +595,117 @@ impl App {
         rows
     }
 
+    fn current_shortcuts(&self) -> Vec<Section> {
+        use Action::*;
+
+        let mut sections = Vec::<Section>::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut add = |title, keys, description: &str| {
+            if !seen.insert(keys) {
+                return;
+            }
+            let index = sections
+                .iter()
+                .position(|s| s.title == title)
+                .unwrap_or_else(|| {
+                    sections.push(Section {
+                        title,
+                        entries: Vec::new(),
+                    });
+                    sections.len() - 1
+                });
+            sections[index].entries.push(Shortcut {
+                keys: keymap::keys_label(keys, Os::CURRENT),
+                description: description.into(),
+                modes: String::new(),
+            });
+        };
+        for b in keymap::current()
+            .iter()
+            .filter(|b| self.hint_binding_applies(b))
+        {
+            let action = self.keyboard_action(b.action);
+            let title = match action.module() {
+                Some(Module::Git) => t!("settings-page-git"),
+                Some(Module::Terminal) => t!("cmd-when-terminal"),
+                Some(Module::Remote) => t!("settings-page-remote"),
+                Some(Module::Plugins) => t!("cmd-group-plugins"),
+                Some(Module::Lsp) => "LSP",
+                None if b.when == keymap::When::Markdown => t!("settings-page-markdown"),
+                None => match action {
+                    Fold | Unfold | ToggleFold | FoldRecursively | UnfoldRecursively | FoldAll
+                    | UnfoldAll | FoldLevel1 | FoldLevel2 | FoldLevel3 | FoldLevel4
+                    | FoldLevel5 | FoldLevel6 | FoldLevel7 => t!("cmd-fold"),
+                    ExpandSelection
+                    | ShrinkSelection
+                    | SelectLine
+                    | AddCursorAbove
+                    | AddCursorBelow
+                    | AddNextOccurrence
+                    | SkipToNextOccurrence
+                    | SelectAllOccurrences
+                    | RemoveSecondaryCursors
+                    | AddCursorsToLineEnds
+                    | CursorUndo
+                    | CursorRedo
+                    | ColumnSelectUp
+                    | ColumnSelectDown
+                    | ColumnSelectLeft
+                    | ColumnSelectRight => t!("settings-group-cursor"),
+                    _ => action.group().title(),
+                },
+            };
+            add(title, (b.first, b.second), action.title());
+        }
+        for row in self.plugin_key_rows().rows.iter() {
+            for &(first, second) in &row.keys {
+                if first.key.is_mouse() || second.is_some_and(|s| s.key.is_mouse()) {
+                    continue;
+                }
+                let active = match self.plugin_key(first, None) {
+                    Some(PluginKey::Chord) => {
+                        second.is_some_and(|s| self.plugin_key(s, Some(first)).is_some())
+                    }
+                    Some(_) => second.is_none(),
+                    None => false,
+                };
+                if active {
+                    add(t!("cmd-group-plugins"), (first, second), &row.title);
+                }
+            }
+        }
+        let preferred = match self.key_context() {
+            Context::Editor if self.focus == Focus::GitPanel => t!("settings-page-git"),
+            Context::Changes => t!("settings-page-git"),
+            Context::Editor => t!("cmd-group-edit"),
+            Context::Panel | Context::Find | Context::Replace => t!("cmd-group-find"),
+            _ => self.shortcut_context_title(),
+        };
+        sections.sort_by_key(|s| (s.title != preferred, std::cmp::Reverse(s.entries.len())));
+        sections
+    }
+
     fn hint_binding_applies(&self, binding: &Binding) -> bool {
         if binding.first.key.is_mouse() || binding.second.is_some_and(|s| s.key.is_mouse()) {
             return false;
         }
-        let mut lookup = self.lookup_shortcut(binding.first, None);
+        if self.focus == Focus::CommitList
+            && (self.diff_active() || self.combined_active())
+            && let Lookup::Run(actions) =
+                keymap::lookup(&keymap::current(), binding.first, None, Context::Editor)
+            && let Some(action) = actions.into_iter().find(|a| a.navigates_diff())
+        {
+            return binding.second.is_none() && binding.action == action;
+        }
+        let mut lookup = match self.plugin_key(binding.first, None) {
+            Some(PluginKey::Chord) => Lookup::Chord,
+            Some(_) => return false,
+            None => self.lookup_shortcut(binding.first, None),
+        };
         if let Some(second) = binding.second {
-            if !matches!(lookup, Lookup::Chord) {
+            if !matches!(lookup, Lookup::Chord)
+                || self.plugin_key(second, Some(binding.first)).is_some()
+            {
                 return false;
             }
             lookup = self.lookup_shortcut(second, Some(binding.first));
@@ -442,6 +717,6 @@ impl App {
             .into_iter()
             .map(|a| self.keyboard_action(a))
             .find(|&a| self.action_available(a));
-        first == Some(binding.action)
+        first == Some(self.keyboard_action(binding.action))
     }
 }

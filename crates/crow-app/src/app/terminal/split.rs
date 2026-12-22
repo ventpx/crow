@@ -71,7 +71,7 @@ impl TermTab {
 }
 
 impl App {
-    pub(super) fn terminal_pane_geometry(&self) -> PaneGeometry {
+    pub(crate) fn terminal_pane_geometry(&self) -> PaneGeometry {
         self.terminal
             .tab()
             .and_then(|tab| tab.split.as_ref())

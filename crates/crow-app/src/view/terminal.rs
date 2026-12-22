@@ -333,18 +333,25 @@ fn draw_panes(app: &mut App, frame: &mut Frame<'_>) {
     for k in (0..count).filter(|&k| k != at) {
         app.with_terminal_pane(k, |app| draw_content(app, frame, false));
     }
-    // 悬停或拖动的分隔线加深，与编辑区窗格的分隔线相同。
+    let focused = focused && !app.terminal.borrowed();
     let active = app.active_terminal_split();
-    for (i, divider) in app.terminal_pane_dividers().into_iter().enumerate() {
-        let color = if active == Some(i) {
-            p.accent
-        } else {
-            p.border
-        };
-        frame.rect(divider.line, color);
+    let geometry = app.terminal_pane_geometry();
+    let highlight =
+        focused && app.window.focused && app.config.ui_terminal_split_highlight.unwrap_or(true);
+    for (i, divider) in geometry.dividers.iter().enumerate() {
+        if active == Some(i) {
+            frame.rect(divider.line, p.accent);
+            continue;
+        }
+        frame.rect(divider.line, p.border);
+        // 嵌套拆分时，长分隔线只高亮紧邻当前窗格的一段。
+        if highlight {
+            use crate::app::workspace::panes::DIVIDER;
+            let clip = geometry.bodies[at].inset(-DIVIDER, -DIVIDER);
+            frame.rect_clipped(divider.line, 0.0, Color::hex(0x58A6FF), clip);
+        }
     }
-    // 不在用的栏里的终端不显示成有焦点的样子。
-    draw_content(app, frame, focused && !app.terminal.borrowed());
+    draw_content(app, frame, focused);
 }
 
 /// 绘制前台终端的内容：网格、命令块、选区、光标和滚动条。

@@ -173,41 +173,25 @@ fn last_subject(repo: &Path) -> String {
 }
 
 #[test]
-fn repository_picker_switches_the_commit_scope_and_keeps_the_chosen_repository() {
+fn switching_the_commit_scope_keeps_the_chosen_repository() {
     let Some((mut app, a, b)) = two_repositories("git-repository-scope", true) else {
         return;
     };
     app.run_action(Action::ShowCommit);
     paint(&mut app);
     let center = |r: Rect| (r.x + r.w / 2.0, r.y + r.h / 2.0);
-    let open_picker = |app: &mut App| {
-        let location = app
-            .hits
-            .commit
-            .iter()
-            .find(|(_, t)| *t == CommitTarget::Location)
-            .unwrap()
-            .0;
-        click(app, center(location));
-        paint(app);
-        assert!(app.picker_lists_repositories());
-    };
-    let toggle_scope = |app: &mut App| {
-        let toggle = app
-            .hits
-            .picker_parts
-            .iter()
-            .find(|(_, p)| *p == PickerPart::ShowAllRepositories)
-            .unwrap()
-            .0;
-        click(app, center(toggle));
-        paint(app);
-        assert!(!app.overlays.picker.open);
-    };
     assert_eq!(app.git.root.as_ref(), Some(&a));
     assert!(app.commit_other_rows().is_empty());
-    open_picker(&mut app);
+    let location = app
+        .hits
+        .commit
+        .iter()
+        .find(|(_, t)| *t == CommitTarget::Location)
+        .unwrap()
+        .0;
+    click(&mut app, center(location));
     shoot_if_asked(&mut app, "git-repository-scope-picker");
+    assert!(app.picker_lists_repositories());
     app.edit_field(|field| field.insert("b"));
     app.picker_accept();
     assert_eq!(app.git.root.as_ref(), Some(&b));
@@ -222,8 +206,7 @@ fn repository_picker_switches_the_commit_scope_and_keeps_the_chosen_repository()
     shoot_if_asked(&mut app, "git-repository-scope-single");
     assert!(app.commit_other_rows().is_empty());
 
-    open_picker(&mut app);
-    toggle_scope(&mut app);
+    app.run_commit_more_command(MenuCommand::CommitAllRepositories);
     assert!(app.menu_checked(MenuCommand::CommitAllRepositories));
     assert!(app.commit_other_rows().contains(&OtherRow::Repository(0)));
     assert_eq!(app.state.commit_all_repositories, Some(true));
@@ -231,8 +214,7 @@ fn repository_picker_switches_the_commit_scope_and_keeps_the_chosen_repository()
     click_commit_target(&mut app, CommitTarget::OtherFile(0, 0));
     assert!(app.commit_selection_root() == Some(a.as_path()));
     paint(&mut app);
-    open_picker(&mut app);
-    toggle_scope(&mut app);
+    app.run_commit_more_command(MenuCommand::CommitAllRepositories);
     assert_eq!(app.git.root.as_ref(), Some(&b));
     assert_eq!(app.state.commit_all_repositories, Some(false));
     assert!(app.commit_selection_root() == Some(b.as_path()));

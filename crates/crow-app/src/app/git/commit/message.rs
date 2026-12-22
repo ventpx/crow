@@ -23,7 +23,9 @@ impl App {
     /// 提交信息里自己处理的键；不是这些键时返回 `false`，交给输入框的通用处理。
     pub(in crate::app) fn commit_message_key(&mut self, key: &Key, cmd: bool, shift: bool) -> bool {
         match key {
-            Key::Named(NamedKey::Enter) if cmd && self.commit_pushes() => {
+            Key::Named(NamedKey::Enter)
+                if cmd && self.pointer.modifiers.alt_key() && self.commit_pushes() =>
+            {
                 self.confirm_commit_and_push();
             }
             Key::Named(NamedKey::Enter) if cmd => self.git_commit(),

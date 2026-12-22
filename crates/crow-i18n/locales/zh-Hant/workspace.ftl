@@ -588,3 +588,6 @@ workspace-picker-snippets = { $count } 個程式碼片段
 workspace-picker-snippets-placeholder = 搜尋程式碼片段
 workspace-picker-no-matching-snippets = 沒有匹配的程式碼片段
 workspace-shortcut-hints = 建議的快速鍵
+workspace-shortcut-all = 全部快速鍵
+workspace-shortcut-back = 返回建議
+workspace-shortcut-empty = 目前沒有可用的快速鍵

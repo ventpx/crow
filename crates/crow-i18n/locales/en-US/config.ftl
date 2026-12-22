@@ -63,6 +63,7 @@ config-vim-keys-invalid = { $name } should be an array of mappings, each with mo
 config-background-fit-invalid = { $name } must be fill, fit, stretch, or tile; ignored
 config-text-width-invalid = { $name } must be standard, wide, or full; ignored
 config-split-preview-position-invalid = { $name } must be right, left, bottom or top and was ignored
+config-notification-position-invalid = { $name } must be bottomCenter, topLeft, topRight, bottomLeft, or bottomRight and was ignored
 config-outline-position-invalid = { $name } must be sidebar, bottom, or right and was ignored
 config-language-invalid = { $name } must be auto, zh-CN, zh-Hant, or en-US; ignored
 config-not-integer = { $name } should be an integer (currently { $value }); ignored

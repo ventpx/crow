@@ -637,6 +637,7 @@ impl App {
                     .flatten()
                     .map_or(size, |(_, size)| size);
                 let launch = launch(shell, dir.clone(), cfg!(windows), integrated);
+                let wsl_distro = launch.wsl_distro();
                 let output = outputs_dir.as_deref().map(|outputs_dir| {
                     let saved = outputs.get(i).filter(|name| !name.is_empty());
                     output::start_output(outputs_dir, saved.map(String::as_str))
@@ -675,6 +676,7 @@ impl App {
                 tab.slack = slack;
                 tab.name = names.get(i).cloned().unwrap_or_default();
                 tab.shell = chosen;
+                tab.wsl_distro = wsl_distro;
                 tab.typed = typed;
                 tab.output = output;
                 tab.set_host_shown(host.is_some() && host != open_host);
@@ -1177,6 +1179,21 @@ pub(super) struct Launch {
     pub(super) args: Vec<Vec<u8>>,
     pub(super) login: bool,
     pub(super) cwd: Vec<u8>,
+}
+
+impl Launch {
+    /// 从 WSL 工作区或终端菜单启动时，发行版由 -d 指定。
+    pub(super) fn wsl_distro(&self) -> Option<String> {
+        let program = self.program.as_deref()?;
+        if !cfg!(windows) || !program.eq_ignore_ascii_case(b"wsl.exe") {
+            return None;
+        }
+        let [flag, distro, ..] = &self.args[..] else {
+            return None;
+        };
+        matches!(flag.as_slice(), b"-d" | b"--distribution")
+            .then(|| String::from_utf8_lossy(distro).into_owned())
+    }
 }
 
 /// 返回在目录 `cwd` 新建终端时的启动方式。

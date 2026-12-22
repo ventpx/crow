@@ -109,6 +109,8 @@ pub struct Config {
     ///
     /// 没写时跟随系统的「减弱动态效果」设置；系统没有该设置或未读取时为是。
     pub ui_animations: Option<bool>,
+    /// 默认高亮当前终端窗格相邻的分隔线。
+    pub ui_terminal_split_highlight: Option<bool>,
     /// 制表符的显示宽度（空格数）；文件用制表符缩进时，也是每级缩进的宽度。
     ///
     /// 空格缩进的宽度不取此值，按文件内容判断，判断不出时用语言的默认缩进。
@@ -235,6 +237,8 @@ pub struct Config {
     pub line_numbers: Option<bool>,
     /// 显示窗口底部的状态栏，默认为是。
     pub status_bar: Option<bool>,
+    /// 窗口内通知的位置，默认底部居中。
+    pub notification_position: Option<NotificationPosition>,
     /// 编辑器的标签按文件名加宽、显示完整的文件名，默认为是，关闭后标签有最大宽度，过长的文件名
     /// 截短。
     pub full_tab_names: Option<bool>,
@@ -724,6 +728,49 @@ pub enum FolderDrop {
 impl FolderDrop {
     /// 全部取值，按设置菜单中的顺序排列。
     pub const ALL: [Self; 3] = [Self::Ask, Self::Add, Self::Open];
+}
+
+/// 窗口内通知的位置（`editor.notificationPosition`）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum NotificationPosition {
+    /// 底部居中。
+    #[default]
+    BottomCenter,
+    /// 左上角。
+    TopLeft,
+    /// 右上角。
+    TopRight,
+    /// 左下角。
+    BottomLeft,
+    /// 右下角。
+    BottomRight,
+}
+
+impl NotificationPosition {
+    /// 设置菜单中的顺序。
+    pub const ALL: [Self; 5] = [
+        Self::BottomCenter,
+        Self::TopLeft,
+        Self::TopRight,
+        Self::BottomLeft,
+        Self::BottomRight,
+    ];
+
+    /// 配置中的写法。
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::BottomCenter => "bottomCenter",
+            Self::TopLeft => "topLeft",
+            Self::TopRight => "topRight",
+            Self::BottomLeft => "bottomLeft",
+            Self::BottomRight => "bottomRight",
+        }
+    }
+
+    /// 通知栈是否从窗口上方向下排列。
+    pub fn at_top(self) -> bool {
+        matches!(self, Self::TopLeft | Self::TopRight)
+    }
 }
 
 /// 大纲的位置（`editor.outlinePosition`）。

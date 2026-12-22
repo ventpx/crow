@@ -120,7 +120,7 @@ fn app_with(path: &Path, dark: bool) -> App {
 }
 
 /// 创建刚启动时的离屏界面：没有打开的目录，没有标签，没有历史记录。
-fn blank_app(dark: bool) -> App {
+pub(super) fn blank_app(dark: bool) -> App {
     let mut cold = None;
     let mut app = App::for_test_with(Editor::default(), Config::default(), |set| {
         let renderer = Renderer::offscreen_with(SIZE.0, SIZE.1, SCALE, Color::hex(0), set).unwrap();

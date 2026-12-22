@@ -46,3 +46,12 @@ fn each_image_is_saved_to_a_new_file_and_old_ones_are_removed() {
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[cfg(windows)]
+#[test]
+fn wsl_image_path_uses_linux_shell_quoting() {
+    let path = Path::new(r"\\wsl$\Ubuntu\home\me\a b.png");
+    let (raw, text) = image_path(path);
+    assert_eq!(raw, "/home/me/a b.png");
+    assert_eq!(text, "'/home/me/a b.png'");
+}

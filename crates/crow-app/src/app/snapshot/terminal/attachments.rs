@@ -146,6 +146,26 @@ fn assert_visible_rounded_preview(frame: &Snapshot, before: &[u32]) {
 }
 
 #[test]
+fn native_image_paste_without_bracketed_paste_still_previews() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = blank_app(false);
+    let mut term = show_terminal(&mut app, "\x1b[?1049h");
+    let id = app.terminal.tab().unwrap().id;
+    let log = app.attach_recording_helper(dir.path());
+    app.clipboard.copied_image =
+        Some(crow_editor::paste::encode_png(1, 1, &PREVIEW_COLOR).unwrap());
+    app.terminal_input(vec![0x16]);
+    term.feed(b"[Image #1]");
+    app.terminal_message(FromHelper::Frame {
+        tab: id,
+        frame: term.take_frame().unwrap(),
+    });
+    hovered(&mut app, 0, 5);
+    assert_eq!(app.input_sent_to(&log, id), [0x16]);
+    assert!(app.hovered_terminal_attachment().is_some());
+}
+
+#[test]
 fn alternate_screen_native_pastes_follow_marker_deletion_and_renumbering() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = blank_app(false);

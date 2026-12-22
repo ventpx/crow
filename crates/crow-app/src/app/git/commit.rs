@@ -1195,16 +1195,10 @@ impl App {
             || (self.commit_shows_others() && self.others_changed())
     }
 
-    /// 提交按钮现在是不是「提交并推送」：按住 ⌥ 时是（和项目菜单里 ⌥ 换出备选项一样），合并、变基
-    /// 停着时、修改上一次提交时、正在提交时不是：前两种推送没有意义或要强制推送。旁边已经并排
-    /// 放着「提交并推送…」时也不是：两个按钮不写同一件事。
+    /// 放不下两个按钮时，普通提交优先显示「提交并推送…」。
     pub(crate) fn commit_pushes(&self) -> bool {
-        self.pointer.modifiers.alt_key()
-            && self.commit_parts().push.is_none()
-            && !self.git.commit.busy
-            && !self.git.commit.amend
-            && self.git.commit.into.is_none()
-            && (self.git.status.as_ref()).is_some_and(|s| s.operation.is_none())
+        let parts = self.commit_parts();
+        parts.card.is_some() && parts.push.is_none() && self.commit_push_available()
     }
 
     /// 提交卡片露出的比例：0 表示完全收在视图底部下面，1 表示完全露出；滑进、滑出途中跟着时钟。

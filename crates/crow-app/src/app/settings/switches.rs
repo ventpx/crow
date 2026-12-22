@@ -63,6 +63,9 @@ impl App {
             Setting::RestoreWindow => self.config.restore_window != Some(false),
             Setting::OpenFilesInNewWindow => self.config.open_files_in_new_window == Some(true),
             Setting::Animations => self.animations_on(),
+            Setting::TerminalSplitHighlight => {
+                self.config.ui_terminal_split_highlight.unwrap_or(true)
+            }
             Setting::SmoothScrolling => self.smooth_scrolling(),
             Setting::CompactFolders => self.config.compact_folders != Some(false),
             Setting::TreeDetails => self.tree_details(),
@@ -237,6 +240,7 @@ impl App {
             Setting::RestoreWindow => self.config.restore_window = Some(on),
             Setting::OpenFilesInNewWindow => self.config.open_files_in_new_window = Some(on),
             Setting::Animations => self.config.ui_animations = Some(on),
+            Setting::TerminalSplitHighlight => self.config.ui_terminal_split_highlight = Some(on),
             Setting::SmoothScrolling => self.config.smooth_scrolling = Some(on),
             Setting::CompactFolders => self.config.compact_folders = Some(on),
             Setting::TreeDetails => self.config.tree_show_details = Some(on),

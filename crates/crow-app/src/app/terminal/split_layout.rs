@@ -128,7 +128,7 @@ impl PaneLayout {
 }
 
 #[derive(Default)]
-pub(super) struct PaneGeometry {
+pub(crate) struct PaneGeometry {
     pub bodies: Vec<Rect>,
     pub dividers: Vec<PaneDivider>,
 }
