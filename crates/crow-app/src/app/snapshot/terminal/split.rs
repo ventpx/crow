@@ -3,8 +3,8 @@
 use super::*;
 use crate::app::input::context_menu::{MenuCommand, MenuTarget};
 use crate::app::terminal::HeaderHit;
-use crate::keymap::Action;
 use crow_editor::panes::Axis;
+use crow_keymap::Action;
 
 #[test]
 fn splitting_down_inside_the_right_pane_keeps_the_left_pane() {

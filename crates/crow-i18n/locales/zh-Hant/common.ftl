@@ -41,6 +41,7 @@ common-delete-button = 永久刪除
 common-deleted-item = 已刪除：{ $name }
 common-deleted-items = 已刪除 { $count } 項
 common-trash-delete-failed = 無法刪除「{ $name }」：{ $error }
+common-trash-delete-failed-many = 無法刪除 { $count } 個項目，其中「{ $name }」發生錯誤「{ $error }」
 common-trash-invalid-path = 路徑無效
 common-trash-no-file-manager = 系統檔案管理服務不可用
 common-trash-failed = 無法移到{ common-trash }

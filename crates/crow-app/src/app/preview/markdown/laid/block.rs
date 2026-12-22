@@ -12,7 +12,7 @@ use crow_typeset::{Colors, Cx, Drift, Env, LaidBlock, Out, Raw};
 use super::Key;
 use crate::app::preview::markdown::LiveLeaf;
 use crate::app::{App, Focus};
-use crate::theme::PROSE_FONT;
+use crow_theme::PROSE_FONT;
 
 /// 光标所在顶层块现在的原文，以及叶子块、光标在其中的位置（字节偏移，相对顶层块）。
 ///

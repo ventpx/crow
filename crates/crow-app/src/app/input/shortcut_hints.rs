@@ -4,8 +4,8 @@ use std::time::{Duration, Instant};
 
 use super::*;
 use crate::app::plugins::PluginKey;
-use crate::keymap::{self, Action, Binding, Context, Lookup, Module, Os};
 use crow_i18n::t;
+use crow_keymap::{Action, Binding, Context, Lookup, Module, Os};
 use winit::event::{MouseButton, MouseScrollDelta};
 use winit::keyboard::{Key, NamedKey};
 
@@ -127,7 +127,7 @@ impl App {
         }
         self.shortcut_hints.state = State::Hidden;
         if self.can_show_shortcut_hints() {
-            self.taps = Default::default();
+            self.input.taps = Default::default();
             let rows = self.recommended_shortcuts();
             let fonts = self.fonts();
             let preferred_width = rows
@@ -455,7 +455,7 @@ impl App {
             && self.overlays.form_dialog.is_none()
             && self.preview.markdown.diagram.is_none()
             && self.tab_switch.list.is_none()
-            && self.pending_chord.is_none()
+            && self.input.pending_chord.is_none()
             && self.pointer.drag == Drag::None
             && self.ime.preedit.is_empty()
             && self.ime.field_preedit.is_empty()
@@ -576,7 +576,7 @@ impl App {
             && doc.is_some_and(|d| d.is_dirty() && d.text_editable()))
         .then_some(&Save);
         let recent = self.history.commands.iter().filter(|a| context.contains(a));
-        let table = keymap::current();
+        let table = crow_keymap::current();
         let mut rows = Vec::<Binding>::with_capacity(MAX_HINTS);
         for &action in save.into_iter().chain(recent).chain(context).chain(&common) {
             if rows.iter().any(|b| b.action == action) || !self.action_available(action) {
@@ -615,23 +615,24 @@ impl App {
                     sections.len() - 1
                 });
             sections[index].entries.push(Shortcut {
-                keys: keymap::keys_label(keys, Os::CURRENT),
+                keys: crow_keymap::keys_label(keys, Os::CURRENT),
                 description: description.into(),
                 modes: String::new(),
             });
         };
-        for b in keymap::current()
+        for b in crow_keymap::current()
             .iter()
             .filter(|b| self.hint_binding_applies(b))
         {
             let action = self.keyboard_action(b.action);
             let title = match action.module() {
                 Some(Module::Git) => t!("settings-page-git"),
+                Some(Module::Debug) => t!("debug-title"),
                 Some(Module::Terminal) => t!("cmd-when-terminal"),
                 Some(Module::Remote) => t!("settings-page-remote"),
                 Some(Module::Plugins) => t!("cmd-group-plugins"),
                 Some(Module::Lsp) => "LSP",
-                None if b.when == keymap::When::Markdown => t!("settings-page-markdown"),
+                None if b.when == crow_keymap::When::Markdown => t!("settings-page-markdown"),
                 None => match action {
                     Fold | Unfold | ToggleFold | FoldRecursively | UnfoldRecursively | FoldAll
                     | UnfoldAll | FoldLevel1 | FoldLevel2 | FoldLevel3 | FoldLevel4
@@ -691,8 +692,12 @@ impl App {
         }
         if self.focus == Focus::CommitList
             && (self.diff_active() || self.combined_active())
-            && let Lookup::Run(actions) =
-                keymap::lookup(&keymap::current(), binding.first, None, Context::Editor)
+            && let Lookup::Run(actions) = crow_keymap::lookup(
+                &crow_keymap::current(),
+                binding.first,
+                None,
+                Context::Editor,
+            )
             && let Some(action) = actions.into_iter().find(|a| a.navigates_diff())
         {
             return binding.second.is_none() && binding.action == action;

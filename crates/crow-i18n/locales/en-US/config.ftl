@@ -27,6 +27,10 @@ config-run-read-failed = Couldn’t read ({ $error }); ignored
 config-run-unsupported-key = Unsupported field { $key }; ignored
 config-run-duplicate-name = Duplicate configuration name “{ $name }”; later entries were ignored
 config-run-template-note = Each entry requires name and command; args, cwd, and env are optional.
+config-debug-template-note = Debug entries require name and type. Remove the slashes to use this example.
+config-debug-draft-build = <command that builds the program with debug information>
+config-debug-draft-program = <path of the built program>
+config-debug-draft-invalid = .crow/run.json has errors. Fix them and try again
 
 ## Problems with setting values.
 
@@ -200,6 +204,7 @@ config-plugin-uncovered = { $key } runs { $value }, which "permissions" doesn’
 config-plugin-uncovered-setting = { $key } runs { $value }, which "permissions" doesn’t cover. A program taken from a setting needs the "process" permission
 config-plugin-uncovered-path = { $key } runs { $value }, which "permissions" doesn’t cover. A program path needs the "process" permission. A script in the plugin folder can instead be started through an interpreter such as "sh" with { "${plugin:dir}" } in "args"
 config-plugin-uncovered-line = { $key } isn’t a single program call, which only the "process" permission covers
+config-plugin-uncovered-debugger = { $key } starts a debug adapter, which only the "process" permission covers
 config-plugin-invocation-shell = { $key } runs { $value } through a shell, but the permission for { $value } only covers commands with "shell": false
 config-plugin-invocation-args = { $key } starts { $value }, but its permission requires "args" to start with { $args }
 config-plugin-bad-platform-key = { $key } isn’t a system name. Values split by system use "macos", "linux", "windows" and "default"
@@ -282,6 +287,7 @@ config-language-suggest = Unknown language “{ $language }”. Did you mean “
 config-format-command-type = { $name } must be a command string or false
 config-run-required = { $name } must be a non-empty string without NUL characters
 config-run-string = { $name } must contain only strings without NUL characters
+config-debug-request = { $name } must be “launch” or “attach”
 config-run-entry = “{ $name }” · { $message }
 config-problems = Configuration problems ({ $count })
 config-open = Open

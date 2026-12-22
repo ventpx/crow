@@ -71,6 +71,17 @@ impl Screen<'_> {
         let (text_rect, lh) = (self.text_rect, self.lh);
         // 第一段的顶边和基线按 `f64` 计算（见 `Screen::line_y`），基线的算法同 `baseline_in`。
         let y = self.line_y(line);
+        let rows = self.doc.rows_of(line);
+        if self.app.frame.incremental.partial
+            && !frame.damaged(Rect::new(
+                self.editor.x,
+                y as f32,
+                self.editor.w,
+                rows as f32 * lh,
+            ))
+        {
+            return;
+        }
         let metrics = self.app.metrics.mono;
         let lead = (lh - (metrics.ascent + metrics.descent)) / 2.0 + metrics.ascent;
         let baseline = (y + f64::from(lead)).round();
@@ -83,7 +94,6 @@ impl Screen<'_> {
         let head = &chars[..];
         // 按整行断开且该行超出 `head` 时改取可见的行内窗口，否则绘制 `head`；读到了行尾但超过
         // `MAX_LINE_CHARS` 个字符的行同样超出 `head`。
-        let rows = self.doc.rows_of(line);
         let window = (rows > 1 && long)
             .then(|| {
                 let parts = visible_parts(y, rows, text_rect, lh);
@@ -297,7 +307,10 @@ impl Screen<'_> {
         self.draw_change_marks(frame, row);
         self.draw_blame(frame, row);
         if line_numbers {
-            if self.doc.lsp_attached() && self.lsp_action == Some(row.line) {
+            if self.doc.lsp_attached()
+                && self.lsp_action == Some(row.line)
+                && !self.has_breakpoint(row.line)
+            {
                 *lsp_actions = Some(self.draw_quick_fix(frame, row));
             } else {
                 self.draw_bookmark(frame, row);
@@ -1298,7 +1311,7 @@ impl Screen<'_> {
         // 灯泡占用同一位置，该行有可用操作时只显示灯泡，灯泡按圆点的颜色着色。
         if let Some((_, color, nth)) = gutter
             && self.app.line_numbers_shown()
-            && !self.doc.bookmarks().contains(row.line)
+            && !self.marked(row.line)
             && self.lsp_action != Some(row.line)
         {
             let rect = self.draw_problem_dot(frame, row, color);

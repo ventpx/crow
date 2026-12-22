@@ -9,7 +9,7 @@ use crow_i18n::t;
 use super::*;
 
 use crate::app::scroll::set_scroll_line;
-use crate::layout::hit;
+use crow_layout::hit;
 
 /// 返回行号栏中绘制折叠箭头的区域：行号右边、文字左边的空白，宽度为 `GUTTER_PADDING`。
 pub(crate) fn fold_column(gutter: Rect) -> Rect {

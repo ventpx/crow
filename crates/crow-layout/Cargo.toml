@@ -1,0 +1,24 @@
+[package]
+name = "crow-layout"
+description = "窗口各区域几何布局、设置页分区与控件排版、对话框与浮层排版计算。"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+cpui-render.workspace = true
+crow-config.workspace = true
+crow-core.workspace = true
+crow-i18n.workspace = true
+crow-keymap.workspace = true
+crow-lsp.workspace = true
+crow-syntax.workspace = true
+crow-theme.workspace = true
+crow-version.workspace = true
+winit.workspace = true
+
+[lints]
+workspace = true

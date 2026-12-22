@@ -1,4 +1,4 @@
-//! Windows 上交由系统的操作，读取的系统设置，系统的深浅色外观，任务栏的跳转列表，快捷方式的图标，
+//! Windows 上交由系统的操作，读取的系统设置，系统的深浅色外观，任务栏的跳转列表，快捷方式的 `AppUserModelID`，
 //! 在文件管理器中显示文件，文件对话框的拥有者，按屏幕刷新绘制动画的显示链接，启动时的窗口遮蔽，
 //! 拖过缩放比例不同的显示器时窗口的位置，读剪贴板中的图片，以及文件拖进拖出时的放下目标、鼠标位置、
 //! 鼠标下的窗口和系统拖放。
@@ -47,9 +47,10 @@ use std::io;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 
+use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 use windows_sys::Win32::UI::Shell::{
     FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING,
-    SHFILEOPSTRUCTW, SHFileOperationW,
+    SHFILEOPSTRUCTW, SHFileOperationW, SetCurrentProcessExplicitAppUserModelID,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     FE_FONTSMOOTHINGCLEARTYPE, FE_FONTSMOOTHINGORIENTATIONBGR, FE_FONTSMOOTHINGORIENTATIONRGB,
@@ -57,6 +58,22 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SPI_GETFONTSMOOTHINGTYPE, SPI_GETWHEELSCROLLCHARS, SPI_GETWHEELSCROLLLINES,
     SystemParametersInfoW,
 };
+use windows_sys::w;
+
+/// 本应用在 Windows 任务栏与快捷方式中使用的显式应用用户模型标识（AppUserModelID）。
+///
+/// 显式声明后，无论从 Scoop 联接目录（`current\crow.exe`）、版本目录、文件关联还是右键菜单启动，
+/// 任务栏都会把运行中的窗口归并到同一个固定图标下，而不会按进程路径拆出第二个图标。
+pub const APP_USER_MODEL_ID: &str = "io.github.ventpx.crow";
+
+/// 为当前进程设置显式 AppUserModelID，必须在创建任何窗口之前调用。
+#[allow(unsafe_code)] // SetCurrentProcessExplicitAppUserModelID
+pub fn set_app_user_model_id() {
+    // SAFETY: `w!("io.github.ventpx.crow")` 是静态以 NUL 结尾的 UTF-16 字符串，在整个进程生命周期内有效。
+    unsafe {
+        let _ = SetCurrentProcessExplicitAppUserModelID(w!("io.github.ventpx.crow"));
+    }
+}
 
 /// 读取 Windows 系统的字体平滑与 `ClearType` 子像素排列设置。
 #[allow(unsafe_code)] // SystemParametersInfoW
@@ -115,7 +132,7 @@ pub fn wheel_scroll_amounts() -> (Option<u32>, u32) {
 /// # Errors
 ///
 /// 系统没能移动（文件正被占用、没有权限等）或用户取消时返回 `io::Error`。
-#[allow(unsafe_code)] // SHFileOperationW
+#[allow(unsafe_code)] // CoInitializeEx、SHFileOperationW
 pub fn move_all_to_recycle_bin(paths: &[std::path::PathBuf]) -> io::Result<()> {
     if paths.is_empty() {
         return Ok(());
@@ -142,9 +159,16 @@ pub fn move_all_to_recycle_bin(paths: &[std::path::PathBuf]) -> io::Result<()> {
         hNameMappings: std::ptr::null_mut(),
         lpszProgressTitle: std::ptr::null(),
     };
+    // 外壳的文件操作经 COM 调用外壳扩展，调用线程先初始化单线程套间。
+    // SAFETY: 保留参数为空，成功后在下面调用一次 `CoUninitialize` 配对。
+    let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
     // SAFETY: `operation` 中的指针指向本函数中有效的缓冲区（`from` 以两个 NUL 结尾），其余为空；
     // 调用同步完成，返回后不再使用这些指针。
     let code = unsafe { SHFileOperationW(&mut operation) };
+    if com {
+        // SAFETY: 与上面成功的 `CoInitializeEx` 配对。
+        unsafe { CoUninitialize() };
+    }
     if operation.fAnyOperationsAborted != 0 {
         return Err(io::Error::new(
             io::ErrorKind::Interrupted,
@@ -326,4 +350,21 @@ pub(super) fn monitor_info(
     info.cbSize = size_of::<MONITORINFO>() as u32;
     // SAFETY: `info` 是可写的栈变量，`cbSize` 已按结构体大小填写；句柄无效时调用失败并返回 0。
     (unsafe { GetMonitorInfoW(monitor, &mut info) } != 0).then_some(info)
+}
+
+/// 以退出码 `code` 立即结束当前进程，不运行各 DLL 的 `DLL_PROCESS_DETACH` 回调。
+///
+/// 调用前必须已完成本进程全部清理（写回状态、释放窗口与后台线程、刷出标准输出与错误输出）。
+/// 用于绕过 Windows 10 上部分显卡驱动在 `Windows.Data.Pdf` 使用后于 `ExitProcess` 卸载 DLL
+/// 时触发的访问冲突。
+#[allow(unsafe_code)] // GetCurrentProcess、TerminateProcess
+pub fn terminate_process(code: u32) -> ! {
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+    // SAFETY: `GetCurrentProcess` 返回当前进程的伪句柄，无需关闭；`TerminateProcess` 立即以
+    // `code` 结束当前进程，调用方保证已完成所有需要落盘和刷出的清理。
+    unsafe {
+        let _ = TerminateProcess(GetCurrentProcess(), code);
+    }
+    // `TerminateProcess` 结束当前进程后不会返回；兜底满足发散返回类型。
+    std::process::exit(i32::try_from(code).unwrap_or(1))
 }

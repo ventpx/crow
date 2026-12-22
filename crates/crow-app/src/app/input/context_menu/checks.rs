@@ -78,6 +78,9 @@ impl App {
         if let MenuCommand::ShowTab(i) = command {
             return Some(self.editor.active == Some(i));
         }
+        if let MenuCommand::DebugSelect(i) = command {
+            return Some(self.debug_choice(&self.debug_choices()) == Some(i));
+        }
         if let MenuCommand::RunSelect(i) = command {
             let current = self.run.current();
             return Some(current.is_some_and(|c| self.run.list.get(i) == Some(c)));
@@ -222,8 +225,10 @@ impl App {
                     .any(|id| id == l.id)
             }),
             MenuCommand::Locale(i) => {
-                crow_i18n::LocaleChoice::ALL.get(i)
-                    == Some(&self.config.language.unwrap_or_default())
+                let current = self.config.language.clone().unwrap_or_default();
+                self.locale_choices()
+                    .get(i)
+                    .is_some_and(|(choice, _)| *choice == current)
             }
             MenuCommand::NamedTheme(dark, i) => self.theme_slot(dark) == i,
             MenuCommand::PluginChoice(index) => match target {
@@ -247,7 +252,7 @@ impl App {
                     }),
                 _ => return None,
             },
-            MenuCommand::KeymapPreset(preset) => crate::keymap::current_preset() == preset,
+            MenuCommand::KeymapPreset(preset) => crow_keymap::current_preset() == preset,
             MenuCommand::Whitespace(i) => {
                 crow_config::RenderWhitespace::ALL.get(i)
                     == Some(&self.config.render_whitespace.unwrap_or_default())
@@ -287,7 +292,7 @@ impl App {
                 crow_config::SearchStyle::ALL.get(i) == Some(&self.search_style())
             }
             MenuCommand::OpenFolderIn(i) => {
-                crate::layout::OPEN_FOLDER_CHOICES.get(i)
+                crow_layout::OPEN_FOLDER_CHOICES.get(i)
                     == Some(&self.config.open_folder_in_new_window)
             }
             MenuCommand::DropFolder(i) => {

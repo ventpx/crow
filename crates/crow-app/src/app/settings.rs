@@ -38,8 +38,8 @@ use crow_syntax::Language;
 use super::editor::format::{host_command, task_commands, task_commands_mut};
 use super::input::context_menu::{MenuTarget, menu_below, tool_setting as tool_setting_of};
 use super::*;
-use crate::keymap::{self, Os, Stroke};
-use crate::layout::{KeyRows, KeysLayout, Listed, SettingsText, SettingsView, theme_tile};
+use crow_keymap::{Os, Stroke};
+use crow_layout::{KeyRows, KeysLayout, Listed, SettingsText, SettingsView, theme_tile};
 
 /// 设置浮层的状态。
 #[derive(Debug, Default)]
@@ -47,9 +47,9 @@ pub struct SettingsState {
     /// 独立设置窗口所依据的编辑窗口和目录，用于按实际主机检查和安装语言服务器。
     pub(crate) lsp_context: Option<(crate::crow::WindowKey, PathBuf)>,
     /// 上次打开导入菜单时找到的 VS Code 配色主题。
-    pub(crate) theme_sources: Vec<crate::theme::vscode::Source>,
+    pub(crate) theme_sources: Vec<crow_theme::vscode::Source>,
     /// 保存前只在外观页绘制这套配色。
-    pub(crate) theme_preview: Option<Box<crate::theme::vscode::Import>>,
+    pub(crate) theme_preview: Option<Box<crow_theme::vscode::Import>>,
     /// 预览时允许替换的同名用户主题。
     replace_theme: Option<PathBuf>,
     /// 关闭设置或选择另一来源后丢弃前一次读取。
@@ -93,9 +93,9 @@ pub struct SettingsState {
     /// 插件右侧详情区仅正文区域的柔和淡入时钟（切子标签或文档加载完成时使用，不重刷顶部标题栏）。
     pub(crate) plugin_body_fade: Option<super::animation::Clock>,
     /// 插件页顶部分段标签切换时的滑块过渡。
-    pub(crate) plugin_tab_slide: Option<(crate::layout::PluginTab, super::animation::Clock)>,
+    pub(crate) plugin_tab_slide: Option<(crow_layout::PluginTab, super::animation::Clock)>,
     /// 插件页右侧详情子标签切换时的滑块过渡。
-    pub(crate) plugin_subtab_slide: Option<(crate::layout::SettingsPart, super::animation::Clock)>,
+    pub(crate) plugin_subtab_slide: Option<(crow_layout::SettingsPart, super::animation::Clock)>,
     /// 插件说明和仓库说明按各自的固定来源缓存。
     pub(in crate::app) community_readme_cache:
         std::collections::HashMap<plugins::MarketDoc, CommunityInlineReadme>,
@@ -152,11 +152,11 @@ pub struct SettingsState {
     /// 「快捷键」页中正在修改的一行。
     pub(crate) key_edit: Option<shortcuts::KeyEdit>,
     /// 「快捷键」页中一行展开、收起的过渡：同时收起的另一行和时钟；展开的是 `key_edit` 的一行。
-    pub key_slide: Option<(Option<keymap::RowId>, super::animation::Clock)>,
+    pub key_slide: Option<(Option<crow_keymap::RowId>, super::animation::Clock)>,
     /// 从插件设置页跳到「快捷键」页时标出的一行，修改搜索、点击或修改快捷键后取消。
-    pub key_spot: Option<keymap::RowId>,
+    pub key_spot: Option<crow_keymap::RowId>,
     /// 「导入…」菜单列出的来源，打开菜单时查找。
-    pub(crate) import_sources: Vec<crate::keymap::import::Source>,
+    pub(crate) import_sources: Vec<crow_keymap::import::Source>,
     /// 浮层正在出现（`true`）或消失（`false`）的动画：出现时遮罩淡入，卡片整张淡入、从 95%
     /// 放大到原大；消失时整张淡出、略微缩小。
     ///
@@ -222,17 +222,15 @@ pub struct FormatRow {
     pub removal: Option<crate::app::input::context_menu::MenuCommand>,
 }
 
-impl Listed {
+impl SettingsState {
     /// 返回 `task`（格式化或修复）那一组列出的语言。
-    fn of(&mut self, task: Task) -> &mut Vec<&'static str> {
+    fn listed_of(&mut self, task: Task) -> &mut Vec<&'static str> {
         match task {
-            Task::Format => &mut self.format,
-            Task::Fix => &mut self.fix,
+            Task::Format => &mut self.listed.format,
+            Task::Fix => &mut self.listed.fix,
         }
     }
-}
 
-impl SettingsState {
     /// 返回设置项 `setting`（`FormatCommand`、`FixCommand` 或 `LspCommand`）那一行上显示的内容。
     pub fn tool_row(&self, setting: Setting) -> Option<&FormatRow> {
         self.tool_rows
@@ -274,7 +272,7 @@ impl App {
         let in_plugins = (self.settings.open || self.is_settings_window())
             && self.settings.selected.page() == SettingsPage::Plugins
             && self.settings.listed.plugin_page.is_none();
-        if !in_plugins || self.settings.listed.plugin_tab != crate::layout::PluginTab::Marketplace {
+        if !in_plugins || self.settings.listed.plugin_tab != crow_layout::PluginTab::Marketplace {
             return false;
         }
         if self.community_loading() {
@@ -583,7 +581,7 @@ impl App {
                 && split.detail.contains(x, y)
                 && !split.detail_body().contains(x, y)
             {
-                return crate::layout::hit(&split.detail_actions, x, y);
+                return crow_layout::hit(&split.detail_actions, x, y);
             }
             let part = self.plugin_settings_part_at(&layout, x, y);
             if part.is_some()
@@ -611,7 +609,7 @@ impl App {
         {
             return Some(SettingsPart::Reset(setting));
         }
-        match layout.part_at(x, y, &self.themes)? {
+        match layout.part_at(x, y, &self.appearance.themes)? {
             // 版本号和链接只有文字那一块可点，与悬停底色一致。
             part @ (SettingsPart::Copy(setting) | SettingsPart::Link(setting)) => {
                 let area = self.settings_value_area(&layout, setting)?;
@@ -654,12 +652,12 @@ impl App {
             })
         };
         Some(if setting == Setting::Version {
-            let text_w = measure(&crate::layout::version_line());
-            crate::layout::ProductParts::new(row.row).version_area(text_w)
+            let text_w = measure(&crow_layout::version_line());
+            crow_layout::ProductParts::new(row.row).version_area(text_w)
         } else {
-            let text = crate::layout::about_value(setting).unwrap_or_default();
-            let content = measure(&text) + crate::layout::LINK_ICON_W;
-            crate::layout::value_area(row.control, content)
+            let text = crow_layout::about_value(setting).unwrap_or_default();
+            let content = measure(&text) + crow_layout::LINK_ICON_W;
+            crow_layout::value_area(row.control, content)
         })
     }
 
@@ -700,6 +698,7 @@ impl App {
             git: self.motion.module_fx.git.share(self.git_enabled()),
             remote: self.motion.module_fx.remote.share(self.remote_enabled()),
             lsp: self.motion.module_fx.lsp.share(self.lsp_enabled()),
+            debug: self.motion.module_fx.debug.share(self.debug_enabled()),
             plugins: self.plugins_enabled(),
             editing: self.settings.editing.as_ref().map(|(s, _)| *s),
             nav_scroll: self.settings.nav_scroll,
@@ -711,9 +710,9 @@ impl App {
             nav_top: if !self.is_settings_window() || self.window.fullscreen {
                 0.0
             } else if self.layout.controls_left.w > 0.0 {
-                crate::theme::SETTINGS_HEADER
+                crow_theme::SETTINGS_HEADER
             } else if cfg!(target_os = "macos") {
-                crate::theme::SETTINGS_STANDALONE_HEADER
+                crow_theme::SETTINGS_STANDALONE_HEADER
             } else {
                 0.0
             },
@@ -722,7 +721,7 @@ impl App {
             self.layout.window,
             self.window.controls && !self.window.fullscreen && self.window.buttons.close_on_left(),
             &view,
-            &self.themes,
+            &self.appearance.themes,
             measure,
         )
     }
@@ -733,12 +732,13 @@ impl App {
     }
 
     /// 各可选模块是否开启，决定设置中列出哪些页。
-    pub(crate) fn settings_modules(&self) -> crate::layout::Modules {
-        crate::layout::Modules {
+    pub(crate) fn settings_modules(&self) -> crow_layout::Modules {
+        crow_layout::Modules {
             git: self.git_enabled(),
             terminal: self.terminal_enabled(),
             remote: self.remote_enabled(),
             lsp: self.lsp_enabled(),
+            debug: self.debug_enabled(),
             plugins: self.plugins_enabled(),
         }
     }
@@ -776,7 +776,7 @@ impl App {
         listed.plugin_filter = self.settings.plugin_query.text().trim().to_lowercase();
         listed.sort_installed();
         listed.refresh_plugin_filter();
-        if listed.plugin_tab == crate::layout::PluginTab::Marketplace {
+        if listed.plugin_tab == crow_layout::PluginTab::Marketplace {
             self.ensure_market_detail();
         }
         self.settings.selected = Setting::PluginSearch;
@@ -916,10 +916,11 @@ impl App {
     pub(crate) fn keys_layout_with(&self, rows: KeyRows) -> KeysLayout {
         let query = self.settings.keys_query.text();
         let recorded = self.settings.keys_recorded;
-        let keep = |row: &keymap::Row| keymap::row_matches(row, query, Os::CURRENT, recorded);
+        let keep =
+            |row: &crow_keymap::Row| crow_keymap::row_matches(row, query, Os::CURRENT, recorded);
         let settings = self.settings_layout();
         let scroll = self.settings.scroll;
-        let source = (keymap::current_rows(), self.plugin_key_rows().page);
+        let source = (crow_keymap::current_rows(), self.plugin_key_rows().page);
         let layout = KeysLayout::compute(&settings, source.clone(), keep, rows, scroll);
         // 收起一行后列表变短，滚动量超出范围时内容贴住底部。
         let max = layout.max_scroll();
@@ -1150,7 +1151,11 @@ impl App {
             SettingControl::Stepper => self.settings_adjust(setting, forward),
             SettingControl::ThemeList => {
                 let dark = setting == Setting::DarkTheme;
-                let next = step_index(self.theme_slot(dark), self.themes.list(dark).len(), forward);
+                let next = step_index(
+                    self.theme_slot(dark),
+                    self.appearance.themes.list(dark).len(),
+                    forward,
+                );
                 self.set_named_theme(dark, next);
                 self.settings_scroll_into_view();
             }
@@ -1166,7 +1171,7 @@ impl App {
             SettingControl::Themes => {
                 let current = THEME_CHOICES
                     .iter()
-                    .position(|(c, _)| *c == self.theme_choice)
+                    .position(|(c, _)| *c == self.appearance.theme_choice)
                     .unwrap_or(0);
                 let next = step_index(current, THEME_CHOICES.len(), forward);
                 self.set_theme_choice(THEME_CHOICES[next].0);
@@ -1320,6 +1325,8 @@ impl App {
 pub(crate) struct Store {
     /// 用户配置和当前工作区各配置文件最近一次读到的问题。
     pub(in crate::app) problems: Vec<crow_config::ConfigProblem>,
+    /// 本窗口可用的语言的 id，包括插件提供的。插件尚未加载时为 `None`。
+    pub(in crate::app) languages: Option<Vec<&'static str>>,
     /// 配置文件当前的内容，即上次读入或写出时的配置。
     ///
     /// 写回时只写入 `config` 中与本字段不同的项，

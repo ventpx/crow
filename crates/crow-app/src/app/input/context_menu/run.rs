@@ -102,7 +102,7 @@ impl App {
                 }
             }
             MenuTarget::SearchResult(path, m) => self.run_search_result_command(command, path, m),
-            MenuTarget::SearchDock(index) => self.run_docked_search_command(command, index),
+            MenuTarget::SearchDock(_) => self.run_docked_search_command(command),
             // 分支、储藏的下标按弹出菜单时的列表解释：菜单打开期间状态刷新后，
             // 最新列表中相同下标的项可能是另一个分支。
             MenuTarget::RebaseAction(row) => self.run_rebase_action_command(row, command),
@@ -168,6 +168,9 @@ impl App {
                     self.run(crow_editor::Command::SelectAll);
                 }
                 MenuCommand::SelectAll => self.markdown_select_all(),
+                MenuCommand::FindInFiles => {
+                    self.run_action(Action::FindInFiles);
+                }
                 MenuCommand::RevealSource => self.reveal_markdown_source(),
                 MenuCommand::TextWidth(i) => {
                     if let Some(&width) = crow_config::TextWidth::ALL.get(i) {
@@ -175,7 +178,7 @@ impl App {
                     }
                 }
                 MenuCommand::MarkdownLineNumbers => {
-                    self.settings_toggle(crate::layout::Setting::MarkdownLineNumbers);
+                    self.settings_toggle(crow_layout::Setting::MarkdownLineNumbers);
                 }
                 MenuCommand::Table(op) => {
                     self.live_table_tool(op);
@@ -221,7 +224,7 @@ impl App {
                     MenuCommand::RenameTerminal => self.open_terminal_rename(index),
                     MenuCommand::SplitTerminal(axis) => {
                         self.activate_terminal_tab(index);
-                        self.split_terminal(Some(axis));
+                        self.split_terminal(axis);
                     }
                     MenuCommand::MoveTerminalRight | MenuCommand::MoveTerminalDown => {
                         self.activate_terminal_tab(index);
@@ -336,14 +339,14 @@ impl App {
             }
             MenuTarget::NamedTheme(_) => {
                 if let MenuCommand::NamedTheme(dark, i) = command
-                    && i < self.themes.list(dark).len()
+                    && i < self.appearance.themes.list(dark).len()
                 {
                     self.set_named_theme(dark, i);
                 }
             }
             MenuTarget::Locale => {
                 if let MenuCommand::Locale(i) = command
-                    && let Some(&choice) = crow_i18n::LocaleChoice::ALL.get(i)
+                    && let Some((choice, _)) = self.locale_choices().into_iter().nth(i)
                 {
                     self.set_locale_choice(choice);
                 }
@@ -374,7 +377,7 @@ impl App {
             }
             MenuTarget::OpenFolderIn => {
                 if let MenuCommand::OpenFolderIn(i) = command
-                    && let Some(&choice) = crate::layout::OPEN_FOLDER_CHOICES.get(i)
+                    && let Some(&choice) = crow_layout::OPEN_FOLDER_CHOICES.get(i)
                 {
                     self.config.open_folder_in_new_window = choice;
                     self.save_config();
@@ -759,6 +762,20 @@ impl App {
             | MenuTarget::CommunityPlugin(_)
             | MenuTarget::PluginChoice(_)
             | MenuTarget::PluginInputChoice(_) => self.run_plugin_target(menu.target, command),
+            MenuTarget::DebugConfigs => match command {
+                MenuCommand::DebugSelect(i) => self.select_debug_entry(i),
+                MenuCommand::RunEdit => {
+                    if let Some(folder) = self.debug_config_folder() {
+                        self.edit_run_configs_in(folder);
+                    }
+                }
+                _ => {}
+            },
+            MenuTarget::DebugVariable(value) => {
+                if matches!(command, MenuCommand::Copy) {
+                    self.set_clipboard(value, false);
+                }
+            }
             MenuTarget::RunConfigs => match command {
                 MenuCommand::RunSelect(i) => self.select_run_config(i),
                 MenuCommand::RunEdit => self.edit_run_configs(),
@@ -963,7 +980,7 @@ impl App {
             MenuCommand::TerminalMaximize => self.toggle_terminal_maximized(),
             MenuCommand::TerminalDock => self.toggle_terminal_position(),
             MenuCommand::NewTerminal => self.new_terminal_tab(),
-            MenuCommand::SplitTerminal(axis) => self.split_terminal(Some(axis)),
+            MenuCommand::SplitTerminal(axis) => self.split_terminal(axis),
             MenuCommand::MoveTerminalRight | MenuCommand::MoveTerminalDown => {
                 self.move_terminal_to_new_group();
             }
@@ -1005,14 +1022,19 @@ impl App {
             MenuCommand::CompareWithBranch => self.git_compare_active_with_branch(),
             MenuCommand::CompareWithPrevious => self.git_compare_active_with_previous(),
             MenuCommand::GoToDefinition => self.go_to_definition(),
+            MenuCommand::GoToDefinitionBeside => self.go_to_definition_beside(),
             MenuCommand::LspNavigate(kind) => self.go_to_lsp_symbol(kind),
             MenuCommand::OpenLink => self.open_caret_link(),
             MenuCommand::FindReferences => self.find_references(),
+            MenuCommand::FindInFiles => {
+                self.run_action(Action::FindInFiles);
+            }
             MenuCommand::LspCodeActions => self.show_lsp_actions(),
             MenuCommand::LspRename => self.show_lsp_rename(),
             MenuCommand::AddBookmark => self.set_bookmark(true),
             MenuCommand::RemoveBookmark => self.set_bookmark(false),
             MenuCommand::ListBookmarks => self.list_bookmarks(),
+            MenuCommand::ToggleBreakpoint => self.toggle_breakpoint(None),
             MenuCommand::CopyReference => self.copy_reference(false),
             _ => {}
         }

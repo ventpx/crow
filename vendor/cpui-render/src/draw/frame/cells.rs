@@ -7,6 +7,34 @@ use crate::text::antialias::Raster;
 use crate::text::glyphs::GlyphKey;
 use crate::{Color, Direction, Font, Rect, TextCluster};
 
+/// Cell allocation and available space to the right of a glyph.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CellSpan {
+    /// Logical cells the glyph owns (used for centering when it fits).
+    pub cells: usize,
+    /// Extra empty cells to the right that an oversized glyph may borrow before shrinking.
+    pub spare: usize,
+}
+
+impl CellSpan {
+    /// A span of `cells` cells with no spare cells to borrow.
+    pub const fn new(cells: usize) -> Self {
+        Self { cells, spare: 0 }
+    }
+
+    /// Allows an oversized glyph to extend into up to `spare` empty cells to its right.
+    #[must_use]
+    pub const fn with_spare(self, spare: usize) -> Self {
+        Self { spare, ..self }
+    }
+}
+
+impl From<usize> for CellSpan {
+    fn from(cells: usize) -> Self {
+        Self::new(cells)
+    }
+}
+
 impl Frame<'_> {
     /// Draws `c` in `cells` cells of `cell` logical pixels from `x`.
     ///
@@ -42,8 +70,56 @@ impl Frame<'_> {
         color: Color,
         clip: Rect,
     ) {
+        self.cell_char_in(
+            font,
+            (x, baseline),
+            cell,
+            CellSpan::new(cells),
+            c,
+            color,
+            clip,
+        );
+    }
+
+    /// Draws a run of single-cell characters on the same grid as individual glyphs.
+    pub fn cell_ascii_run(
+        &mut self,
+        font: Font,
+        (x, baseline): (f32, f32),
+        cell: f32,
+        run: &str,
+        color: Color,
+        clip: Rect,
+    ) {
+        for (i, c) in run.chars().enumerate() {
+            if !c.is_ascii_whitespace() && !c.is_ascii_control() {
+                self.cell_char(
+                    font,
+                    (x + i as f32 * cell, baseline),
+                    cell,
+                    1,
+                    c,
+                    color,
+                    clip,
+                );
+            }
+        }
+    }
+
+    /// Fits oversized glyphs into spare empty cells before scaling their ink.
+    #[allow(clippy::too_many_arguments)]
+    pub fn cell_char_in(
+        &mut self,
+        font: Font,
+        (x, baseline): (f32, f32),
+        cell: f32,
+        span: CellSpan,
+        c: char,
+        color: Color,
+        clip: Rect,
+    ) {
         let (kind, style, size) = font.parts();
-        let width = cell * cells as f32;
+        let width = cell * span.cells as f32;
         let resolved = self.glyphs.lookup_styled(kind, style, size, c);
         let synthesized = (self.slanted(style, resolved.slot), resolved.widen);
         let found = (resolved.slot, resolved.glyph);
@@ -66,7 +142,7 @@ impl Frame<'_> {
                 synthesized,
                 size,
                 (x, baseline),
-                width,
+                cell * span.cells.saturating_add(span.spare) as f32,
                 c,
                 found,
                 color,

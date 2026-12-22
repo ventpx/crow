@@ -172,7 +172,7 @@ impl App {
             };
             self.set_clipboard(code.to_string(), false);
             // 在代码块上就地提示，不占用状态栏；再点一次重新计时。
-            let until = std::time::Instant::now() + crate::theme::COPIED_PILL;
+            let until = std::time::Instant::now() + crow_theme::COPIED_PILL;
             self.preview.markdown.copied = Some((code, until));
             self.request_redraw();
             return;
@@ -345,15 +345,12 @@ impl App {
         let (id, pos) = (doc.id, rope.byte_to_char(at) + 1);
         let (selections, primary) = doc.selections();
         let editing = self.preview.markdown.editing == Some(id);
-        if let Some(doc) = self.editor.active_mut() {
-            doc.collapse_selections();
-            doc.selection = crow_core::Selection::new(pos, pos + 1);
-        }
-        self.run(crow_editor::Command::Insert(next.to_owned()));
-        if let Some(doc) = self.editor.active_mut() {
+        self.run_in_range(
+            crow_core::Selection::new(pos, pos + 1),
+            crow_editor::Command::Insert(next.to_owned()),
             // 替换的只有一个字符，其前后的位置均不变。
-            doc.set_selections(selections, primary);
-        }
+            |doc| doc.set_selections(selections, primary),
+        );
         if !editing {
             self.preview.markdown.editing = None;
         }

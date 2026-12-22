@@ -5,7 +5,7 @@ use crow_i18n::t;
 use super::*;
 use crate::app::Focus;
 use crate::icons::Direction;
-use crate::layout::SearchButton;
+use crow_layout::SearchButton;
 
 /// 绘制查找条或全局搜索面板的搜索历史下拉按钮。
 pub(super) fn draw_history_button(

@@ -517,7 +517,7 @@ impl App {
     fn commit_drag_group_at(&self, x: f32, y: f32) -> Option<CommitGroup> {
         let root = self.git.root.as_deref()?;
         let drag = self.git.commit.drag.as_ref()?;
-        let hit = crate::layout::hit(&self.hits.commit, x, y)?;
+        let hit = crow_layout::hit(&self.hits.commit, x, y)?;
         let group = match hit {
             CommitTarget::Group(g) | CommitTarget::GroupCheck(g) => Some(g),
             CommitTarget::Dir(row) | CommitTarget::DirCheck(row) => {

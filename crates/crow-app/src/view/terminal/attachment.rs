@@ -2,7 +2,8 @@
 
 use cpui_render::{Frame, Rect, gpu::ImageFilter};
 
-use crate::{app::App, theme::RADIUS_POPUP};
+use crate::app::App;
+use crow_theme::RADIUS_POPUP;
 
 const MAX_EDGE: f32 = 240.0;
 const GAP: f32 = 10.0;

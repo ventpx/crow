@@ -159,7 +159,7 @@ fn the_windows_document_icons_preserve_all_shell_icon_sizes() {
         .map(|entry| entry.unwrap().path())
         .filter(|path| path.extension().is_some_and(|extension| extension == "ico"))
         .collect();
-    assert_eq!(icons.len(), 17);
+    assert_eq!(icons.len(), 29);
     for path in icons {
         let data = std::fs::read(&path).unwrap();
         let contents = images(&data);

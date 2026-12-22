@@ -14,7 +14,7 @@ use crow_i18n::t;
 use super::branch::Then;
 use super::form::{FormKind, FormPlan};
 use crate::app::{App, TextField, UserEvent};
-use crate::layout::DialogPart;
+use crow_layout::DialogPart;
 
 /// [`super::GitState::clone_progress`] 中表示还没有进度的值。
 pub(crate) const NO_PROGRESS: u8 = u8::MAX;

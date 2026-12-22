@@ -29,6 +29,10 @@ config-run-duplicate-name = 設定名「{ $name }」重複，已忽略後一項
 config-run-template-note = 每項需要 name 和 command；args、cwd、env 為可選項。
 
 ## 各項設定的值不符合要求時。
+config-debug-template-note = 每項偵錯設定都需要 name 和 type。移除行首的斜線即可使用這個範例。
+config-debug-draft-build = <建置含偵錯資訊的程式所用的命令>
+config-debug-draft-program = <建置後的程式路徑>
+config-debug-draft-invalid = .crow/run.json 的內容有誤，請修正後再試
 
 config-theme-invalid = { $name } 的值只能是 auto、dark 或 light，已忽略
 config-app-icon-invalid = { $name } 不是已有的應用程式圖示，已忽略
@@ -200,6 +204,7 @@ config-plugin-uncovered = { $key }執行的 { $value } 不在「permissions」�
 config-plugin-uncovered-setting = { $key }執行的 { $value } 不在「permissions」的範圍之內。取自設定的程式須由 "process" 許可權覆蓋
 config-plugin-uncovered-path = { $key }執行的 { $value } 不在「permissions」的範圍之內。程式路徑須由 "process" 許可權覆蓋。外掛目錄中的指令碼也可以透過 "sh" 等直譯器啟動，在 "args" 中寫 { "${plugin:dir}" }
 config-plugin-uncovered-line = { $key }不是單個程式呼叫，只有 "process" 許可權能覆蓋
+config-plugin-uncovered-debugger = { $key }啟動偵錯配接器，只有 "process" 許可權能覆蓋
 config-plugin-invocation-shell = { $key }經 shell 執行 { $value }，但 { $value } 的許可權只覆蓋 "shell": false 的命令
 config-plugin-invocation-args = { $key }啟動 { $value }，但它的許可權要求「args」以 { $args } 開頭
 config-plugin-bad-platform-key = { $key }不是系統名稱，按系統取值時只能使用 "macos"、"linux"、"windows" 與 "default"
@@ -282,6 +287,7 @@ config-language-suggest = 無法識別語言「{ $language }」，是否應為�
 config-format-command-type = { $name } 應為命令字串或 false
 config-run-required = { $name } 應為非空字串，且不能包含空字元
 config-run-string = { $name } 中只能使用不含空字元的字串
+config-debug-request = { $name } 必須是「launch」或「attach」
 config-run-entry = 「{ $name }」· { $message }
 config-problems = 發現 { $count } 處設定問題
 config-open = 開啟

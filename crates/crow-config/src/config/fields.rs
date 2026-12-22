@@ -162,6 +162,7 @@ pub(super) const SECTIONS: &[(&str, &[Field])] = &[
     ("format", FORMAT),
     ("files", FILES),
     ("lsp", LSP),
+    ("debug", DEBUG),
     ("plugins", super::plugins::PLUGINS),
 ];
 
@@ -224,7 +225,7 @@ pub(super) const TOP_LEVEL: &[Field] = &[
                 problems.push(t!("config-language-invalid", name = name));
             }
         },
-        write: |config| Some(Json::String(config.language?.key().to_owned())),
+        write: |config| Some(Json::String(config.language.as_ref()?.key().to_owned())),
     },
 ];
 
@@ -692,6 +693,7 @@ const TERMINAL: &[Field] = &[
         write: |config| config.terminal_line_height.map(number),
     },
     weight_field!(terminal_font_weight),
+    string_field!("fontFeatures", terminal_font_features),
     Field {
         key: "theme",
         hint: Hint::String,
@@ -964,7 +966,7 @@ mod ai;
 use ai::AI;
 mod commands;
 mod editor;
-use commands::{commands_json, read_commands, read_server_commands, server_commands_json};
+use commands::{DEBUG, commands_json, read_commands, read_server_commands, server_commands_json};
 use editor::EDITOR;
 pub(super) mod hosts;
 use hosts::{hosts_json, read_env, read_hosts, read_trimmed};
@@ -1368,8 +1370,10 @@ fn read_extension_languages(
     }
 }
 
-/// 把用户写的语言（id 或名字）转成语言的 id，无法识别时记入 `problems` 并返回 `None`。
+/// 把用户写的语言（id 或名字）转成语言的 id，不是内置语言时记入 `problems`。
 ///
+/// 符合插件语言 id 格式的原样保留：读取设置时插件语言尚未加载，是否有插件提供由窗口判断，见
+/// [`ConfigProblem::language`](crate::ConfigProblem::language)。其他写法返回 `None`。
 /// 文案中用 `name` 指代所在的设置。
 fn language_id(
     language: &str,
@@ -1377,23 +1381,20 @@ fn language_id(
     on_key: bool,
     problems: &mut Problems,
 ) -> Option<String> {
-    let id = crow_syntax::find(language).map(|l| l.id.to_owned());
-    if id.is_none() {
-        let ids = crow_syntax::languages().iter().map(|l| l.id);
-        let message = match crate::plugin::issue::suggestion(language, ids) {
-            Some(suggestion) => t!(
-                "config-language-suggest",
-                language = language,
-                suggestion = suggestion
-            ),
-            None => t!("config-unknown-language", name = name, language = language),
-        };
-        if on_key {
-            problems.on_key(message);
-        } else {
-            problems.with_value(message);
-        }
+    if let Some(found) = crow_syntax::find(language) {
+        return Some(found.id.to_owned());
     }
+    let ids = crow_syntax::languages().iter().map(|l| l.id);
+    let message = match crate::plugin::issue::suggestion(language, ids) {
+        Some(suggestion) => t!(
+            "config-language-suggest",
+            language = language,
+            suggestion = suggestion
+        ),
+        None => t!("config-unknown-language", name = name, language = language),
+    };
+    let id = crate::plugin::valid_language_id(language).then(|| language.to_owned());
+    problems.language(message, on_key, id.clone());
     id
 }
 

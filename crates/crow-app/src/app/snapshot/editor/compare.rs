@@ -2,7 +2,7 @@
 
 use crow_editor::diff_view::DiffView;
 
-use crate::keymap::Action;
+use crow_keymap::Action;
 
 use super::*;
 

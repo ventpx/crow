@@ -7,7 +7,7 @@ use crow_editor::Reading;
 use super::*;
 use crate::app::CommunityInlineReadme;
 use crate::app::plugins::docs::{DocSource, MAX_DOC_BYTES, PluginDocEvent, doc_locales};
-use crate::layout::MarketDetailTab;
+use crow_layout::MarketDetailTab;
 
 /// 同仓库同提交的插件共用仓库说明，插件说明另按目录、摘要和语言区分。
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

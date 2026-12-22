@@ -16,7 +16,7 @@ use crow_i18n::t;
 
 use super::check::inspect_or_report;
 use super::{EXIT_FAILED, EXIT_OK, EXIT_UNREADABLE};
-use crate::theme::vscode::{Source, convert_inside};
+use crow_theme::vscode::{Source, convert_inside};
 
 mod languages;
 mod snippets;

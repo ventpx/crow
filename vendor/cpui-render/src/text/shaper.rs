@@ -6,6 +6,7 @@ use harfrust::{Buffer, Direction, Feature, Script, ShapeOptions, ShapePlan, Shap
 use skrifa::Font;
 
 use crate::cache::FastMap;
+use crate::text::feature::FontFeature;
 
 /// A shaped glyph: ID, offsets right and up, and advance.
 pub(crate) type ShapedGlyph = (u16, f32, f32, f32);
@@ -21,6 +22,8 @@ pub(crate) struct Settings {
     pub(crate) rtl: bool,
     /// Whether the `liga` and `calt` features are on.
     pub(crate) ligatures: bool,
+    /// Feature set ID in this font system.
+    pub(crate) features: u16,
 }
 
 /// Maximum plans kept; cleared when full.
@@ -44,6 +47,7 @@ impl Shaper {
         &mut self,
         font: &Font,
         settings: Settings,
+        extra: &[FontFeature],
         text: &str,
         scale: f32,
         mut each: impl FnMut(Range<u32>, &[ShapedGlyph]),
@@ -53,22 +57,35 @@ impl Shaper {
             false => Direction::LeftToRight,
         };
         let value = u32::from(settings.ligatures);
-        let features = [
+        let defaults = [
             Feature::new(Tag::new(b"liga"), value, ..),
             Feature::new(Tag::new(b"calt"), value, ..),
         ];
+        let mut configured;
+        let features = if extra.is_empty() {
+            &defaults[..]
+        } else {
+            configured = Vec::with_capacity(defaults.len() + extra.len());
+            configured.extend(defaults);
+            configured.extend(
+                extra
+                    .iter()
+                    .map(|f| Feature::new(Tag::new(&f.tag), f.value, ..)),
+            );
+            &configured[..]
+        };
         if self.plans.len() >= PLANS && !self.plans.contains_key(&settings) {
             self.plans.clear();
         }
         let plan = self.plans.entry(settings).or_insert_with(|| {
-            ShapePlan::new(font, direction, Some(settings.script), None, &features)
+            ShapePlan::new(font, direction, Some(settings.script), None, features)
         });
         let buffer = &mut self.buffer;
         buffer.clear();
         buffer.push_str(text);
         buffer.set_direction(direction);
         buffer.set_script(Some(settings.script));
-        let options = ShapeOptions::new().plan(Some(plan)).features(&features);
+        let options = ShapeOptions::new().plan(Some(plan)).features(features);
         self.glyphs.clear();
         self.clusters.clear();
         // Positions in 64ths of a font unit keep the fractions of variable fonts.

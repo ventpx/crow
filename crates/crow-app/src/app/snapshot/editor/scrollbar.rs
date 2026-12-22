@@ -12,7 +12,7 @@ fn split_minimaps_reuse_rows_when_either_pane_scrolls() {
     let mut app = app_with(&left, false);
     app.config.word_wrap = Some(false);
     app.settings_toggle(Setting::Minimap);
-    app.run_action(crate::keymap::Action::SplitDown);
+    app.run_action(crow_keymap::Action::SplitDown);
     app.open_path(&small);
     paint(&mut app);
 

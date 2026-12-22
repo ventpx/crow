@@ -193,7 +193,7 @@ pub fn shortcut_menu(has_keys: bool, customized: bool) -> Vec<MenuEntry> {
 /// 返回「键位方案」菜单的菜单项：各方案，从本机找到的 `sources` 处编辑器导入，以及恢复全部
 /// 默认（`customized` 表示改过快捷键，否则不可选）。
 pub fn keymap_menu(sources: usize, customized: bool) -> Vec<MenuEntry> {
-    let mut entries: Vec<MenuEntry> = (crate::keymap::Preset::ALL.into_iter())
+    let mut entries: Vec<MenuEntry> = (crow_keymap::Preset::ALL.into_iter())
         .map(|preset| MenuEntry::Item(MenuCommand::KeymapPreset(preset), true))
         .collect();
     entries.push(MenuEntry::Separator);
@@ -835,13 +835,19 @@ pub fn editor_menu(
     use MenuCommand::*;
     use MenuEntry::{Item, Separator};
 
-    let capacity =
-        16 + usize::from(selected) + usize::from(markdown) + navigation.size_hint().1.unwrap_or(0);
+    let capacity = 16
+        + 2 * usize::from(selected)
+        + usize::from(markdown)
+        + navigation.size_hint().1.unwrap_or(0);
     let mut menu = Vec::with_capacity(capacity);
     menu.push(Item(GoToDefinition, true));
+    menu.push(Item(GoToDefinitionBeside, true));
     menu.extend(navigation.map(|kind| Item(LspNavigate(kind), true)));
+    menu.push(Item(FindReferences, true));
+    if selected {
+        menu.push(Item(FindInFiles, true));
+    }
     menu.extend([
-        Item(FindReferences, true),
         Separator,
         Item(AddBookmark, !bookmarked),
         Item(RemoveBookmark, bookmarked),
@@ -912,8 +918,9 @@ pub fn terminal_menu(
         Item(TerminalDock, true),
         Separator,
         Item(NewTerminal, true),
-        Item(SplitTerminal(Axis::Row), running),
-        Item(SplitTerminal(Axis::Column), running),
+        Item(SplitTerminal(None), running),
+        Item(SplitTerminal(Some(Axis::Row)), running),
+        Item(SplitTerminal(Some(Axis::Column)), running),
         Item(move_group_command(group.0), group.1),
         Item(MoveTerminalToEditor, true),
         Item(CloseTerminal, true),
@@ -1066,7 +1073,7 @@ pub(in crate::app) fn menu_below(button: Rect) -> (f32, f32) {
 }
 
 /// 「导入主题」菜单：先是选择文件，再按扩展分组列出找到的可导入主题。
-pub(super) fn import_theme_menu(sources: &[crate::theme::vscode::Source]) -> Vec<MenuEntry> {
+pub(super) fn import_theme_menu(sources: &[crow_theme::vscode::Source]) -> Vec<MenuEntry> {
     let mut entries = vec![MenuEntry::Item(MenuCommand::ImportThemeFile, true)];
     let mut offset = 0;
     for group in sources.chunk_by(|a, b| a.extension == b.extension) {
@@ -1079,9 +1086,9 @@ pub(super) fn import_theme_menu(sources: &[crate::theme::vscode::Source]) -> Vec
     entries
 }
 
-/// 返回「语言」菜单的菜单项：跟随系统和各种语言，当前的选择打勾。
-pub fn locale_menu() -> Vec<MenuEntry> {
-    (0..crow_i18n::LocaleChoice::ALL.len())
+/// 返回「语言」菜单的菜单项：跟随系统、内置语言和已启用插件提供的语言，当前的选择打勾。
+pub fn locale_menu(count: usize) -> Vec<MenuEntry> {
+    (0..count)
         .map(|i| MenuEntry::Item(MenuCommand::Locale(i), true))
         .collect()
 }

@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>Crow lua document</title>
+  <defs>
+    <linearGradient id="paper" x1="128" y1="14" x2="128" y2="242" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.72" stop-color="#F9FAFB"/>
+      <stop offset="1" stop-color="#F1F3F6"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="166" y1="58" x2="210" y2="14" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#DFE4EC"/>
+      <stop offset="1" stop-color="#F2F4F8"/>
+    </linearGradient>
+    <linearGradient id="foldShadow" x1="188" y1="56" x2="188" y2="76" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0F172A" stop-opacity="0.09"/>
+      <stop offset="1" stop-color="#0F172A" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="border" x1="128" y1="14" x2="128" y2="242" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#D4DBE5"/>
+      <stop offset="1" stop-color="#B8C1CE"/>
+    </linearGradient>
+    <clipPath id="page"><path d="M64 14h102l44 44v166a18 18 0 0 1-18 18H64a18 18 0 0 1-18-18V32a18 18 0 0 1 18-18z"/></clipPath>
+  </defs>
+  <path d="M64 19h102l44 44v166a18 18 0 0 1-18 18H64a18 18 0 0 1-18-18V37a18 18 0 0 1 18-18z" fill="#0F172A" opacity="0.05"/>
+  <path d="M64 16h102l44 44v166a18 18 0 0 1-18 18H64a18 18 0 0 1-18-18V34a18 18 0 0 1 18-18z" fill="#0F172A" opacity="0.04"/>
+  <path d="M64 14h102l44 44v166a18 18 0 0 1-18 18H64a18 18 0 0 1-18-18V32a18 18 0 0 1 18-18z" fill="url(#paper)"/>
+  <g clip-path="url(#page)">
+    <path d="M164 56h48v20h-34a14 14 0 0 1-14-14z" fill="url(#foldShadow)"/>
+  </g>
+  <path d="M166 14v30a14 14 0 0 0 14 14h30z" fill="url(#fold)"/>
+  <path d="M64 15.25h101.5L208.75 58.5V224A16.75 16.75 0 0 1 192 240.75H64A16.75 16.75 0 0 1 47.25 224V32A16.75 16.75 0 0 1 64 15.25zM166 15.25V44a14 14 0 0 0 14 14h28.75" fill="none" stroke="url(#border)" stroke-width="2.5" stroke-linejoin="round"/>
+  <g transform="translate(128 118) scale(2.85) translate(-22 -14)"><g transform="translate(22 14) scale(0.938) translate(0 -14)" fill="none" stroke="#2D5EA8" stroke-width="3.00" stroke-linecap="round" stroke-linejoin="round"><path transform="translate(-17.60 0)" d="M1 6V22H8.6"/><path transform="translate(-6.10 0)" d="M.8 6V16.6A4.4 5.4 0 0 0 5.2 22A4.4 5.4 0 0 0 9.6 16.6V6"/><path transform="translate(6.80 0)" d="M.5 22L5.4 6L10.3 22M2.3 16.6H8.5"/></g></g>
+  <line x1="78" y1="184" x2="178" y2="184" stroke="#E5E9F0" stroke-width="1.5" stroke-linecap="round"/>
+  <g transform="translate(128 212) scale(0.075) translate(-512 -512)" fill="#242730">
+    <path d="M 175.57 687.49
+      C 208.23 674.05 240.89 661.45 273.56 645.62
+      C 316.02 625.05 358.48 599.09 400.94 571.29
+      C 443.13 543.66 485.32 514.22 527.52 489.64
+      C 558.55 471.56 589.58 456.11 620.61 443.85
+      C 643.74 434.71 666.88 427.34 690.02 421.31
+      C 711.52 415.71 733.02 411.27 754.53 408.96
+      C 739.83 417.39 725.13 426.07 710.43 436.81
+      C 685.93 454.7 661.44 478.35 636.94 500.52
+      C 602.64 531.57 568.34 559.74 534.05 581.69
+      C 497.03 605.38 460.01 621.84 422.99 634.79
+      C 379.71 649.93 336.43 660.29 293.15 668.66
+      C 253.96 676.24 214.76 682.23 175.57 687.49
+      Z"/>
+    <path d="M 515.27 441.64
+      C 535.14 433.01 555.01 421.82 574.88 404.09
+      C 593.66 387.33 612.44 364.92 631.22 349.23
+      C 650 333.54 668.78 324.57 687.57 319.97
+      C 704.99 315.71 722.41 315.19 739.83 320.96
+      C 756.16 326.37 772.49 337.3 788.82 347.66
+      C 800.8 355.25 812.78 362.52 824.75 367.91
+      C 836.46 373.17 848.16 376.44 859.87 385.33
+      C 847.07 384.5 834.28 384.47 821.49 383.68
+      C 805.97 382.72 790.46 380.36 774.94 378.19
+      C 757.79 375.8 740.64 373.65 723.5 373.95
+      C 703.08 374.3 682.67 378.12 662.25 385.05
+      C 637.48 393.46 612.71 406.44 587.94 418.42
+      C 563.72 430.14 539.49 441.11 515.27 441.64
+      Z"/>
+  </g>
+</svg>

@@ -23,7 +23,7 @@ use super::global::SEARCH_DELAY;
 use super::picker::PICKER_ROW;
 use super::*;
 use crate::app::editor::definition::{Place, Places, PlacesKind};
-use crate::layout::{PanelButton, PickerParts};
+use crow_layout::{PanelButton, PickerParts};
 
 /// 对话框中输入框和预览标题行的高度（逻辑像素）。
 const FIELD_H: f32 = 28.0;
@@ -32,7 +32,7 @@ const PREVIEW_HEAD: f32 = 30.0;
 const INSET: f32 = 12.0;
 /// 卡片左右两边到内容的距离（逻辑像素），同其他对话框：输入框的边框、列表和预览中选中一行的
 /// 底色、标题的左边、关闭按钮里叉的右边都在这条线上。
-pub(crate) const SIDE: f32 = crate::theme::SETTINGS_PAD;
+pub(crate) const SIDE: f32 = crow_theme::SETTINGS_PAD;
 /// 快速打开面板的一行里，底色比行缩进的距离（逻辑像素，见 `draw_rows`）。
 const ROW_INSET: f32 = 6.0;
 /// 输入的文字、列表和预览的文件图标共用的左边（离卡片左边，逻辑像素）：输入框的边框往里
@@ -40,15 +40,26 @@ const ROW_INSET: f32 = 6.0;
 const TEXT_X: f32 = SIDE - ROW_INSET + crate::app::PICKER_ICON_X;
 /// 关闭按钮里叉的边长（逻辑像素）。
 pub(crate) const CLOSE_MARK: f32 = 7.0;
-/// 范围分段控件中一段的宽度（逻辑像素）。
-const SEGMENT_W: f32 = 72.0;
+/// 范围分段控件中一段的最小宽度与左右内边距（逻辑像素）。
+const SEGMENT_MIN_W: f32 = 52.0;
+const SEGMENT_PAD: f32 = 10.0;
+
+/// 范围分段控件四段的文案（整个项目、目录、当前文件、打开的文件）。
+pub(crate) fn search_scope_labels() -> [&'static str; 4] {
+    [
+        crow_i18n::t!("workspace-search-scope-project"),
+        crow_i18n::t!("workspace-search-scope-directory"),
+        crow_i18n::t!("workspace-search-scope-file"),
+        crow_i18n::t!("workspace-search-scope-open"),
+    ]
+}
 /// 预览区上下的留白（逻辑像素）。
 pub(crate) const PREVIEW_PAD: f32 = 4.0;
 /// 边缘上可以拖动改变大小的宽度（逻辑像素）。
 const EDGE: f32 = 6.0;
 /// 对话框的默认大小和最小大小（逻辑像素）。
 const DEFAULT_SIZE: (f32, f32) = (760.0, 600.0);
-const MIN_SIZE: (f32, f32) = (480.0, 360.0);
+const MIN_SIZE: (f32, f32) = (520.0, 360.0);
 
 /// 对话框中可以点击的部位。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,13 +74,15 @@ pub enum DialogPart {
     CopyAll,
     /// 在编辑器中打开结果。
     OpenInEditor,
+    /// 停止正在进行的搜索，只在搜索途中显示。
+    Stop,
     /// 查询输入框。
     Query,
     /// 查询框右端的「过滤」：显示或隐藏文件掩码。
     MaskToggle,
     /// 文件掩码输入框。
     Mask,
-    /// 范围：0 整个项目，1 目录，2 当前文件。
+    /// 范围：0 整个项目，1 目录，2 当前文件，3 打开的文件。
     Scope(usize),
     /// 搜索选项开关：0 区分大小写，1 全字匹配，2 正则。
     Option(usize),
@@ -81,13 +94,14 @@ pub enum DialogPart {
     Edge(i8, i8),
 }
 
-/// 「在文件中查找」的搜索范围：整个项目、指定目录或当前文件。
+/// 「在文件中查找」的搜索范围：整个项目、指定目录、当前文件或打开的文件。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum SearchScope {
     #[default]
     Project,
     Directory,
     File,
+    Open,
 }
 
 impl SearchScope {
@@ -96,6 +110,7 @@ impl SearchScope {
             Self::Project => 0,
             Self::Directory => 1,
             Self::File => 2,
+            Self::Open => 3,
         }
     }
 }
@@ -111,9 +126,13 @@ pub(crate) struct DialogParts {
     pub bar: Rect,
     pub close: Rect,
     pub dock: Rect,
-    /// 范围分段控件的底槽和其中的三段（整个项目、目录、当前文件）。
+    pub open_in_editor: Rect,
+    pub copy_all: Rect,
+    /// 范围左边的「停止搜索」，没有搜索在进行时宽度为 0。
+    pub stop: Rect,
+    /// 范围分段控件的底槽和其中的四段（整个项目、目录、当前文件、打开的文件）。
     pub track: Rect,
-    pub scopes: [Rect; 3],
+    pub scopes: [Rect; 4],
     /// 查询框、其中查询文字的区域、搜索选项开关和「过滤」。
     pub query_row: Rect,
     pub query: Rect,
@@ -138,12 +157,15 @@ pub struct SearchDialog {
     /// 文件掩码：逗号分隔的 glob；显示时只搜索匹配的文件。
     pub(crate) mask: crate::field::TextField,
     pub(crate) mask_on: bool,
-    /// 搜索范围：整个项目、目录或当前文件。
+    /// 搜索范围：整个项目、目录、当前文件或打开的文件。
     pub(crate) scope: SearchScope,
     /// 范围是「目录」时搜索的目录。
     pub(crate) dir: Option<PathBuf>,
     /// 范围是「当前文件」时搜索的文档（未命名文档也支持）。
     pub(crate) file_doc: Option<DocumentId>,
+    /// 「当前文件」或「打开的文件」范围上次搜索时的文档摘要：再次打开对话框时仅在文档有变动后才
+    /// 重新搜索，未变动时保留原有的选中项与滚动位置。
+    open_digest: Option<u64>,
     pub(crate) engine: ProjectSearch,
     pub(crate) case_sensitive: bool,
     pub(crate) whole_word: bool,
@@ -158,6 +180,8 @@ pub struct SearchDialog {
     pub(crate) lens: Vec<usize>,
     version: Option<u64>,
     pub(crate) selected: usize,
+    /// 在这批结果中选过一条：搜索途中插入新结果时选中项留在那一条上，否则停在第一条。
+    pub(crate) picked: bool,
     pub(crate) scroll: f32,
     /// 预览区的内容，见 [`Context`]。
     context: Option<Context>,
@@ -204,6 +228,7 @@ struct Listed {
     hits: Vec<usize>,
     lens: Vec<usize>,
     selected: usize,
+    picked: bool,
     scroll: f32,
     bookmarks: Option<PinnedBookmarks>,
 }
@@ -223,6 +248,7 @@ impl SearchDialog {
         std::mem::swap(&mut self.hits, &mut list.hits);
         std::mem::swap(&mut self.lens, &mut list.lens);
         std::mem::swap(&mut self.selected, &mut list.selected);
+        std::mem::swap(&mut self.picked, &mut list.picked);
         std::mem::swap(&mut self.scroll, &mut list.scroll);
         std::mem::swap(&mut self.pinned_bookmarks, &mut list.bookmarks);
         self.rows.reset();
@@ -259,6 +285,8 @@ pub(crate) struct DockParts {
     /// `query` 是查询文字最多能占的区域。
     pub summary: Rect,
     pub query: Rect,
+    /// 搜索选项左边的「停止搜索」，没有搜索在进行时宽度为 0。
+    pub stop: Rect,
     pub options: [Rect; 3],
     pub actions_divider: Rect,
     pub copy_all: Rect,
@@ -290,8 +318,8 @@ impl App {
     /// 「在文件中查找」打开在哪里：设置中没写时按键位方案，`idea`、`eclipse` 为对话框（Eclipse 的
     /// 「搜索」同样是对话框）。
     pub(crate) fn search_style(&self) -> crow_config::SearchStyle {
-        use crate::keymap::Preset;
         use crow_config::SearchStyle;
+        use crow_keymap::Preset;
         self.config.find_in_files.unwrap_or_else(|| {
             let keymap = self.config.keymap.as_deref().and_then(Preset::from_key);
             match keymap.unwrap_or_default() {
@@ -371,6 +399,7 @@ impl App {
         }
         self.sync_search_history_fields();
         let active_doc = self.active_searchable_document().map(|d| d.id);
+        let digest = self.open_search_digest(self.search_dialog.scope, active_doc);
         let dir = if keep_dir {
             self.search_dialog.dir.clone()
         } else {
@@ -384,7 +413,9 @@ impl App {
         let d = &mut self.search_dialog;
         d.open = true;
         let moved = (d.scope == SearchScope::Directory && d.dir != dir)
-            || (d.scope == SearchScope::File && d.file_doc != active_doc);
+            || (d.scope == SearchScope::File
+                && (d.file_doc != active_doc || d.open_digest != digest))
+            || (d.scope == SearchScope::Open && d.open_digest != digest);
         d.dir = dir;
         d.file_doc = active_doc;
         if (d.scope == SearchScope::Directory && d.dir.is_none())
@@ -513,6 +544,7 @@ impl App {
                 .and_then(|id| self.editor.document(id))
                 .or_else(|| self.active_searchable_document());
             let Some(doc) = doc else {
+                self.search_dialog.open_digest = None;
                 self.search_dialog.due = None;
                 self.search_dialog.rerun = false;
                 self.search_dialog.engine.clear();
@@ -537,29 +569,17 @@ impl App {
                     }
                 }
             }
-            let root = self.editor.root().map(std::path::Path::to_path_buf);
-            let proxy = self.link.proxy.clone();
-            let d = &mut self.search_dialog;
-            d.file_doc = Some(doc_id);
-            d.due = None;
-            d.rerun = false;
-            if d.query.text().is_empty() || (files.is_empty() && untitled.is_empty()) {
-                d.engine.clear();
-            } else {
-                let wake = move || {
-                    if let Some(proxy) = &proxy {
-                        let _ = proxy.send_event(UserEvent::Searched);
-                    }
-                };
-                let mut query = d.query_of();
-                // 单文件搜索不受文件掩码过滤，避免未命名文档或指定文件被误过滤。
-                query.include.clear();
-                d.engine
-                    .start_in_open(root.as_deref(), &query, files, untitled, wake);
-            }
-            self.sync_search_dialog(true);
-            return;
+            self.search_dialog.file_doc = Some(doc_id);
+            self.search_dialog.open_digest =
+                self.open_search_digest(SearchScope::File, Some(doc_id));
+            return self.search_dialog_in_open(files, untitled);
         }
+        if scope == SearchScope::Open {
+            self.search_dialog.open_digest = self.open_search_digest(SearchScope::Open, None);
+            let (files, untitled) = self.open_search_documents();
+            return self.search_dialog_in_open(files, untitled);
+        }
+        self.search_dialog.open_digest = None;
         let Some(mut root) = self.editor.root().map(std::path::Path::to_path_buf) else {
             return;
         };
@@ -590,6 +610,56 @@ impl App {
         self.sync_search_dialog(true);
     }
 
+    /// 返回「当前文件」或「打开的文件」范围所涉文档的摘要（标识、版本和路径）。
+    fn open_search_digest(&self, scope: SearchScope, file_doc: Option<DocumentId>) -> Option<u64> {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        match scope {
+            SearchScope::File => {
+                let doc = file_doc.and_then(|id| self.editor.document(id))?;
+                (doc.id, doc.revision, &doc.path).hash(&mut hasher);
+            }
+            SearchScope::Open => {
+                let docs = self.editor.documents.iter();
+                for doc in docs.filter(|d| !d.terminal && d.title.is_none() && d.edits_text()) {
+                    (doc.id, doc.revision, &doc.path).hash(&mut hasher);
+                }
+            }
+            SearchScope::Project | SearchScope::Directory => return None,
+        }
+        Some(hasher.finish())
+    }
+
+    /// 只在打开的文件 `files` 和未命名的文档 `untitled` 中搜索，查询为空或没有文件时清空结果。
+    fn search_dialog_in_open(
+        &mut self,
+        files: Vec<(PathBuf, Option<ropey::Rope>)>,
+        untitled: Vec<crow_editor::Untitled>,
+    ) {
+        let root = self.editor.root().map(std::path::Path::to_path_buf);
+        let proxy = self.link.proxy.clone();
+        let d = &mut self.search_dialog;
+        d.due = None;
+        d.rerun = false;
+        if d.query.text().is_empty() || (files.is_empty() && untitled.is_empty()) {
+            d.engine.clear();
+        } else {
+            let wake = move || {
+                if let Some(proxy) = &proxy {
+                    let _ = proxy.send_event(UserEvent::Searched);
+                }
+            };
+            let mut query = d.query_of();
+            if d.scope == SearchScope::File {
+                // 单文件搜索不受文件掩码过滤，避免未命名文档或指定文件被误过滤。
+                query.include.clear();
+            }
+            d.engine
+                .start_in_open(root.as_deref(), &query, files, untitled, wake);
+        }
+        self.sync_search_dialog(true);
+    }
+
     /// 处理延迟的搜索和后台搜索的进展；返回下一次需要唤醒的时刻。
     pub(in crate::app) fn poll_search_dialog(&mut self, now: Instant) -> Option<Instant> {
         self.refresh_pinned_bookmarks();
@@ -607,6 +677,10 @@ impl App {
         }
         let running = d.engine.is_running();
         d.engine.poll();
+        // 还没有结果时显示已搜索的文件数。
+        if running && d.engine.total() == 0 && (d.open || self.docked_search_shown()) {
+            self.request_redraw();
+        }
         self.sync_search_dialog(false);
         // 列表显示在对话框里或辅助栏中时，推算看得到的各行的高亮状态。
         let list = match self.docked_parts() {
@@ -614,7 +688,7 @@ impl App {
             _ => self
                 .search_dialog
                 .open
-                .then(|| self.search_dialog_parts().list.list),
+                .then(|| self.search_dialog_body_parts().list.list),
         };
         if let Some(list) = list {
             self.advance_row_states(list.h);
@@ -642,9 +716,27 @@ impl App {
         }
         let reset = reset || std::mem::take(&mut d.reset_pending);
         d.stale = false;
+        let picked = (d.places.as_ref())
+            .filter(|_| d.picked && !reset)
+            .and_then(|places| places.items.get(d.selected))
+            .map(|place| (place.path.clone(), place.line, place.col));
+        // 一次搜索中只会插入新的文件，已列出的文件的条目移过来，不重新生成。
+        let mut listed = (d.places.take())
+            .filter(|_| !reset)
+            .map_or_else(Vec::new, |places| places.items)
+            .into_iter()
+            .peekable();
         let mut items = Vec::new();
         d.lens.clear();
         for file in &d.engine.results {
+            d.lens.extend(file.matches.iter().map(|m| m.cols.len()));
+            if listed
+                .peek()
+                .is_some_and(|p| p.path == file.path && p.relative == file.relative)
+            {
+                items.extend(listed.by_ref().take(file.matches.len()));
+                continue;
+            }
             for m in &file.matches {
                 let start = m.preview[..m.highlight.start].chars().count();
                 let len = m.preview[m.highlight.clone()].chars().count();
@@ -657,14 +749,22 @@ impl App {
                     preview: m.preview.clone(),
                     marks: std::iter::once(start..start + len).collect(),
                 });
-                d.lens.push(m.cols.len());
             }
         }
+        let kept = picked.and_then(|(path, line, col)| {
+            (items.iter()).position(|p| p.line == line && p.col == col && p.path == path)
+        });
         d.hits = (0..items.len()).collect();
         d.places = Some(Places::search(d.query.text().to_owned(), items));
         if reset {
             d.selected = 0;
+            d.picked = false;
             d.scroll = 0.0;
+        } else if let Some(index) = kept {
+            // 新结果按路径插入，选中的一条在列表中的位置随之移动，滚动量同样移动。
+            let moved = index as f32 - d.selected as f32;
+            d.selected = index;
+            self.scroll_search_dialog(moved * PICKER_ROW);
         } else {
             d.selected = d.selected.min(d.hits.len().saturating_sub(1));
         }
@@ -723,6 +823,7 @@ impl App {
         let index = index.min(count - 1);
         let list = self.shown_list();
         let d = &mut self.search_dialog;
+        d.picked |= index != d.selected;
         d.selected = index;
         let top = index as f32 * PICKER_ROW;
         if top < d.scroll {
@@ -769,11 +870,11 @@ impl App {
         };
         let track = preview.area;
         let Some(thumb) =
-            crate::layout::hscrollbar_thumb(track, preview.scroll, track.w + preview.max)
+            crow_layout::hscrollbar_thumb(track, preview.scroll, track.w + preview.max)
         else {
             return;
         };
-        let to = crate::layout::scroll_for_thumb(track.x, track.w, thumb.w, x, grab, preview.max);
+        let to = crow_layout::scroll_for_thumb(track.x, track.w, thumb.w, x, grab, preview.max);
         self.search_dialog.preview_x = Some(to.clamp(0.0, preview.max));
         self.request_redraw();
     }
@@ -809,8 +910,23 @@ impl App {
     /// 里叉的右边；输入的文字、列表和预览的图标在它往里的同一列（[`TEXT_X`]）。顶边到标题行、
     /// 标题行到输入框、输入框到列表都隔 [`INSET`]。
     pub(crate) fn search_dialog_parts(&self) -> DialogParts {
+        let fonts = self.fonts();
+        let font = cpui_render::Font::ui(self.fonts.ui_small);
+        self.search_dialog_parts_with(|label| fonts.measure(font, label))
+    }
+
+    /// 仅读取不依赖范围分段宽度的区域（列表、预览等），避免重复测量文字或在绘制帧内借用字体系统。
+    pub(super) fn search_dialog_body_parts(&self) -> DialogParts {
+        self.search_dialog_parts_with(|_| 0.0)
+    }
+
+    /// 用调用方提供的文字测量函数计算对话框各部件的位置（绘制帧内须经 `frame.measure` 测量）。
+    pub(crate) fn search_dialog_parts_with(
+        &self,
+        mut measure: impl FnMut(&str) -> f32,
+    ) -> DialogParts {
         use crate::app::PICKER_PAD;
-        use crate::theme::{BUTTON, BUTTON_GAP, DIALOG_GAP};
+        use crow_theme::{BUTTON, BUTTON_GAP, DIALOG_GAP};
         let card = self.search_dialog_rect();
         let row = |y: f32, h: f32| Rect::new(card.x, y, card.w, h);
         // 列表、预览按快速打开面板的行排：行的底色从行内缩进 6，这里让行本身缩进 `SIDE - 6`。
@@ -825,21 +941,42 @@ impl App {
         let header = row(card.y, INSET + BUTTON);
         let bar = row(card.y + INSET, BUTTON);
         let button = |right: f32| Rect::new(right - BUTTON, bar.y, BUTTON, BUTTON);
-        // 叉的右边对齐在 `SIDE`，按钮的悬停底色伸进边距。
+        // 叉的右边对齐在 `SIDE`，按钮的悬停底色伸进边距；右端从右往左：关闭、「在底部显示」、
+        // 「在编辑器中打开结果」、「复制全部匹配行」、范围。
         let close = button(card.right() - SIDE + (BUTTON - CLOSE_MARK) / 2.0);
         let dock = button(close.x - BUTTON_GAP);
-        let track_w = SEGMENT_W * 3.0 + 4.0;
+        let open_in_editor = button(dock.x - BUTTON_GAP);
+        let copy_all = button(open_in_editor.x - BUTTON_GAP);
+        let mut widths = search_scope_labels().map(|label| {
+            (measure(label) + SEGMENT_PAD * 2.0)
+                .ceil()
+                .max(SEGMENT_MIN_W)
+        });
+        // 左边留出「停止搜索」的位置。
+        let max_inner = (copy_all.x - 8.0 - (card.x + SIDE) - 4.0 - 8.0 - BUTTON).max(0.0);
+        let sum: f32 = widths.iter().sum();
+        if sum > max_inner && sum > 0.0 {
+            let scale = max_inner / sum;
+            widths = widths.map(|sw| (sw * scale).floor());
+        }
+        let track_w = widths.iter().sum::<f32>() + 4.0;
         let track = Rect::new(
-            dock.x - 8.0 - track_w,
+            copy_all.x - 8.0 - track_w,
             bar.y + (bar.h - FIELD_H) / 2.0,
             track_w,
             FIELD_H,
         );
-        let segment = |i: f32| {
-            let x = track.x + 2.0 + i * SEGMENT_W;
-            Rect::new(x, track.y + 2.0, SEGMENT_W, track.h - 4.0)
+        let stop = if self.search_dialog.engine.is_running() {
+            button(track.x - 8.0)
+        } else {
+            Rect::new(track.x, bar.y, 0.0, 0.0)
         };
-        let scopes = [segment(0.0), segment(1.0), segment(2.0)];
+        let mut sx = track.x + 2.0;
+        let scopes = widths.map(|sw| {
+            let rect = Rect::new(sx, track.y + 2.0, sw, track.h - 4.0);
+            sx += sw;
+            rect
+        });
 
         // 查询框内靠右依次是三个开关和「过滤」，都是正方形。
         let query_row = Rect::new(x, bar.bottom() + DIALOG_GAP, w, FIELD_H);
@@ -890,6 +1027,9 @@ impl App {
             bar,
             close,
             dock,
+            open_in_editor,
+            copy_all,
+            stop,
             track,
             scopes,
             query_row,
@@ -908,7 +1048,7 @@ impl App {
         let dialog = self
             .search_dialog
             .open
-            .then(|| self.search_dialog_parts().preview.h);
+            .then(|| self.search_dialog_body_parts().preview.h);
         let dock = self.docked_parts().map(|dock| dock.preview.h);
         let h = dialog.into_iter().chain(dock).fold(0.0, f32::max) - 2.0 * PREVIEW_PAD;
         // 最后一行可能只露出一部分，也要取来（见 `draw_context`）。
@@ -959,6 +1099,15 @@ impl App {
         if parts.dock.contains(x, y) {
             return Some(DialogPart::Dock);
         }
+        if parts.open_in_editor.contains(x, y) {
+            return Some(DialogPart::OpenInEditor);
+        }
+        if parts.copy_all.contains(x, y) {
+            return Some(DialogPart::CopyAll);
+        }
+        if parts.stop.contains(x, y) {
+            return Some(DialogPart::Stop);
+        }
         if parts.query_row.contains(x, y) {
             return Some(DialogPart::Query);
         }
@@ -1001,7 +1150,16 @@ impl App {
         let rect = self.search_dialog_rect();
         match part {
             DialogPart::Dock => return self.dock_search_results(),
+            DialogPart::CopyAll => return self.copy_all_docked_results(),
+            DialogPart::OpenInEditor => {
+                if self.docked_has_results() {
+                    self.close_search_dialog();
+                    self.open_docked_results_in_editor();
+                }
+                return;
+            }
             DialogPart::Close => return self.close_search_dialog(),
+            DialogPart::Stop => self.search_dialog.engine.stop(),
             DialogPart::Title => {
                 self.pointer.drag = Drag::SearchDialog {
                     grab: (x - rect.x, y - rect.y),
@@ -1020,6 +1178,7 @@ impl App {
             }
             DialogPart::Row(i) => {
                 let double = self.click_count(x, y) == 2;
+                self.search_dialog.picked = true;
                 self.search_dialog_select(i);
                 if double {
                     self.set_focus(Focus::SearchDialog);
@@ -1044,6 +1203,7 @@ impl App {
                     0 => SearchScope::Project,
                     1 if d.dir.is_some() => SearchScope::Directory,
                     2 if d.file_doc.is_some() => SearchScope::File,
+                    3 => SearchScope::Open,
                     _ => d.scope,
                 };
                 if d.scope != scope {
@@ -1051,7 +1211,7 @@ impl App {
                     self.search_dialog_changed(true);
                 }
             }
-            DialogPart::CopyAll | DialogPart::OpenInEditor | DialogPart::Body => {}
+            DialogPart::Body => {}
         }
         // 焦点已在查询或文件掩码中时留在原处。
         if !matches!(self.focus, Focus::SearchDialog | Focus::SearchMask) {
@@ -1104,15 +1264,11 @@ impl App {
             .filter(|_| key.0.as_os_str().is_empty())
             .map(|pinned| pinned.first);
         let count = self.search_dialog_preview_lines();
-        let open = match untitled {
-            Some(first) => Some(first.and_then(|id| self.editor.document_mut(id))?),
-            None => match crow_editor::untitled_id(&key.0) {
-                Some(id) => self.editor.document_mut(id),
-                None => {
-                    (self.editor.documents.iter_mut()).find(|doc| doc.path.as_ref() == Some(&key.0))
-                }
-            },
+        let open_index = match untitled {
+            Some(first) => Some(first.and_then(|id| self.editor.index_of(id))?),
+            None => self.result_document_index(&key.0),
         };
+        let open = open_index.and_then(|index| self.editor.documents.get_mut(index));
         let document = open.as_ref().map(|doc| {
             (
                 doc.id,

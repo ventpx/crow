@@ -36,7 +36,7 @@ fn terminal_image_paste_shortcuts() {
             let cache = tempfile::tempdir().unwrap();
             let cache = cache.path().join(key);
             DIR.set(Some(cache.clone()));
-            assert!(app.on_shortcut(crate::keymap::parse_spec(key).unwrap().0));
+            assert!(app.on_shortcut(crow_keymap::parse_spec(key).unwrap().0));
             DIR.set(None);
             let file = std::fs::read_dir(cache).unwrap().next().unwrap().unwrap();
             assert_eq!(std::fs::read(file.path()).unwrap(), png);

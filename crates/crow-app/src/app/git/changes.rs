@@ -25,8 +25,8 @@ use crow_editor::format::Cancel;
 use crow_editor::{Document, DocumentId, LARGE_FILE, looks_binary};
 use crow_i18n::t;
 
-use crate::layout::{GIT_LANE, Ruler};
-use crate::theme::GUTTER_MARK_STRIP;
+use crow_layout::{GIT_LANE, Ruler};
+use crow_theme::GUTTER_MARK_STRIP;
 
 use crate::app::{App, UserEvent};
 

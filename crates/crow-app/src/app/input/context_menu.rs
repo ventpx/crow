@@ -20,12 +20,13 @@ use crate::app::git::location_picker::Place;
 use crate::app::preview::markdown::drag::{DocStamp, Element};
 use crate::app::settings::ProxyMode;
 use crate::icons;
-use crate::keymap::{self, Action, Context, Stroke};
-use crate::layout::hit;
+use crow_keymap::{Action, Context, Stroke};
+use crow_layout::hit;
 
 mod block;
 mod checks;
 mod command_label;
+mod font_samples;
 mod labels;
 mod menu_icon;
 mod menus;
@@ -40,6 +41,7 @@ pub use target::MenuTarget;
 
 pub(crate) use block::BlockOp;
 use command_label::command_label;
+pub(crate) use font_samples::{FontSample, FontSamples};
 pub(crate) use menu_icon::MenuIcon;
 pub use menus::*;
 pub(crate) use popup::{
@@ -99,6 +101,8 @@ pub enum MenuButton {
     TreeMore,
     /// 插件工具栏收起按钮以后的「⋯」。
     PluginOverflow,
+    /// 栏上打开菜单的内置按钮。
+    Bar(BarButtonId),
     /// 插件列表顶部的「添加插件」。
     AddPlugin,
     /// 插件设置页标题行的「⋯」，参数为安装列表中的序号。
@@ -111,6 +115,8 @@ pub enum MenuButton {
     SearchHistory(bool),
     /// 终端面板标签栏上的运行配置名。
     RunConfigs,
+    /// 调试面板工具栏上的调试配置名。
+    DebugConfigs,
     /// 终端面板标签栏上「+」右边选 shell 的按钮。
     TerminalShells,
     /// 状态栏路径中的第几段（从 0 起）。
@@ -253,7 +259,7 @@ pub enum MenuCommand {
     /// 「快捷键」页：恢复命令在键位方案中的快捷键。
     ShortcutReset,
     /// 「快捷键」页：改用一个键位方案。
-    KeymapPreset(crate::keymap::Preset),
+    KeymapPreset(crow_keymap::Preset),
     /// 「快捷键」页：从第几处来源（`SettingsState::import_sources` 的下标）导入快捷键。
     ImportKeymap(usize),
     /// 「快捷键」页：选择独立的键位方案文件导入。
@@ -310,6 +316,8 @@ pub enum MenuCommand {
     LatexRunRc,
     /// 选中第几个运行配置。
     RunSelect(usize),
+    /// 选中第几个调试配置。
+    DebugSelect(usize),
     /// 用第几个 shell 新建终端。
     NewTerminalShell(usize),
     /// 终端面板「+」菜单：选一台 SSH 主机，在其上新建终端。
@@ -382,17 +390,22 @@ pub enum MenuCommand {
     /// 远端的文件树：把这一项（多选时选中的各项）下载到本机的一个目录。
     Download,
     GoToDefinition,
+    GoToDefinitionBeside,
     /// 转到当前文档的语言服务器支持的符号位置。
     LspNavigate(NavigationKind),
     /// 打开光标处的链接。
     OpenLink,
     FindReferences,
+    /// 有选区时在文件中查找选中的文字。
+    FindInFiles,
     /// 在当前行添加书签。
     AddBookmark,
     /// 删除当前行的书签。
     RemoveBookmark,
     /// 列出当前文档的全部书签。
     ListBookmarks,
+    /// 设置或移除当前行的断点。
+    ToggleBreakpoint,
     Format,
     FormatSelection,
     Fix,
@@ -446,7 +459,7 @@ pub enum MenuCommand {
     /// 设置页「日志位置」菜单中的第几项（`crow_config::LogPlacement::ALL` 的下标）。
     LogPlacement(usize),
     /// 设置中「打开目录」菜单的一项，参数为
-    /// [`OPEN_FOLDER_CHOICES`](crate::layout::OPEN_FOLDER_CHOICES) 中的序号（从 0 起）。
+    /// [`OPEN_FOLDER_CHOICES`](crow_layout::OPEN_FOLDER_CHOICES) 中的序号（从 0 起）。
     OpenFolderIn(usize),
     /// 设置中「拖入目录」菜单的一项，参数为
     /// [`FolderDrop::ALL`](crow_config::FolderDrop::ALL) 中的序号（从 0 起）。
@@ -821,8 +834,8 @@ pub enum MenuCommand {
     /// 标签栏「+」菜单中的一个 shell（`App::terminal_shell_list` 中的序号）：用它在当前窗格
     /// 新建终端。
     NewEditorTerminalShell(usize),
-    /// 终端：拆分标签，新终端在当前终端的目录里启动。
-    SplitTerminal(Axis),
+    /// 终端：拆分标签，新终端在当前终端的目录里启动。方向为空时跟随停靠位置。
+    SplitTerminal(Option<Axis>),
     /// 终端：向右分栏（面板在下方时）。
     MoveTerminalRight,
     /// 终端：向下分栏（面板在右侧时）。
@@ -947,8 +960,9 @@ impl MenuCommand {
             MenuCommand::OpenFile => Action::OpenFile,
             MenuCommand::NewEditorTerminal => Action::NewEditorTerminal,
             MenuCommand::NewSshTerminal => Action::NewSshTerminal,
-            MenuCommand::SplitTerminal(Axis::Row) => Action::SplitTerminalRight,
-            MenuCommand::SplitTerminal(Axis::Column) => Action::SplitTerminalDown,
+            MenuCommand::SplitTerminal(None) => Action::SplitTerminal,
+            MenuCommand::SplitTerminal(Some(Axis::Row)) => Action::SplitTerminalRight,
+            MenuCommand::SplitTerminal(Some(Axis::Column)) => Action::SplitTerminalDown,
             MenuCommand::MoveTerminalRight | MenuCommand::MoveTerminalDown => {
                 Action::MoveTerminalToGroup
             }
@@ -965,13 +979,16 @@ impl MenuCommand {
             MenuCommand::GitOpenFile => Action::ChangesOpenSource,
             MenuCommand::GitRollbackFile => Action::ChangesRollback,
             MenuCommand::GoToDefinition => Action::GoToDefinition,
+            MenuCommand::GoToDefinitionBeside => Action::GoToDefinitionBeside,
             MenuCommand::LspNavigate(kind) => navigation_action(kind),
             MenuCommand::OpenLink => Action::OpenLink,
             MenuCommand::FindReferences => Action::FindReferences,
+            MenuCommand::FindInFiles => Action::FindInFiles,
             MenuCommand::LspCodeActions => Action::LspCodeActions,
             MenuCommand::LspRename => Action::LspRename,
             MenuCommand::AddBookmark | MenuCommand::RemoveBookmark => Action::ToggleBookmark,
             MenuCommand::ListBookmarks => Action::ListBookmarks,
+            MenuCommand::ToggleBreakpoint => Action::ToggleBreakpoint,
             MenuCommand::Format => Action::Format,
             MenuCommand::FormatSelection => Action::FormatSelection,
             MenuCommand::Fix => Action::Fix,
@@ -1010,9 +1027,9 @@ impl MenuCommand {
             (Action::Paste, Context::Terminal) => Action::TerminalPaste,
             (action, _) => action,
         };
-        let stroke = keymap::single_stroke(action, context)?;
-        match keymap::lookup(&keymap::current(), stroke, None, context) {
-            keymap::Lookup::Run(actions) if actions.first() == Some(&action) => Some(stroke),
+        let stroke = crow_keymap::single_stroke(action, context)?;
+        match crow_keymap::lookup(&crow_keymap::current(), stroke, None, context) {
+            crow_keymap::Lookup::Run(actions) if actions.first() == Some(&action) => Some(stroke),
             _ => None,
         }
     }

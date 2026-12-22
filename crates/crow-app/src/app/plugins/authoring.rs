@@ -14,7 +14,7 @@ mod vscode;
 
 /// 清单诊断和命令行检查使用相同的内置命令及编辑区作用范围。
 pub(in crate::app) fn check_manifest(text: &str) -> Vec<crow_config::plugin::authoring::Problem> {
-    use crate::keymap::Action;
+    use crow_keymap::Action;
     crow_config::plugin::authoring::check_with(
         text,
         crow_version::VERSION,

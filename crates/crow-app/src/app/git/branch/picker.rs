@@ -26,12 +26,12 @@ use crate::app::git::log::LogTarget;
 use crate::app::input::context_menu::{MenuCommand, MenuTarget, menu_below};
 use crate::app::input::palette::{matched, needle, rate};
 use crate::app::{AlertButton, App, Clock, Focus, PICKER_ROW, UserEvent};
-use crate::layout::{MENU_PICKER_BAR, MENU_PICKER_PAD};
+use crow_layout::{MENU_PICKER_BAR, MENU_PICKER_PAD};
 
 /// 最近使用的分支最多列出几个（个）：加上标题不超过选择面板一半的行数，本地分支仍在首屏。
 const RECENT_BRANCHES: usize = 5;
 /// [`rate`] 给字符分散命中的最低得分：低于它的是连续命中。
-const SCATTERED: u32 = 1000;
+pub(in crate::app::git) const SCATTERED: u32 = 1000;
 
 /// 分支、位置选择器从哪里展开。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,6 +42,8 @@ pub enum GitAnchor {
     Location,
     /// 状态栏的分支名上方：侧栏收起、看着文件视图时也能切换分支和同步。
     Status,
+    /// 状态栏的工作树名上方：工作树多时可以输入名字或分支筛选。
+    StatusWorktree,
     /// Git 日志的分支筛选按钮下方。
     Log,
     /// 新建分支或工作树表单的「基于」字段，或拉取表单的分支输入框。
@@ -110,7 +112,7 @@ pub const GIT_PICKER_ACTIONS_TOP: f32 = 4.0;
 pub const GIT_PICKER_ACTIONS_END: f32 = 5.0;
 /// 从状态栏展开时面板的宽度（逻辑像素）：和默认宽度的侧栏里从分支行展开时一样宽（侧栏 300
 /// 减去两边各 8 的边距）。
-const STATUS_PICKER_W: f32 = crate::theme::DEFAULT_PANEL_WIDTH - 16.0;
+const STATUS_PICKER_W: f32 = crow_theme::DEFAULT_PANEL_WIDTH - 16.0;
 
 /// 分支选择器的一行。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -445,7 +447,7 @@ impl App {
             return;
         }
         if self.overlays.picker.anchor == GitAnchor::Compare {
-            let y = crate::theme::TOP_BAR_END + 16.0;
+            let y = crow_theme::TOP_BAR_END + 16.0;
             let room = (window.bottom() - 16.0 - y).max(chrome + PICKER_ROW);
             let w = GIT_PICKER_WIDTH.1.min(most);
             let h = height(chrome + list(room));
@@ -453,15 +455,13 @@ impl App {
             self.layout.picker = Rect::new(x, y, w, h);
             return;
         }
-        if self.overlays.picker.anchor == GitAnchor::Status {
-            // 从状态栏往上展开：底边贴着分支名的上沿，右边和它对齐，放不下时往左挪。
-            let Some(&(item, _)) =
-                (self.hits.status.iter()).find(|(_, i)| *i == crate::app::StatusItem::Branch)
-            else {
+        if let Some(status) = self.status_anchor_item() {
+            // 从状态栏往上展开：底边贴着分支名（或工作树名）的上沿，右边和它对齐，放不下时往左挪。
+            let Some(&(item, _)) = (self.hits.status.iter()).find(|(_, i)| *i == status) else {
                 return;
             };
             let bottom = item.y - GIT_PICKER_GAP;
-            let room = bottom - crate::theme::TOP_BAR_END;
+            let room = bottom - crow_theme::TOP_BAR_END;
             let w = STATUS_PICKER_W.min(most);
             let h = height(chrome + list(room));
             let x = (item.right() - w).min(window.right() - 8.0 - w).max(8.0);
@@ -518,9 +518,9 @@ impl App {
             )
         };
         match self.overlays.picker.anchor {
-            GitAnchor::Status => {
-                let item =
-                    (self.hits.status.iter()).find(|(_, i)| *i == crate::app::StatusItem::Branch);
+            GitAnchor::Status | GitAnchor::StatusWorktree => {
+                let status = self.status_anchor_item();
+                let item = (self.hits.status.iter()).find(|(_, i)| Some(*i) == status);
                 item.map_or((rect.right(), rect.bottom()), |(item, _)| {
                     toward(item.x + item.w / 2.0, rect.bottom())
                 })
@@ -639,6 +639,15 @@ impl App {
     /// `PickerState::compare_file`），不切换分支。
     pub(crate) fn picker_compares_branch(&self) -> bool {
         self.branch_picker_from(GitAnchor::Compare)
+    }
+
+    /// 面板从状态栏展开时，返回它依附的状态栏项：分支选择器依附分支名，工作树选择器依附工作树名。
+    fn status_anchor_item(&self) -> Option<crate::app::StatusItem> {
+        match self.overlays.picker.anchor {
+            GitAnchor::Status => Some(crate::app::StatusItem::Branch),
+            GitAnchor::StatusWorktree => Some(crate::app::StatusItem::Worktree),
+            _ => None,
+        }
     }
 
     /// 是否从表单的起点字段或分支输入框展开。

@@ -8,16 +8,9 @@ use crow_editor::goto::{self, TargetPos};
 
 use super::*;
 use crate::crow::WindowKey;
-use crate::layout::PickerParts;
+use crow_layout::PickerParts;
 
-/// 结果列表中一行的高度（逻辑像素）。
-///
-/// 取 24：容纳一行正文文字并留出上下留白，与文件树的行高相同。
-pub const PICKER_ROW: f32 = 24.0;
-/// 结果列表上下的留白（逻辑像素）。
-///
-/// 第一条与输入框下方的分隔线、最后一条与卡片底边之间留出此距离。
-pub const PICKER_PAD: f32 = 6.0;
+pub use crow_layout::{PICKER_PAD, PICKER_ROW, PLACES_FOOTER};
 /// 文件图标左边缘到卡片左边缘的距离（逻辑像素）。
 ///
 /// 输入框行的放大镜与结果行的文件图标在竖直方向上对齐。
@@ -29,8 +22,6 @@ pub const PICKER_TEXT_X: f32 = 40.0;
 
 /// 结果列表最多同时显示的行数（行）；结果更多时滚动。
 pub const PICKER_MAX_ROWS: usize = 10;
-/// 位置浮窗（定义、用法、书签）底栏的高度（逻辑像素）：显示选中项的完整路径。
-pub const PLACES_FOOTER: f32 = 28.0;
 /// 位置浮窗的宽度（逻辑像素）：放得下文件名、行号和一行代码；窄窗口下随编辑区收窄。
 const PLACES_WIDTH: f32 = 720.0;
 /// 位置浮窗与名字所在行之间的间距（逻辑像素）。
@@ -101,6 +92,21 @@ pub(crate) fn typed_path(query: &str, home: Option<&Path>) -> Option<PathBuf> {
     (path.is_absolute() && crow_backend::fs::is_file(&path)).then_some(path)
 }
 
+/// 远端项目打开时，把快速打开中输入的 POSIX 绝对路径按当前远端主机解析为虚拟路径。
+///
+/// 不访问网络（界面线程禁止阻塞）；文件是否存在交由打开流程异步确认。不是绝对路径、以 `/` 结尾
+/// 或解析为根目录时返回 `None`。
+fn remote_typed_path(root: &Path, query: &str) -> Option<PathBuf> {
+    let query = query.trim();
+    if !query.starts_with('/') || query.ends_with('/') {
+        return None;
+    }
+    let resolved = crow_backend::resolve(root, query)?;
+    crow_backend::locate(&resolved)
+        .is_some_and(|loc| !loc.name().is_empty())
+        .then_some(resolved)
+}
+
 /// 用户的主目录；相应的环境变量未设置时为 `None`。
 pub(crate) fn home_dir() -> Option<PathBuf> {
     let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
@@ -122,8 +128,19 @@ impl App {
     fn file_query(&self, query: &str) -> String {
         let query = query.trim();
         let root = self.editor.root();
-        let relative = root.and_then(|root| Path::new(query).strip_prefix(root).ok());
-        let query = relative.and_then(Path::to_str).unwrap_or(query);
+        let relative = root.and_then(|root| match crow_backend::is_remote(root) {
+            true if query.starts_with('/') => {
+                let resolved = crow_backend::resolve(root, query)?;
+                crow_backend::relative_lossy(&resolved, root)
+            }
+            true => None,
+            false => Path::new(query)
+                .strip_prefix(root)
+                .ok()
+                .and_then(Path::to_str)
+                .map(str::to_owned),
+        });
+        let query = relative.as_deref().unwrap_or(query);
         let dotted = (query.strip_prefix("./")).or_else(|| query.strip_prefix(".\\"));
         dotted.unwrap_or(query).to_owned()
     }
@@ -603,12 +620,15 @@ impl App {
         }
         self.end_goto_preview(false);
 
-        // 写的是工作区以外存在的文件（绝对路径或 `~/` 开头）：只列出这一个文件。
+        // 写的是工作区以外的文件（本机绝对路径 / `~/`，或远端项目下的 POSIX 绝对路径）：只列出这一个文件。
         let (path, goto) = goto::split_typed(self.overlays.picker.input.text());
         let path = path.to_owned();
         self.overlays.picker.goto = goto;
-        if let Some(file) = typed_path(&path, home_dir().as_deref())
-            .filter(|file| self.overlays.picker.index.indexed(file).is_none())
+        let typed = match self.editor.root() {
+            Some(root) if crow_backend::is_remote(root) => remote_typed_path(root, &path),
+            _ => typed_path(&path, home_dir().as_deref()),
+        };
+        if let Some(file) = typed.filter(|file| self.overlays.picker.index.indexed(file).is_none())
         {
             let index = self.overlays.picker.index.outside(file);
             self.overlays.picker.hits = vec![index];
@@ -1006,7 +1026,7 @@ impl App {
 
 /// 返回位置浮窗标题行 `bar` 右端「在底部显示」按钮的位置。
 pub(crate) fn places_dock_button(bar: Rect) -> Rect {
-    let side = crate::theme::BUTTON_SMALL;
+    let side = crow_theme::BUTTON_SMALL;
     Rect::new(
         bar.right() - PLACES_BUTTON_INSET - side,
         bar.y + (bar.h - side) / 2.0,
@@ -1017,7 +1037,7 @@ pub(crate) fn places_dock_button(bar: Rect) -> Rect {
 
 /// 位置浮窗标题行中按钮离卡片右边的距离（逻辑像素）：等于按钮在标题行中上下的留白，按钮离
 /// 右边与离上下边一样远。
-const PLACES_BUTTON_INSET: f32 = (crate::theme::BAR_HEIGHT - crate::theme::BUTTON_SMALL) / 2.0;
+const PLACES_BUTTON_INSET: f32 = (crow_theme::BAR_HEIGHT - crow_theme::BUTTON_SMALL) / 2.0;
 
 /// 返回快速打开卡片（或位置浮窗）中结果列表可显示区域的高度（逻辑像素）。
 ///
@@ -1185,5 +1205,34 @@ impl Default for Picker {
             places_in: None,
             places_out: None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn remote_typed_path_resolves_against_connected_host_and_displays_cleanly() {
+        let target = crow_backend::Target::new("router").unwrap();
+        let root = crow_backend::virtual_path(&target, b"/etc/config");
+
+        let resolved = remote_typed_path(&root, " /etc/dropbear/dropbear.conf ").unwrap();
+        assert_eq!(
+            resolved,
+            crow_backend::virtual_path(&target, b"/etc/dropbear/dropbear.conf")
+        );
+        assert!(remote_typed_path(&root, "dropbear.conf").is_none());
+        assert!(remote_typed_path(&root, "/etc/dropbear/").is_none());
+        assert!(remote_typed_path(&root, "/").is_none());
+        assert!(remote_typed_path(&root, "/etc/..").is_none());
+
+        let mut index = FileIndex::default();
+        let pos = index.outside(resolved.clone());
+        assert_eq!(
+            index.file(pos).map(|file| file.path),
+            Some("router:/etc/dropbear/dropbear.conf")
+        );
+        assert_eq!(index.absolute(pos), Some(resolved));
     }
 }

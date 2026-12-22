@@ -224,6 +224,8 @@ pub(super) const FILE_TYPES: &[&str] = &[
     "PY",
     "PYI",
     "PYX",
+    "QML",
+    "QMLTYPES",
     "R",
     "RAKE",
     "RB",

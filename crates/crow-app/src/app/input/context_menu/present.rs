@@ -147,6 +147,8 @@ impl App {
             MenuTarget::SearchResult(path, m)
         } else if let Some(index) = self.search_dock_context_target(x, y) {
             MenuTarget::SearchDock(index)
+        } else if let Some(value) = self.debug_variable_at(x, y) {
+            MenuTarget::DebugVariable(value)
         } else if let Some(i) = self.stash_context_target(x, y) {
             MenuTarget::StashRow(i)
         } else if let Some(oid) = self.history_context_target(x, y) {
@@ -247,8 +249,8 @@ impl App {
             MenuTarget::SkipOnSave => {
                 skip_menu(self.editor.languages(), &self.settings.listed.format)
             }
-            MenuTarget::Locale => locale_menu(),
-            MenuTarget::NamedTheme(dark) => (0..self.themes.list(*dark).len())
+            MenuTarget::Locale => locale_menu(self.locale_choices().len()),
+            MenuTarget::NamedTheme(dark) => (0..self.appearance.themes.list(*dark).len())
                 .map(|i| MenuEntry::Item(MenuCommand::NamedTheme(*dark, i), true))
                 .collect(),
             MenuTarget::Whitespace => whitespace_menu(),
@@ -277,7 +279,7 @@ impl App {
             MenuTarget::SearchStyle => (0..crow_config::SearchStyle::ALL.len())
                 .map(|i| MenuEntry::Item(MenuCommand::SearchStyle(i), true))
                 .collect(),
-            MenuTarget::OpenFolderIn => (0..crate::layout::OPEN_FOLDER_CHOICES.len())
+            MenuTarget::OpenFolderIn => (0..crow_layout::OPEN_FOLDER_CHOICES.len())
                 .map(|i| MenuEntry::Item(MenuCommand::OpenFolderIn(i), true))
                 .collect(),
             MenuTarget::DropFolder => (0..crow_config::FolderDrop::ALL.len())
@@ -504,6 +506,14 @@ impl App {
                     in_repo,
                     navigation,
                 );
+                let list = MenuEntry::Item(MenuCommand::ListBookmarks, true);
+                if active
+                    && self.takes_breakpoints()
+                    && let Some(at) = menu.iter().position(|entry| *entry == list)
+                {
+                    let toggle = MenuEntry::Item(MenuCommand::ToggleBreakpoint, true);
+                    menu.insert(at + 1, toggle);
+                }
                 // 光标在链接上时第一项是「打开链接」。
                 if self.link_at_caret().is_some() {
                     menu.insert(0, MenuEntry::Item(MenuCommand::OpenLink, true));
@@ -553,6 +563,12 @@ impl App {
                     MenuEntry::Separator,
                     MenuEntry::Item(MenuCommand::SelectAll, true),
                 ]);
+                if selected {
+                    menu.extend([
+                        MenuEntry::Separator,
+                        MenuEntry::Item(MenuCommand::FindInFiles, true),
+                    ]);
+                }
                 // 右键点击图片时提供「在新标签中打开图片」和「图片大小」，两项同在一组。
                 let (picture, image) = (
                     self.preview.markdown.menu_picture.is_some(),
@@ -600,6 +616,12 @@ impl App {
                     menu.push(MenuEntry::Item(MenuCommand::CopyMarkdown, true));
                 }
                 menu.push(MenuEntry::Item(MenuCommand::SelectAll, true));
+                if has_selection {
+                    menu.extend([
+                        MenuEntry::Separator,
+                        MenuEntry::Item(MenuCommand::FindInFiles, true),
+                    ]);
+                }
                 if self.preview.markdown.menu_picture.is_some() {
                     menu.extend([
                         MenuEntry::Separator,
@@ -652,11 +674,15 @@ impl App {
             MenuTarget::TerminalTab(id) => vec![
                 MenuEntry::Item(MenuCommand::RenameTerminal, true),
                 MenuEntry::Item(
-                    MenuCommand::SplitTerminal(Axis::Row),
+                    MenuCommand::SplitTerminal(None),
                     self.terminal_splittable(*id),
                 ),
                 MenuEntry::Item(
-                    MenuCommand::SplitTerminal(Axis::Column),
+                    MenuCommand::SplitTerminal(Some(Axis::Row)),
+                    self.terminal_splittable(*id),
+                ),
+                MenuEntry::Item(
+                    MenuCommand::SplitTerminal(Some(Axis::Column)),
                     self.terminal_splittable(*id),
                 ),
                 MenuEntry::Item(
@@ -869,7 +895,13 @@ impl App {
                 false,
             ),
             MenuTarget::ReadOnly(id) => {
-                let own = self.editor.document(*id).is_some_and(|doc| doc.is_locked());
+                let own = self.editor.document(*id).is_some_and(|doc| {
+                    if doc.preview_lockable() {
+                        doc.is_preview_locked()
+                    } else {
+                        doc.is_locked()
+                    }
+                });
                 read_only_menu(own, self.editor.all_locked())
             }
             MenuTarget::Keymap => {
@@ -1008,6 +1040,21 @@ impl App {
                     .map(|i| MenuEntry::Item(MenuCommand::LatexProblem(i), true))
                     .chain(rc.into_iter().filter(|_| self.latex_rc_skipped()))
                     .collect()
+            }
+            MenuTarget::DebugConfigs => {
+                let choices = self.debug_choices();
+                let folder = self.debug_config_folder().is_some();
+                let mut entries: Vec<_> = (0..choices.len())
+                    .map(|i| MenuEntry::Item(MenuCommand::DebugSelect(i), true))
+                    .collect();
+                if !entries.is_empty() {
+                    entries.push(MenuEntry::Separator);
+                }
+                entries.push(MenuEntry::Item(MenuCommand::RunEdit, folder));
+                entries
+            }
+            MenuTarget::DebugVariable(value) => {
+                vec![MenuEntry::Item(MenuCommand::Copy, !value.is_empty())]
             }
             MenuTarget::RunConfigs => {
                 // 各目录的配置之间以分隔线隔开。
@@ -1423,7 +1470,7 @@ impl App {
 
     /// 文件树工具栏「⋯」的菜单：列出收起的各个工具，按工具栏中的顺序排列。
     pub(super) fn tree_tools_menu(&self) -> Vec<MenuEntry> {
-        crate::layout::folded_tools(self.hits.tree_tools.len())
+        crow_layout::folded_tools(self.hits.tree_tools.len())
             .iter()
             .map(|&tool| {
                 let command = match tool {

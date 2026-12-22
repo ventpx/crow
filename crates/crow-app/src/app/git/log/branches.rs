@@ -160,7 +160,7 @@ impl App {
             return None;
         }
         let (LogTarget::BranchRow(i) | LogTarget::StarBranch(i)) =
-            crate::layout::hit(&self.hits.log, x, y)?
+            crow_layout::hit(&self.hits.log, x, y)?
         else {
             return None;
         };

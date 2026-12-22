@@ -2,8 +2,8 @@
 
 use super::*;
 use crate::app::input::shortcut_hints::{Guide, PRIMARY, PRIMARY_KEY};
-use crate::keymap::{self, Action, Custom, Preset};
 use crow_i18n::t;
+use crow_keymap::{Action, Custom, Preset};
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, TouchPhase};
 use winit::keyboard::{Key, ModifiersState, NamedKey};
 
@@ -45,7 +45,7 @@ fn a_long_hold_does_not_count_towards_a_double_modifier_binding() {
     custom.set(
         Action::NewFile,
         vec![
-            keymap::parse_spec(if cfg!(target_os = "macos") {
+            crow_keymap::parse_spec(if cfg!(target_os = "macos") {
                 "cmd cmd"
             } else {
                 "ctrl ctrl"
@@ -53,7 +53,7 @@ fn a_long_hold_does_not_count_towards_a_double_modifier_binding() {
             .unwrap(),
         ],
     );
-    keymap::install(Preset::VsCode, &custom);
+    crow_keymap::install(Preset::VsCode, &custom);
     let modifier = Key::Named(PRIMARY_KEY);
     app.track_tap(&modifier, ElementState::Pressed, false);
     hold_primary(&mut app);
@@ -75,10 +75,10 @@ fn suggestions_follow_the_selection_custom_bindings_and_focus() {
     for (dark, theme) in [(false, "light"), (true, "dark")] {
         let mut app = app_with(&dir.join("short.rs"), dark);
         let mut custom = Custom::default();
-        let keys = keymap::parse_spec("ctrl+k ctrl+y").unwrap();
+        let keys = crow_keymap::parse_spec("ctrl+k ctrl+y").unwrap();
         custom.set(Action::Copy, vec![keys]);
         custom.set(Action::Find, vec![]);
-        keymap::install(Preset::VsCode, &custom);
+        crow_keymap::install(Preset::VsCode, &custom);
         app.select(0, 2);
         hold_primary(&mut app);
         let rows = app.shortcut_hint_rows();
@@ -105,7 +105,7 @@ fn suggestions_follow_the_selection_custom_bindings_and_focus() {
         let f1 = Key::Named(NamedKey::F1);
         assert!(app.shortcut_hint_key("", &f1, ElementState::Pressed, false));
         let entries = app.shortcut_sections().iter().flat_map(|s| &s.entries);
-        let label = keymap::keys_label(keys, keymap::Os::CURRENT);
+        let label = crow_keymap::keys_label(keys, crow_keymap::Os::CURRENT);
         assert!(
             entries
                 .clone()

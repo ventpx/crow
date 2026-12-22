@@ -3,7 +3,7 @@
 use crow_backend::fs;
 
 use super::*;
-use crate::keymap::Action;
+use crow_keymap::Action;
 
 const VERSION: &str = "1.0.0";
 

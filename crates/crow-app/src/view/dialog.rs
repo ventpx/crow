@@ -12,7 +12,7 @@ use crow_i18n::t;
 
 use super::*;
 use crate::app::git::form::{Direction, FormKind, FormPlan, PushSource};
-use crate::layout::{
+use crow_layout::{
     DIALOG_LINK_PAD, DialogLayout, DialogPart, QUESTION_LINE_H, REBASE_PILL_W, REBASE_ROW_H,
 };
 
@@ -21,7 +21,10 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
     // 连接、克隆对话框的主按钮随进度换字，按字定宽：宽度变了在这里开始过渡。克隆中按进度最长
     // 的字定宽，百分比变化时按钮不跟着伸缩。
     let confirm = (app.overlays.form_dialog.as_ref()).and_then(|dialog| match dialog.kind {
-        FormKind::Connect => Some(app.form_plan(dialog).confirm.to_owned()),
+        FormKind::Connect => Some(match app.remote_download_progress() {
+            Some(percent) => t!("workspace-remote-dialog-downloading", percent = percent),
+            None => app.form_plan(dialog).confirm.to_owned(),
+        }),
         FormKind::PluginGit(ref form) if form.is_registry() && dialog.running.is_some() => {
             Some(t!("settings-plugin-registry-downloading").to_owned())
         }
@@ -283,8 +286,8 @@ fn draw_card(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
     if let Some(FormKind::Transfer(form)) = app.overlays.form_dialog.as_ref().map(|d| &d.kind) {
         let block = layout.message;
         let line = |i: usize| {
-            let y = block.y + i as f32 * crate::layout::QUESTION_LINE_H;
-            Rect::new(block.x, y, block.w, crate::layout::QUESTION_LINE_H)
+            let y = block.y + i as f32 * crow_layout::QUESTION_LINE_H;
+            Rect::new(block.x, y, block.w, crow_layout::QUESTION_LINE_H)
         };
         let preview = form.commits.as_ref();
         let subjects = preview.map_or(&[][..], |p| p.subjects.as_slice());
@@ -425,15 +428,29 @@ fn draw_question(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
         hover,
     );
     let enabled = plan.enabled && !running;
-    draw_action(
-        app,
-        frame,
-        layout.confirm,
-        plan.confirm,
-        true,
-        enabled,
-        hover,
-    );
+    match app.remote_download_progress().filter(|_| running) {
+        Some(percent) => {
+            let text = t!("workspace-remote-dialog-downloading", percent = percent);
+            draw_progress_button(
+                app,
+                frame,
+                layout.confirm,
+                &text,
+                f32::from(percent) / 100.0,
+            );
+        }
+        None => {
+            draw_action(
+                app,
+                frame,
+                layout.confirm,
+                plan.confirm,
+                true,
+                enabled,
+                hover,
+            );
+        }
+    }
     let ring = match focus {
         DialogPart::Change => layout.choose,
         DialogPart::Cancel => Some(layout.cancel),
@@ -1029,7 +1046,7 @@ fn draw_error(app: &App, frame: &mut Frame<'_>, layout: &DialogLayout) {
     let x = area.x + 20.0;
     let width = (area.right() - x).max(0.0);
     let size = app.fonts.ui_small;
-    let lines = crate::layout::wrap_text(summary, width, |s| frame.measure(Font::ui(size), s));
+    let lines = crow_layout::wrap_text(summary, width, |s| frame.measure(Font::ui(size), s));
     let cy = center(link).1;
     let top = cy - QUESTION_LINE_H * lines.len().min(2) as f32 / 2.0;
     icons::error(

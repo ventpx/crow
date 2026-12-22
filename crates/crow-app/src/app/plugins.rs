@@ -19,6 +19,7 @@ mod choose;
 mod community;
 mod confirm;
 mod contributions;
+pub(in crate::app) use contributions::LoadedLocalization;
 pub(crate) mod dialogs;
 pub(in crate::app) mod discover;
 mod docs;
@@ -38,6 +39,15 @@ pub(in crate::app) mod problems;
 mod provides;
 mod reads;
 mod registry;
+
+/// 插件命令运行记录与机密缓存（独立于插件模块开关存续）。
+#[derive(Default)]
+pub(crate) struct PluginRuntime {
+    /// 保存与命令触发的插件运行记录。
+    pub(crate) command_runs: save_commands::SaveCommands,
+    /// 插件机密设置是否已保存的缓存。
+    pub(crate) secrets: secrets::SecretCache,
+}
 pub(crate) mod requires;
 pub(crate) mod running;
 pub(crate) mod save_commands;
@@ -98,7 +108,8 @@ pub(in crate::app) use user_snippets::SnippetPlace;
 /// 不随界面语言变化的插件资源。
 #[derive(Debug, Default)]
 struct CatalogAssets {
-    themes: Vec<crate::theme::ThemeEntry>,
+    themes: Vec<crow_theme::ThemeEntry>,
+    localizations: Vec<contributions::LoadedLocalization>,
     syntax: syntax::CatalogSyntax,
     snippets: snippets::CatalogSnippets,
     icons: Vec<Option<interface::Icon>>,
@@ -757,6 +768,7 @@ impl App {
             self.settings.plugin_md_layout = None;
             self.sync_plugin_page();
         }
+        self.refresh_config_languages();
         let selected = self.settings.selected;
         let missing = match selected {
             Setting::Plugin(index) => index >= self.settings.listed.plugins,
@@ -850,16 +862,13 @@ impl App {
             == Some(&PluginStatus::On)
     }
 
-    fn plugin_details(
-        &self,
-        index: usize,
-    ) -> Option<(String, String, crate::layout::PluginPageRow)> {
+    fn plugin_details(&self, index: usize) -> Option<(String, String, crow_layout::PluginPageRow)> {
         let plugin = self.plugin_at(index)?;
         let current = *self.plugins.as_ref()?.on.get(index)?;
         let mut summary = vec![current.label().to_owned()];
         let mut details = Vec::new();
         let (update, check) = self.plugin_update_hint(plugin);
-        let mut page = crate::layout::PluginPageRow {
+        let mut page = crow_layout::PluginPageRow {
             update,
             name: plugin.name().to_owned(),
             status: current.label().to_owned(),
@@ -972,7 +981,7 @@ impl App {
                 pages.push(page);
             }
         }
-        let identity = |row: &crate::layout::PluginPageRow| (row.name.clone(), row.id.clone());
+        let identity = |row: &crow_layout::PluginPageRow| (row.name.clone(), row.id.clone());
         let listed = &mut self.settings.listed;
         // 插件增减时重新排列，只有开关状态改变时保持原有顺序。
         let changed =
@@ -1157,7 +1166,7 @@ impl App {
         let target = MenuTarget::Plugin(plugin.folder.clone());
         let layout = self.settings_layout();
         let anchor = if let Some(row) = layout.row(Setting::PluginHeader(index)) {
-            crate::layout::plugin_header_menu_rect(row)
+            crow_layout::plugin_header_menu_rect(row)
         } else if let Some(rect) = layout
             .plugin_split
             .as_ref()
@@ -1165,7 +1174,7 @@ impl App {
         {
             rect
         } else if let Some(row) = layout.row(Setting::Plugin(index)) {
-            crate::layout::plugin_row_menu_rect(row)
+            crow_layout::plugin_row_menu_rect(row)
         } else {
             return;
         };

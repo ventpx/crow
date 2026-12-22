@@ -19,6 +19,7 @@ use crate::text::emoji as sequence;
 use crate::FontKind;
 use crate::cache::{FastMap, FxHasher, Generations};
 use crate::text::FontStyle;
+use crate::text::feature::FontFeature;
 use crate::text::font::Face;
 use crate::text::glyphs::GlyphCache;
 use crate::text::glyphs::widening;
@@ -408,9 +409,10 @@ impl WordCache {
         shaper: &mut Shaper,
         face: &Face,
         settings: Settings,
+        extra: &[FontFeature],
         text: &str,
     ) -> Rc<RawShape> {
-        let mut shape = || shape_clusters(shaper, face, settings, 0.0, text);
+        let mut shape = || shape_clusters(shaper, face, settings, extra, 0.0, text);
         if text.len() > MAX_CACHED_WORD_BYTES {
             return Rc::new(shape());
         }
@@ -446,6 +448,7 @@ fn shape_clusters(
     shaper: &mut Shaper,
     face: &Face,
     settings: Settings,
+    extra: &[FontFeature],
     size: f32,
     text: &str,
 ) -> RawShape {
@@ -458,6 +461,7 @@ fn shape_clusters(
     shaper.shape(
         &face.at(settings.optical),
         settings,
+        extra,
         text,
         scale,
         |source, glyphs| {
@@ -927,19 +931,22 @@ impl GlyphCache {
             [Script::LATIN, Script::GREEK, Script::CYRILLIC].contains(script) || is_shared(*script);
         let ligatures = !(literal && self.fonts.monospaced(kind));
         let size = placement.size;
+        let features = self.fonts.feature_id(kind);
         let settings = Settings {
             slot,
             optical,
             script: *script,
             rtl,
             ligatures,
+            features,
         };
         let wider = size * widening(widen);
         if rtl
             || unicode::is_complex(*script)
             || (!source.is_ascii() && source.chars().any(needs_whole_piece))
         {
-            let fragment = shape_clusters(&mut self.shaper, face, settings, size, source);
+            let extra = self.fonts.feature_list(features);
+            let fragment = shape_clusters(&mut self.shaper, face, settings, extra, size, source);
             self.place_clusters(placement, &fragment, (range.start, slot, rtl), (1.0, wider));
         } else {
             let scale = if size == 0.0 {
@@ -950,7 +957,11 @@ impl GlyphCache {
             let individual = [Script::HAN, Script::HIRAGANA, Script::KATAKANA].contains(script);
             for (at, word) in words(source, individual) {
                 let face = self.fonts.face(slot).expect("the selected slot is loaded");
-                let fragment = self.lines.words.get(&mut self.shaper, face, settings, word);
+                let extra = self.fonts.feature_list(features);
+                let fragment = self
+                    .lines
+                    .words
+                    .get(&mut self.shaper, face, settings, extra, word);
                 let at = (range.start + at, slot, false);
                 self.place_clusters(placement, &fragment, at, (scale, wider));
             }

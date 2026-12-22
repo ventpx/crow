@@ -337,7 +337,7 @@ fn commit_view_commits_only_the_checked_files() {
 
 #[test]
 fn the_changes_list_has_keys_for_diff_source_and_rollback() {
-    use crate::keymap::{self, Action, Context, Lookup};
+    use crow_keymap::{Action, Context, Lookup};
     let Some((mut app, root)) = git_app("git-changes-keys", false) else {
         return;
     };
@@ -345,9 +345,9 @@ fn the_changes_list_has_keys_for_diff_source_and_rollback() {
     let before = std::fs::read_to_string(&main).unwrap();
     app.run_action(Action::ShowCommit);
     paint(&mut app);
-    let key = |action: Action| keymap::single_stroke(action, Context::Changes).unwrap();
-    let first = |context: Context, action: Action| match keymap::lookup(
-        &keymap::current(),
+    let key = |action: Action| crow_keymap::single_stroke(action, Context::Changes).unwrap();
+    let first = |context: Context, action: Action| match crow_keymap::lookup(
+        &crow_keymap::current(),
         key(action),
         None,
         context,

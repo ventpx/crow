@@ -570,7 +570,23 @@ fn without_a_sign_the_first_installed_tool_is_used() {
     );
 
     // 只安装了排在后面的工具：使用它，命令取自它的预设。
+    #[cfg(unix)]
     fake_tool(&bin, "ruff", "echo \"$@\" | tr ' ' '|'");
+    #[cfg(windows)]
+    {
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(
+            bin.join("ruff.cmd"),
+            concat!(
+                "@echo off\r\n",
+                "set \"args=%*\"\r\n",
+                "setlocal EnableDelayedExpansion\r\n",
+                "set args=!args:\"=!\r\n",
+                "echo !args: =^|!\r\n",
+            ),
+        )
+        .unwrap();
+    }
     let formatter = formatter(&bin);
     let resolved = formatter.resolve(&plan).unwrap();
     assert_eq!(resolved.auto, Some(("Ruff", None)));

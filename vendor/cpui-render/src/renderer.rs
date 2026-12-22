@@ -81,6 +81,16 @@ pub struct Renderer {
 #[derive(Clone)]
 pub struct FontSystem(pub(crate) Rc<RefCell<GlyphCache>>);
 
+/// Fonts loaded ahead of time, before creating the thread-local glyph cache.
+pub struct FontPreload(Fonts);
+
+impl FontPreload {
+    /// Loads the configured fonts, returning an error when no usable font is available.
+    pub fn new(fonts: &FontSet) -> Result<Self, Error> {
+        Fonts::load(fonts).map(Self)
+    }
+}
+
 impl FontSystem {
     /// Loads the fonts and weights in `fonts`; [`FontSet::default`] uses the platform's.
     ///
@@ -103,8 +113,12 @@ impl FontSystem {
     /// # }
     /// ```
     pub fn new(fonts: &FontSet) -> Result<FontSystem, Error> {
-        let glyphs = GlyphCache::new(Fonts::load(fonts)?);
-        Ok(FontSystem(Rc::new(RefCell::new(glyphs))))
+        FontPreload::new(fonts).map(Self::from_preload)
+    }
+
+    /// Creates the cache on the drawing thread with previously loaded fonts.
+    pub fn from_preload(preload: FontPreload) -> Self {
+        Self(Rc::new(RefCell::new(GlyphCache::new(preload.0))))
     }
 
     /// Returns the metrics of `font`, in logical pixels.

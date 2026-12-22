@@ -73,7 +73,7 @@ impl App {
         if !self.settings.open {
             return;
         }
-        let about = self.settings.selected.page() == crate::layout::SettingsPage::About
+        let about = self.settings.selected.page() == crow_layout::SettingsPage::About
             && !self.settings_searching();
         if !about {
             self.settings.logo_played = false;
@@ -110,7 +110,7 @@ impl App {
         }
         let url = match setting {
             Setting::PluginRequired(..) => self.plugin_required_url(setting),
-            _ => crate::layout::about_link(setting),
+            _ => crow_layout::about_link(setting),
         };
         let Some(url) = url else {
             return;

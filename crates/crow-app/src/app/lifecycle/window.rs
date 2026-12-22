@@ -52,7 +52,7 @@ impl App {
         if self.settings.hover.take().is_some() {
             self.request_redraw();
         }
-        self.dismiss_lsp_hover();
+        self.dismiss_pointer_hover();
         self.overlays.tooltip.lsp_dismissed = false;
         if self.tabs.width_lock.take().is_some() || self.preview.markdown.drag.clear_hover() {
             self.request_redraw();
@@ -117,6 +117,8 @@ impl App {
             return;
         }
         if let Some(window) = &self.window.handle {
+            #[cfg(all(unix, not(target_os = "macos")))]
+            crate::x11::xim::close(window);
             window.set_visible(false);
         }
     }
@@ -172,8 +174,13 @@ impl App {
     /// 最小化时暂停显示链接：Windows 上显示链接仍随合成器的刷新回调，最小化期间不绘制，没有
     /// 一帧会将其暂停。
     pub(super) fn note_minimized(&mut self) -> bool {
-        let size = (self.window.handle.as_ref()).map(|window| window.inner_size());
-        self.window.minimized = size.is_some_and(|size| size.width == 0 || size.height == 0);
+        // Windows 上最小化的窗口内容区可能不为 0，按系统报告的状态判断。
+        self.window.minimized = self.window.handle.as_ref().is_some_and(|window| {
+            let size = window.inner_size();
+            size.width == 0
+                || size.height == 0
+                || (cfg!(windows) && window.is_minimized() == Some(true))
+        });
         #[cfg(any(target_os = "macos", windows))]
         if self.window.minimized
             && let Some(link) = &mut self.frame.display_link
@@ -565,7 +572,13 @@ impl App {
     /// 返回是否画成。
     pub(in crate::app) fn draw_scrolled(&mut self, renderer: &mut FrameRenderer) -> bool {
         let scrolled = self.begin_scroll_frame();
+        let damage = std::mem::replace(
+            &mut self.frame.incremental.damage,
+            super::damage::FrameDamage::Full,
+        );
+        self.frame.incremental.partial = self.begin_frame_damage(renderer, damage);
         let drawn = renderer.draw(|frame| view::draw(self, frame));
+        self.end_frame_damage();
         self.end_scroll_frame(scrolled);
         drawn
     }
@@ -911,6 +924,9 @@ pub struct WindowState {
     /// 最近一次写入 PRIMARY 选区的选区（见 `App::share_primary_selection`）；尚未写入时为 `None`。
     #[cfg(target_os = "linux")]
     pub(in crate::app) primary: Option<crate::app::selected::Picked>,
+    /// 当前正在显示的桌面门户文件对话框（见 `App::pick`）：防重入并保持 Wayland 导出标识存活。
+    #[cfg(all(unix, not(target_os = "macos")))]
+    pub(in crate::app) file_dialog: Option<crate::portal::ParentWindow>,
     /// 窗口是否仍处于启动时的遮蔽状态（见 `crate::windows::show_cloaked`）；第一帧提交后解除。
     #[cfg(windows)]
     pub(in crate::app) cloaked: bool,
@@ -953,6 +969,8 @@ impl Default for WindowState {
             published: None,
             #[cfg(target_os = "linux")]
             primary: None,
+            #[cfg(all(unix, not(target_os = "macos")))]
+            file_dialog: None,
             #[cfg(windows)]
             cloaked: false,
             fullscreen: false,

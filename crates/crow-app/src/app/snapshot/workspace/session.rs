@@ -384,7 +384,9 @@ fn a_second_crow_on_the_same_folder_leaves_the_first_ones_backups_alone() {
     second.load_at_launch(Vec::new());
     second.poll_loads();
     second.run(Command::Insert("第二个 ".into()));
-    back_up_now(&mut second);
+    let due = second.backup_tick(Instant::now()).unwrap();
+    let retry = second.backup_tick(due);
+    assert!(retry.is_some_and(|at| at > due));
     second.save_active();
     back_up_now(&mut second);
     let backups = crow_editor::backup::Backups::new(&root, first.editor.root());

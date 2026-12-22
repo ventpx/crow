@@ -17,6 +17,7 @@ use crate::{Color, FillRule, Font, FontKind, Path, Rect, StrokeStyle, TextAntial
 mod cells;
 mod effects;
 
+pub use cells::CellSpan;
 pub use effects::{Capture, ColorStop, GradientShape};
 
 /// Records a frame's GPU draw commands with its fonts, coverage settings and clip.
@@ -65,6 +66,12 @@ pub struct Frame<'a> {
 }
 
 impl Frame<'_> {
+    /// The GPU compares complete scenes to detect changed tiles after recording.
+    /// Every visible item must be recorded even for a blink-only redraw.
+    pub fn damaged(&self, rect: Rect) -> bool {
+        !self.clip(rect).is_empty()
+    }
+
     /// Returns the canvas bounds in logical pixels, origin top left (the whole window on screen).
     ///
     /// # Examples

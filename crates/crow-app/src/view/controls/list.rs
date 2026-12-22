@@ -34,7 +34,7 @@ pub(in crate::view) fn tree_slots(
     let mut after = row_window(scroll + hidden, area.h, TREE_ROW, count);
     after.start = after.start.max(end);
     before.chain(after).map(move |index| {
-        let (row, clip) = crate::layout::tree_row_slot(area, scroll, index, block, hidden);
+        let (row, clip) = crow_layout::tree_row_slot(area, scroll, index, block, hidden);
         (index, row, clip)
     })
 }
@@ -112,8 +112,7 @@ mod tests {
                     };
                     let all: Vec<_> = (0..count)
                         .filter(|&i| {
-                            let (r, c) =
-                                crate::layout::tree_row_slot(area, scroll, i, block, hidden);
+                            let (r, c) = crow_layout::tree_row_slot(area, scroll, i, block, hidden);
                             visible(r, c)
                         })
                         .collect();

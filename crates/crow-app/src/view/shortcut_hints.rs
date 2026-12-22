@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::app::Guide;
-use crate::keymap::Os;
+use crow_keymap::Os;
 
 pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
     let Some(layout) = app.shortcut_hint_layout() else {

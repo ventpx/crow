@@ -110,7 +110,7 @@ fn a_split_terminal_tab_shows_its_terminals_side_by_side() {
     let wanted = app.terminal.want.len();
     app.run_menu_command(MenuCommand::SplitTerminal(Axis::Row));
     // 再拆一次：两个请求各记着要加进的标签。
-    app.run_action(crate::keymap::Action::SplitTerminal);
+    app.run_action(crow_keymap::Action::SplitTerminal);
     assert_eq!(app.terminal.want.len(), wanted + 2);
     assert_eq!(
         app.terminal.want_into[wanted..],
@@ -137,7 +137,7 @@ fn a_split_terminal_tab_shows_its_terminals_side_by_side() {
 
     click(&mut app, (whole.x + 30.0, card.bottom() - 30.0));
     assert_eq!(app.terminal.tab().unwrap().id, first);
-    app.run_action(crate::keymap::Action::NextTerminalPane);
+    app.run_action(crow_keymap::Action::NextTerminalPane);
     assert_eq!(app.terminal.tab().unwrap().id, 99);
 
     app.save_session();
@@ -146,7 +146,7 @@ fn a_split_terminal_tab_shows_its_terminals_side_by_side() {
     assert_eq!(session.terminal.unwrap().tabs.len(), 2);
 
     // ⌘W 只关前台的那个终端，标签留着。
-    app.run_action(crate::keymap::Action::CloseTerminal);
+    app.run_action(crow_keymap::Action::CloseTerminal);
     let tab = app.terminal.tab().unwrap();
     assert_eq!((tab.id, tab.pane_count()), (first, 1));
 

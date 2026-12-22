@@ -90,9 +90,9 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::ViewCommunityReadme => t!("settings-plugin-community-readme"),
         MenuCommand::ViewCommunityOverview => t!("settings-plugin-community-overview"),
         MenuCommand::UpdatePluginFromGit => t!("settings-plugin-update-git"),
-        MenuCommand::ViewPluginOverview => crate::layout::PluginDoc::Overview.label(),
-        MenuCommand::ViewPluginReadme => crate::layout::PluginDoc::Readme.label(),
-        MenuCommand::ViewPluginChangelog => crate::layout::PluginDoc::Changelog.label(),
+        MenuCommand::ViewPluginOverview => crow_layout::PluginDoc::Overview.label(),
+        MenuCommand::ViewPluginReadme => crow_layout::PluginDoc::Readme.label(),
+        MenuCommand::ViewPluginChangelog => crow_layout::PluginDoc::Changelog.label(),
         MenuCommand::OpenPluginFolder => t!("settings-plugin-open-folder"),
         MenuCommand::RemovePlugin => t!("settings-plugin-remove"),
         MenuCommand::ImportThemeFile => t!("theme-import-file"),
@@ -127,6 +127,7 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         | MenuCommand::CompareWithTab(_)
         | MenuCommand::LatexProblem(_)
         | MenuCommand::RunSelect(_)
+        | MenuCommand::DebugSelect(_)
         | MenuCommand::NewTerminalShell(_)
         | MenuCommand::NewEditorTerminalShell(_)
         | MenuCommand::OpenRecentFile(_)
@@ -142,13 +143,13 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::ProxyMode(ProxyMode::Environment) => t!("settings-proxy-environment"),
         MenuCommand::ProxyMode(ProxyMode::Custom) => t!("settings-proxy-custom"),
         MenuCommand::SplitPreviewPosition(position) => {
-            crate::layout::split_preview_position_label(position)
+            crow_layout::split_preview_position_label(position)
         }
-        MenuCommand::OutlinePosition(position) => crate::layout::outline_position_label(position),
+        MenuCommand::OutlinePosition(position) => crow_layout::outline_position_label(position),
         MenuCommand::NotificationPosition(position) => {
-            crate::layout::notification_position_label(position)
+            crow_layout::notification_position_label(position)
         }
-        MenuCommand::MoveOutline(position) => crate::layout::outline_move_label(position),
+        MenuCommand::MoveOutline(position) => crow_layout::outline_move_label(position),
         MenuCommand::MoveAuxTabs(true) => t!("workspace-aux-move-right"),
         MenuCommand::MoveAuxTabs(false) => t!("workspace-aux-move-bottom"),
         MenuCommand::TerminalPosition(false) => t!("settings-terminal-position-bottom"),
@@ -157,13 +158,13 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::TerminalTabPosition(true) => t!("settings-terminal-tab-position-right"),
         MenuCommand::OptionAsMeta(i) => crow_config::OptionAsMeta::ALL
             .get(i)
-            .map_or("", |&choice| crate::layout::option_as_meta_label(choice)),
+            .map_or("", |&choice| crow_layout::option_as_meta_label(choice)),
         MenuCommand::RightClick(i) => crow_config::TerminalRightClick::ALL
             .get(i)
-            .map_or("", |&choice| crate::layout::right_click_label(choice)),
+            .map_or("", |&choice| crow_layout::right_click_label(choice)),
         MenuCommand::TerminalTheme(i) => crow_config::ThemeChoice::ALL
             .get(i)
-            .map_or("", |&choice| crate::layout::terminal_theme_label(choice)),
+            .map_or("", |&choice| crow_layout::terminal_theme_label(choice)),
         MenuCommand::OutlineItem(_) | MenuCommand::OutlineEmpty => "",
         MenuCommand::NewWorktree => t!("menu-new-worktree"),
         MenuCommand::LocationThisWindow => t!("git-location-this-window"),
@@ -286,8 +287,9 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::EmptySearchHistory => t!("workspace-find-history-empty"),
         MenuCommand::NewEditorTerminal => t!("cmd-new-terminal"),
         MenuCommand::NewSshTerminal => t!("cmd-new-ssh-terminal"),
-        MenuCommand::SplitTerminal(Axis::Row) => t!("cmd-split-terminal-right"),
-        MenuCommand::SplitTerminal(Axis::Column) => t!("cmd-split-terminal-down"),
+        MenuCommand::SplitTerminal(None) => t!("cmd-split-terminal"),
+        MenuCommand::SplitTerminal(Some(Axis::Row)) => t!("cmd-split-terminal-right"),
+        MenuCommand::SplitTerminal(Some(Axis::Column)) => t!("cmd-split-terminal-down"),
         MenuCommand::MoveTerminalRight => t!("menu-terminal-move-right"),
         MenuCommand::MoveTerminalDown => t!("menu-terminal-move-down"),
         MenuCommand::MoveTerminalToDock(true) => t!("menu-terminal-move-to-right-panel"),
@@ -331,56 +333,54 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         }
         MenuCommand::BracketGuides(_, i) => crow_config::BracketGuides::ALL
             .get(i)
-            .map_or("", |&choice| crate::layout::bracket_guides_label(choice)),
+            .map_or("", |&choice| crow_layout::bracket_guides_label(choice)),
         MenuCommand::Whitespace(i) => crow_config::RenderWhitespace::ALL
             .get(i)
-            .map_or("", |&choice| crate::layout::whitespace_label(choice)),
+            .map_or("", |&choice| crow_layout::whitespace_label(choice)),
         MenuCommand::VimClipboard(i) => crow_config::VimClipboard::ALL
             .get(i)
-            .map_or("", |&choice| crate::layout::vim_clipboard_label(choice)),
-        MenuCommand::VimKeyOwner(vim) => crate::layout::vim_key_owner_label(vim),
+            .map_or("", |&choice| crow_layout::vim_clipboard_label(choice)),
+        MenuCommand::VimKeyOwner(vim) => crow_layout::vim_key_owner_label(vim),
         MenuCommand::OpenWorktree(i) => crow_config::WorktreeOpen::ALL
             .get(i)
-            .map_or("", |&choice| crate::layout::open_worktree_label(choice)),
+            .map_or("", |&choice| crow_layout::open_worktree_label(choice)),
         MenuCommand::StartupView(i) => crow_config::StartupView::ALL
             .get(i)
-            .map_or("", |&choice| crate::layout::startup_view_label(choice)),
+            .map_or("", |&choice| crow_layout::startup_view_label(choice)),
         MenuCommand::PullMode(i) => crow_config::PullMode::ALL
             .get(i)
-            .map_or("", |&choice| crate::layout::pull_mode_label(choice)),
+            .map_or("", |&choice| crow_layout::pull_mode_label(choice)),
         MenuCommand::AiProtocol(i) => {
             (crow_config::AiProtocol::ALL.get(i)).map_or("", |&choice| choice.name())
         }
         MenuCommand::LogPlacement(i) => crow_config::LogPlacement::ALL
             .get(i)
-            .map_or("", |&choice| crate::layout::log_placement_label(choice)),
+            .map_or("", |&choice| crow_layout::log_placement_label(choice)),
         MenuCommand::SearchStyle(i) => crow_config::SearchStyle::ALL
             .get(i)
-            .map_or("", |&choice| crate::layout::search_style_label(choice)),
-        MenuCommand::OpenFolderIn(i) => crate::layout::OPEN_FOLDER_CHOICES
+            .map_or("", |&choice| crow_layout::search_style_label(choice)),
+        MenuCommand::OpenFolderIn(i) => crow_layout::OPEN_FOLDER_CHOICES
             .get(i)
-            .map_or("", |&choice| crate::layout::open_folder_label(choice)),
+            .map_or("", |&choice| crow_layout::open_folder_label(choice)),
         MenuCommand::DropFolder(i) => crow_config::FolderDrop::ALL
             .get(i)
-            .map_or("", |&choice| crate::layout::drop_folder_label(choice)),
+            .map_or("", |&choice| crow_layout::drop_folder_label(choice)),
         MenuCommand::TreeSortOrder(i) => crow_config::TreeSortOrder::ALL
             .get(i)
-            .map_or("", |&choice| crate::layout::tree_sort_order_label(choice)),
+            .map_or("", |&choice| crow_layout::tree_sort_order_label(choice)),
         MenuCommand::AutoSave(i) => crow_config::AutoSave::ALL
             .get(i)
-            .map_or("", |&choice| crate::layout::auto_save_label(choice)),
+            .map_or("", |&choice| crow_layout::auto_save_label(choice)),
         MenuCommand::PathSeparator(i) => crow_config::PathSeparator::ALL
             .get(i)
-            .map_or("", |&choice| crate::layout::path_separator_label(choice)),
+            .map_or("", |&choice| crow_layout::path_separator_label(choice)),
         MenuCommand::CursorStyle(i) => crow_config::CursorStyle::ALL
             .get(i)
-            .map_or("", |&choice| crate::layout::cursor_style_label(choice)),
+            .map_or("", |&choice| crow_layout::cursor_style_label(choice)),
         MenuCommand::SmoothCaret(i) => crow_config::SmoothCaret::ALL
             .get(i)
-            .map_or("", |&choice| crate::layout::smooth_caret_label(choice)),
-        MenuCommand::Locale(i) => crow_i18n::LocaleChoice::ALL
-            .get(i)
-            .map_or("", |&choice| crate::layout::locale_label(choice)),
+            .map_or("", |&choice| crow_layout::smooth_caret_label(choice)),
+        MenuCommand::Locale(_) => "",
         MenuCommand::FontDefault => t!("settings-font-default"),
         MenuCommand::Font(i) | MenuCommand::FallbackFont(i) => cpui_render::installed_fonts()
             .get(i)
@@ -405,10 +405,10 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         },
         MenuCommand::TextWidth(i) => crow_config::TextWidth::ALL
             .get(i)
-            .map_or("", |&choice| crate::layout::text_width_label(choice)),
+            .map_or("", |&choice| crow_layout::text_width_label(choice)),
         MenuCommand::BackgroundFit(i) => crow_config::BackgroundFit::ALL
             .get(i)
-            .map_or("", |&choice| crate::layout::background_fit_label(choice)),
+            .map_or("", |&choice| crow_layout::background_fit_label(choice)),
         MenuCommand::OpenFolder => t!("cmd-open-folder"),
         MenuCommand::OpenWslFolder(i) => crate::system::wsl_distributions()
             .get(i)
@@ -432,11 +432,14 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::PortRetry(_) => t!("workspace-port-retry"),
         MenuCommand::PortForget(_) => t!("workspace-port-forget"),
         MenuCommand::GoToDefinition => t!("cmd-go-to-definition"),
+        MenuCommand::GoToDefinitionBeside => t!("cmd-go-to-definition-beside"),
         MenuCommand::LspNavigate(kind) => navigation_action(kind).title(),
         MenuCommand::OpenLink => t!("cmd-open-link"),
         MenuCommand::FindReferences => t!("cmd-find-references"),
+        MenuCommand::FindInFiles => t!("cmd-find-in-files"),
         MenuCommand::AddBookmark => t!("menu-add-bookmark"),
         MenuCommand::RemoveBookmark => t!("menu-remove-bookmark"),
+        MenuCommand::ToggleBreakpoint => t!("cmd-toggle-breakpoint"),
         MenuCommand::ListBookmarks => t!("cmd-list-bookmarks"),
         MenuCommand::Format => t!("cmd-format"),
         MenuCommand::CompareWithClipboard => t!("menu-compare-with-clipboard"),

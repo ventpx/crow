@@ -213,7 +213,7 @@ fn terminal_runs_a_command_in_the_login_shell() {
     // 新窗格中的真实 PTY 收到该窗格的行列数，原标签中的 shell 仍然可用。
     let second = app.terminal.tab().unwrap().id;
     let whole = app.terminal_size();
-    app.run_action(crate::keymap::Action::SplitTerminalDown);
+    app.run_action(crow_keymap::Action::SplitTerminalDown);
     wait(&mut app, &|app| {
         app.terminal.tab().is_some_and(|tab| {
             tab.pane_count() == 2 && tab.rows.len() == usize::from(app.terminal_size().rows)

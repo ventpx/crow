@@ -138,7 +138,7 @@ fn draw_gif_toolbar(app: &mut App, frame: &mut Frame<'_>, area: Rect, playing: b
     app.hits.gif_toggle = button.intersect(area);
     let hovered = app.pointer.hover == Hover::GifToggle;
     if hovered {
-        frame.rect_clipped(button, crate::theme::RADIUS_POPUP - 4.0, p.hover, area);
+        frame.rect_clipped(button, crow_theme::RADIUS_POPUP - 4.0, p.hover, area);
     }
     let icon = if playing {
         crate::icons::pause

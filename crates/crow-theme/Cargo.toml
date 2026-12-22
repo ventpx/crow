@@ -1,0 +1,21 @@
+[package]
+name = "crow-theme"
+description = "界面配色、文件类型图标记号、尺寸常量与 VS Code 主题导入。"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+cpui-render.workspace = true
+roxmltree.workspace = true
+crow-backend.workspace = true
+crow-config.workspace = true
+crow-core.workspace = true
+crow-i18n.workspace = true
+crow-syntax.workspace = true
+
+[lints]
+workspace = true

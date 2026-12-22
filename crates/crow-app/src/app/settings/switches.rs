@@ -15,6 +15,7 @@ impl App {
             Setting::FixOnSave => self.config.fix_on_save == Some(true),
             Setting::LspAutoStart => self.config.lsp_auto_start == Some(true),
             Setting::LspInlayHints => self.lsp_inlays_enabled(),
+            Setting::LspProblems => self.config.lsp_problems == Some(true),
             Setting::HotExit => self.config.hot_exit != Some(false),
             Setting::CloseWithoutSaving => self.config.close_without_saving == Some(true),
             Setting::ConfirmClose => self.config.confirm_close == Some(true),
@@ -117,6 +118,7 @@ impl App {
             Setting::RemoteModule => self.remote_enabled(),
             Setting::LspModule => self.lsp_enabled(),
             Setting::PluginsModule => self.plugins_enabled(),
+            Setting::DebugModule => self.debug_enabled(),
             Setting::PluginCheckUpdates => self.config.plugins_check_updates != Some(false),
             Setting::Plugin(index) | Setting::PluginHeader(index) => self.plugin_on(index),
             Setting::PluginValue(..) => {
@@ -175,6 +177,10 @@ impl App {
             Setting::LspInlayHints => {
                 self.config.lsp_inlay_hints = Some(on);
                 self.lsp_inlays_changed();
+            }
+            Setting::LspProblems => {
+                self.config.lsp_problems = Some(on);
+                self.sync_problems_tab();
             }
             Setting::HotExit => self.config.hot_exit = Some(on),
             Setting::CloseWithoutSaving => self.config.close_without_saving = Some(on),
@@ -301,10 +307,23 @@ impl App {
             Setting::GitAutoFetch => self.config.git_auto_fetch = Some(on),
             Setting::GitLogAllBranches => self.config.git_log_all_branches = Some(on),
             Setting::GitGenerateCommitMessage => self.config.git_generate_commit_message = Some(on),
-            Setting::TerminalModule => self.config.terminal_enabled = Some(on),
+            Setting::TerminalModule => {
+                self.config.terminal_enabled = Some(on);
+                // 调试在终端中运行程序，终端关闭时一并关闭。
+                if !on && self.config.debug_enabled.is_some() {
+                    self.config.debug_enabled = Some(false);
+                }
+            }
             Setting::RemoteModule => self.config.remote_enabled = Some(on),
             Setting::LspModule => self.config.lsp_enabled = Some(on),
             Setting::PluginsModule => self.config.plugins_enabled = Some(on),
+            Setting::DebugModule => {
+                self.config.debug_enabled = Some(on);
+                if on && !self.terminal_enabled() {
+                    self.config.terminal_enabled = Some(true);
+                    self.reload_run_configs();
+                }
+            }
             Setting::PluginCheckUpdates => self.config.plugins_check_updates = Some(on),
             Setting::Plugin(index) | Setting::PluginHeader(index) => {
                 return self.set_plugin(index, on);
@@ -450,6 +469,9 @@ impl App {
                 self.stop_terminal();
             }
             self.reload_run_configs();
+        }
+        if matches!(setting, Setting::TerminalModule | Setting::DebugModule) {
+            self.debug_module_changed();
         }
         if matches!(
             setting,

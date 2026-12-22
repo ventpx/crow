@@ -41,7 +41,7 @@ fn settings_window_header_clears_window_controls() {
     shoot_if_asked(&mut app, "settings-window-plugins");
     let layout = app.settings_layout();
     let tools = layout.row(Setting::InstallPlugin).unwrap();
-    let search = crate::layout::plugin_search_rect(tools);
+    let search = crow_layout::plugin_search_rect(tools);
     assert_eq!(app.window_control_rects().count(), 3);
     let items = [keys.search, keys.record, search, tools.control];
     let end = app.layout.controls.x - 8.0;
@@ -88,7 +88,7 @@ fn remote_settings_page_shows_global_defaults_and_host_overrides() {
 
 #[test]
 fn palette_shortcuts_outline_toggle_and_open_global_config() {
-    use crate::keymap::Action;
+    use crow_keymap::Action;
 
     let dir = search_folder("keymap-commands-preview");
     let config_path = dir.join("config.json");
@@ -118,7 +118,7 @@ fn palette_shortcuts_outline_toggle_and_open_global_config() {
     assert_eq!(app.settings.selected.page(), SettingsPage::Keys);
     assert_eq!(
         app.settings.key_edit.as_ref().map(|e| e.row),
-        Some(crate::keymap::RowId::Action(Action::CollapseAllFolders))
+        Some(crow_keymap::RowId::Action(Action::CollapseAllFolders))
     );
     shoot_if_asked(&mut app, "settings-keys-jump-light");
 
@@ -147,7 +147,7 @@ fn about_logo_has_rounded_corners_during_and_after_its_animation() {
         app.settings.motion = None;
         let layout = app.settings_layout();
         let row = layout.row(Setting::Version).unwrap();
-        let logo = crate::layout::ProductParts::new(row.row).logo;
+        let logo = crow_layout::ProductParts::new(row.row).logo;
         let midway = Clock::stopped(LOGO_BUILD, LOGO_BUILD / 2);
         for (phase, clock) in [("animated", Some((midway, 0.0))), ("static", None)] {
             app.motion.about_logo = clock;

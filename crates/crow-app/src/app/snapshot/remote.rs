@@ -10,7 +10,7 @@ use crow_backend::remote;
 
 use super::*;
 use crate::app::git::form::FormKind;
-use crate::keymap::Action;
+use crow_keymap::Action;
 use crow_pty::protocol::Modes;
 
 mod project;
@@ -134,7 +134,7 @@ fn a_folder_on_a_connected_host_opens_as_the_workspace() {
     app.open_connect_dialog("crow-test.invalid", "65536", false);
     let plan = app.form_plan(app.overlays.form_dialog.as_ref().unwrap());
     assert!(!plan.enabled);
-    assert_eq!(plan.problem_in, Some(crate::layout::DialogPart::Second));
+    assert_eq!(plan.problem_in, Some(crow_layout::DialogPart::Second));
     // 连接失败：对话框留着，原因写在里面，改了可以再连。（测试环境中没有可上传的服务程序。）
     app.open_connect_dialog("crow-test.invalid", "22022", true);
     let (enabled, problem, error) = dialog(&app);
@@ -471,7 +471,7 @@ fn a_folder_on_a_connected_host_opens_as_the_workspace() {
     app.key_file_picked(&key);
     let dialog = app.overlays.form_dialog.as_ref().unwrap();
     assert_eq!(dialog.third.text(), key.to_str().unwrap());
-    assert_eq!(dialog.focus, crate::layout::DialogPart::Third);
+    assert_eq!(dialog.focus, crow_layout::DialogPart::Third);
     assert!(
         app.form_plan(app.overlays.form_dialog.as_ref().unwrap())
             .enabled

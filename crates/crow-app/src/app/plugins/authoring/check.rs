@@ -1,7 +1,7 @@
 //! `crow plugin check`：按开发插件的加载过程读取插件目录，列出每个问题的文件、位置和严重程度。
 //!
-//! 清单的问题由清单检查定位到键或值。语言文件、主题、词法定义、代码片段和图标由加载时使用的
-//! 函数读取，问题说明中带有文件和行号时拆出作为位置。
+//! 清单的问题由清单检查定位到键或值。语言文件、界面语言包、主题、词法定义、代码片段和
+//! 图标由加载时使用的函数读取，问题说明中带有文件和行号时拆出作为位置。
 //!
 //! 仓库根目录和 `plugins/` 目录使用与安装相同的目录发现规则，逐个检查其中的插件。
 //! 每个插件的问题写在注明其目录的一行之下，最后写出全部插件的汇总。
@@ -15,13 +15,14 @@ use crow_config::plugin::Plugin;
 use crow_config::plugin::authoring::{self, MANIFEST_FILE, Problem};
 use crow_i18n::{Locale, t};
 
+use super::super::contributions::load_plugin_localization;
 use super::super::docs::{MAX_OVERVIEW_BYTES, is_overview_name};
 use super::super::snippets::CatalogSnippets;
 use super::super::sources::plugin_folders;
 use super::super::syntax::CatalogSyntax;
 use super::super::{interface, locales};
 use super::{EXIT_FAILED, EXIT_OK, EXIT_UNREADABLE};
-use crate::theme::ThemeEntry;
+use crow_theme::ThemeEntry;
 
 /// 一个问题。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -352,6 +353,15 @@ fn load_files(
         }
     }
 
+    for loc in &plugin.localizations {
+        if missing.contains(loc.path.to_string_lossy().as_ref()) {
+            continue;
+        }
+        if let Err(error) = load_plugin_localization(&root, loc) {
+            report.push(MANIFEST_FILE, None, true, error);
+        }
+    }
+
     let syntax = CatalogSyntax::load(&root, plugin);
     let compiled = syntax.check();
     plugin.problems.extend(compiled);
@@ -377,6 +387,7 @@ pub(super) fn referenced(plugin: &Plugin) -> Vec<&Path> {
         .iter()
         .filter_map(|spec| spec.grammar.as_ref()?.as_deref().ok());
     let mut files: Vec<&Path> = (plugin.themes.iter().map(PathBuf::as_path))
+        .chain(plugin.localizations.iter().map(|spec| spec.path.as_path()))
         .chain(grammars)
         .chain(plugin.grammar_fragments.iter().map(PathBuf::as_path))
         .chain(plugin.snippets.iter().map(|spec| spec.path.as_path()))

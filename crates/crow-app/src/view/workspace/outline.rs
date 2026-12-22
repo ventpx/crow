@@ -15,7 +15,7 @@ use crow_i18n::t;
 use super::*;
 use crate::app::{Focus, OUTLINE_GAP, OUTLINE_TOP, OutlineTarget, outline_has_children};
 use crate::icons::SymbolGlyph;
-use crate::theme::{BUTTON_SMALL, TREE_INDENT};
+use crow_theme::{BUTTON_SMALL, TREE_INDENT};
 
 /// 第一级箭头的中心离标题行底色左边的距离（逻辑像素），与文件树第一级目录的箭头同一列。
 const ARROW: f32 = 10.0;
@@ -138,7 +138,7 @@ fn draw_fold_glyph(app: &App, frame: &mut Frame<'_>, button: Rect, color: Color,
 /// 绘制列表中露出的各行，并记下每行和行首箭头的位置。
 ///
 /// 每行的几何与文件树相同（缩进、参考线、箭头、图标和名字各列对齐，见 `draw_tree_entry`）；
-/// 下级正在展开或收起时按 [`crate::layout::tree_row_slot`] 排布：那一段只露出一部分，下面的行随之移动。
+/// 下级正在展开或收起时按 [`crow_layout::tree_row_slot`] 排布：那一段只露出一部分，下面的行随之移动。
 fn draw_rows(
     app: &mut App,
     frame: &mut Frame<'_>,

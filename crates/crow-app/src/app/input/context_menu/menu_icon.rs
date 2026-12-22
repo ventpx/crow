@@ -68,7 +68,7 @@ impl App {
                     MenuCommand::UseLanguage(i) => self.editor.languages().get(i).copied()?,
                     _ => crow_syntax::detect(""),
                 };
-                let (glyph, colors) = crate::theme::language_kind(language);
+                let (glyph, colors) = crow_theme::language_kind(language);
                 Some(MenuIcon::File(glyph, colors))
             }
             MenuCommand::PluginContribution(i) => self.plugin_menu_icon(i).map(MenuIcon::Stroke),

@@ -33,7 +33,7 @@ use crate::app::{App, UserEvent, font_set};
 use crate::bench::Bench;
 use crate::cli::Target;
 use crate::instance::{AppLock, Listener};
-use crate::theme::Themes;
+use crow_theme::Themes;
 use quit::Quitting;
 
 /// 窗口在本进程里的编号：建 [`App`] 时就定下（那时系统窗口还没建，没有 [`WindowId`]），
@@ -97,13 +97,13 @@ pub enum SettingsTarget {
     /// 打开设置（如已打开则切到前台）。
     Default,
     /// 打开并切到指定分类页。
-    Page(crate::layout::SettingsPage),
+    Page(crow_layout::SettingsPage),
     /// 打开并定位到指定设置项。
-    Setting(crate::layout::Setting),
+    Setting(crow_layout::Setting),
     /// 打开并切到指定插件详情页。
     Plugin(usize),
     /// 打开「快捷键」页并直接开始编辑指定命令的快捷键。
-    Shortcut(crate::keymap::RowId),
+    Shortcut(crow_keymap::RowId),
 }
 
 /// 窗口要本层代做的事：新建窗口、切换到其他窗口等窗口自身无法完成的操作，先记录下来，
@@ -1380,7 +1380,24 @@ impl ApplicationHandler<Envelope> for Crow {
                 }
             }
             UserEvent::UpdateState(state) => {
+                let failed = match &state {
+                    UpdateState::InstallFailed(error) => Some(error.clone()),
+                    _ => None,
+                };
+                let already_failed = matches!(
+                    *self.shared.update_state.borrow(),
+                    UpdateState::InstallFailed(_)
+                );
                 *self.shared.update_state.borrow_mut() = state;
+                if let Some(error) = failed
+                    && !already_failed
+                    && let Some(app) = self.active_editor_key().and_then(|key| self.by_key(key))
+                {
+                    app.notify(
+                        crate::app::NoticeKind::Error,
+                        crow_i18n::t!("settings-updates-install-failed", error = error.as_str()),
+                    );
+                }
                 for slot in &mut self.windows {
                     slot.app.request_redraw();
                 }
@@ -1430,7 +1447,12 @@ impl ApplicationHandler<Envelope> for Crow {
                     crate::macos::check_for_updates(false);
                 }
                 #[cfg(not(target_os = "macos"))]
-                if on {
+                if on
+                    && !matches!(
+                        *self.shared.update_state.borrow(),
+                        UpdateState::InstallFailed(_)
+                    )
+                {
                     crate::updates::check();
                 }
             }

@@ -129,7 +129,7 @@ pub(super) fn collect(root: &Path, limit: usize, cancel: &AtomicBool) -> Files {
 /// 列出 `dir`（相对路径）中不被忽略的文件和目录，相对路径分别放进 `files`、`dirs`；
 /// 被忽略的嵌套版本库放进 `nested`。
 ///
-/// 不跟随符号链接，与 `ignore` 的遍历相同。`scratch` 是拼路径用的缓冲，内容不保留。
+/// 跟随不成环的符号链接，与 `ignore` 的遍历相同。`scratch` 是拼路径用的缓冲，内容不保留。
 fn list(
     root: &Path,
     dir: &str,
@@ -148,12 +148,21 @@ fn list(
             continue;
         };
         let kind = entry.kind;
-        if rules.excludes_child(&parent, name, kind.is_dir()) {
-            continue;
-        }
         // `entry.path()` 需要分配，只为符号链接计算。
-        let file = kind.is_file() || kind.is_symlink() && is_listed_file(kind, &entry.path());
-        if !file && !kind.is_dir() {
+        let (file, dir_entry) = if kind.is_file() {
+            (true, false)
+        } else if kind.is_dir() {
+            (false, true)
+        } else if kind.is_symlink() {
+            let path = entry.path();
+            match is_listed_file(kind, &path) {
+                true => (true, false),
+                false => (false, crow_search::is_listed_dir(kind, root, &path)),
+            }
+        } else {
+            (false, false)
+        };
+        if (!file && !dir_entry) || rules.excludes_child(&parent, name, dir_entry) {
             continue;
         }
         scratch.clear();
@@ -163,9 +172,9 @@ fn list(
         }
         scratch.push_str(name);
         if let Some(matcher) = matcher.as_deref_mut()
-            && matcher.matched(scratch.as_str(), kind.is_dir()).is_ignore()
+            && matcher.matched(scratch.as_str(), dir_entry).is_ignore()
         {
-            if kind.is_dir() && crow_search::is_repository(&root.join(scratch.as_str())) {
+            if dir_entry && crow_search::is_repository(&root.join(scratch.as_str())) {
                 nested.push(scratch.clone());
             }
             continue;
@@ -233,7 +242,7 @@ pub(super) fn patch(
         });
     }
     let probes = match crow_backend::is_remote(root) {
-        true => probe_remote(root, &wanted, base.layers, cancel)?,
+        true => probe_remote(root, &wanted, base.layers, None, cancel)?.0,
         false => crow_search::probe(root, &wanted, base.layers, cancel),
     };
     if cancel.load(Ordering::Relaxed) || probes.len() != wanted.len() {
@@ -393,10 +402,12 @@ pub(super) fn path_order(a: &str, b: &str) -> std::cmp::Ordering {
 }
 
 /// 收录远端主机上目录 `root` 中的文件：由远端的服务进程遍历（规则与本机的遍历相同），一次
-/// 往返。超过 `limit` 个时按路径的顺序收录前 `limit` 个。没能列出时文件表为空，并记下失败。
+/// 往返。超过 `limit` 个时与本机的遍历一样只收录浅层，由远端截断。没能列出时文件表为空，并
+/// 记下失败。
 fn collect_remote(root: &Path, limit: usize, cancel: &AtomicBool) -> Files {
-    let listed = probe_remote(root, &[String::new()], None, cancel);
-    let Some(Probe::Dir { files, dirs }) = listed.and_then(|mut found| found.pop()) else {
+    let listed = probe_remote(root, &[String::new()], None, Some(limit), cancel);
+    let listed = listed.and_then(|(mut found, layers)| Some((found.pop()?, layers)));
+    let Some((Probe::Dir { files, dirs }, layers)) = listed else {
         return Files {
             failed: !cancel.load(Ordering::Relaxed),
             ..Files::default()
@@ -404,6 +415,7 @@ fn collect_remote(root: &Path, limit: usize, cancel: &AtomicBool) -> Files {
     };
     let files: Packed = files.iter().map(String::as_str).collect();
     let mut table = Files::sorted(&files, limit);
+    table.layers = layers;
     table.dirs = DirSet::new(dirs.iter().map(String::as_str));
     table
 }
