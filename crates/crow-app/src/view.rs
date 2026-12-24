@@ -839,8 +839,8 @@ fn draw_file_icon(
     clip: Rect,
 ) -> f32 {
     let center = (x + icons::FILE_WIDTH / 2.0, cy);
-    let plugin = app.plugin_file_icon(file_name);
-    if plugin.is_some_and(|index| app.draw_plugin_file_icon(frame, index, center, clip)) {
+    let icon = app.document_icon(file_name);
+    if icon.is_some_and(|icon| app.draw_document_icon(frame, icon, center, clip)) {
         return x + icons::FILE_WIDTH;
     }
     let (glyph, color) = app.palette.file_icon(file_name);

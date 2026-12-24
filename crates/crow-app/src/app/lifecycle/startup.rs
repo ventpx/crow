@@ -71,6 +71,7 @@ impl App {
                 config_rev: 0,
             },
             config,
+            icon_rasters: Default::default(),
             plugins: None,
             plugin_runtime: Default::default(),
             page_waits: Default::default(),

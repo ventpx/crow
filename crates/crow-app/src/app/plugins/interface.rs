@@ -34,6 +34,7 @@ pub(crate) use git_menus::{GitMenuTarget, GitObject};
 pub(crate) use icons::ICON_EDGE;
 pub(crate) use icons::Icon;
 pub(crate) use icons::IconResult;
+pub(in crate::app) use icons::Rasters;
 pub(super) use icons::{load_file_icons, load_icons, load_page_icons};
 pub(crate) use overflow::MORE_BUTTON;
 pub(super) use root::Listings;

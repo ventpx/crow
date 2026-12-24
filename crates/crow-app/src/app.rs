@@ -8,6 +8,7 @@ pub(crate) mod animation;
 pub(crate) mod bar_buttons;
 pub(crate) mod debug;
 pub(crate) mod diff;
+pub(crate) mod document_icons;
 pub(crate) mod editor;
 mod fields;
 mod focus;
@@ -940,6 +941,8 @@ pub struct App {
     pub(crate) remote_projects: workspace::exclude::RemoteProjects,
     /// 当前生效的配置。
     pub config: Config,
+    /// 窗口共用的 SVG 位图缓存，关闭插件时内置图标仍可用。
+    icon_rasters: std::sync::OnceLock<Arc<Mutex<plugins::Rasters>>>,
     /// 本窗口的插件状态，模块关闭时为空。
     pub(crate) plugins: Option<Box<plugins::Plugins>>,
     /// 插件命令运行记录与机密缓存。

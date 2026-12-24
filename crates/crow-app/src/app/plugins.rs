@@ -113,6 +113,7 @@ pub(in crate::app) use interface::PluginTarget;
 pub(crate) use interface::{
     ICON_EDGE, IconResult, LargeSelection, MORE_BUTTON, RootEntries, VisibleButton,
 };
+pub(in crate::app) use interface::{Icon, Rasters};
 pub use sources::PluginFound;
 pub use updates::PluginUpdateReport;
 pub use user_snippets::SnippetFiles;

@@ -20,8 +20,12 @@ pub(crate) enum MenuIcon {
     /// 目录菜单中的文件、语言菜单中的语言：文件类型的记号和它在深色、浅色配色下的颜色（同
     /// 文件树）。
     File(icons::FileGlyph, [u32; 2]),
-    /// 插件为其文件名提供了图标的文件：插件图标的序号，以及图标尚未栅格化时使用的记号和颜色。
-    PluginFile(usize, icons::FileGlyph, [u32; 2]),
+    /// 按文件名选取的图标及其后备记号和颜色。
+    DocumentFile(
+        crate::app::document_icons::DocumentIcon,
+        icons::FileGlyph,
+        [u32; 2],
+    ),
     /// 插件工具栏「更多」菜单第几项所指按钮的图标。
     PluginButton(usize),
     /// 描边图标：图标集里的一个图标。
@@ -36,7 +40,7 @@ impl MenuIcon {
         match self {
             MenuIcon::Tab(_)
             | MenuIcon::File(..)
-            | MenuIcon::PluginFile(..)
+            | MenuIcon::DocumentFile(..)
             | MenuIcon::Stroke(_)
             | MenuIcon::PluginButton(_) => SQUARE_ICON,
             MenuIcon::Folder | MenuIcon::Folders | MenuIcon::Server | MenuIcon::Writing(..) => {
@@ -82,11 +86,11 @@ impl App {
         }
     }
 
-    /// 返回文件名 `name` 在菜单中的图标：插件提供了图标时带有插件图标的序号。
+    /// 返回文件名 `name` 在菜单中的图标。
     pub(crate) fn file_menu_icon(&self, name: &str) -> MenuIcon {
         let (glyph, colors) = crow_theme::file_kind(name);
-        match self.plugin_file_icon(name) {
-            Some(index) => MenuIcon::PluginFile(index, glyph, colors),
+        match self.document_icon(name) {
+            Some(icon) => MenuIcon::DocumentFile(icon, glyph, colors),
             None => MenuIcon::File(glyph, colors),
         }
     }
@@ -139,8 +143,8 @@ impl App {
                 // 文件图标 12 × 15。
                 icons::file(frame, (x + 2.0, y + 0.5), glyph, color, clip);
             }
-            MenuIcon::PluginFile(index, glyph, [dark, light]) => {
-                if !self.draw_plugin_file_icon(frame, index, (x + w / 2.0, y + h / 2.0), clip) {
+            MenuIcon::DocumentFile(icon, glyph, [dark, light]) => {
+                if !self.draw_document_icon(frame, icon, (x + w / 2.0, y + h / 2.0), clip) {
                     let color =
                         cpui_render::Color::hex(if self.palette.dark { dark } else { light });
                     icons::file(frame, (x + 2.0, y + 0.5), glyph, color, clip);
@@ -172,8 +176,8 @@ impl App {
                 } else {
                     let name = crate::app::workspace::tab_names::tab_icon_name(doc);
                     let center = (x + 2.0 + icons::FILE_WIDTH / 2.0, y + 8.0);
-                    let plugin = self.plugin_file_icon(&name);
-                    if !plugin.is_some_and(|i| self.draw_plugin_file_icon(frame, i, center, clip)) {
+                    let icon = self.document_icon(&name);
+                    if !icon.is_some_and(|i| self.draw_document_icon(frame, i, center, clip)) {
                         let (glyph, color) = self.palette.file_icon(&name);
                         // 文件图标 12 × 15。
                         icons::file(frame, (x + 2.0, y + 0.5), glyph, color, clip);

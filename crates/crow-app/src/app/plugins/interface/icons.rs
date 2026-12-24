@@ -89,7 +89,7 @@ impl Icon {
         }
     }
 
-    fn parse(text: String) -> Option<Self> {
+    pub(in crate::app) fn parse(text: String) -> Option<Self> {
         const MAX_ICON_STORAGE: usize = 512 * 1024;
         let drawing = Drawing::parse_icon(&text).ok()?;
         if !drawing.width.is_finite()
@@ -113,7 +113,7 @@ impl Icon {
     }
 
     /// 工具栏和页面共用仍在使用的同尺寸蒙版，图标本身不持有像素。
-    pub(super) fn mask(&self, edge: u32) -> Arc<Pixels> {
+    pub(in crate::app) fn mask(&self, edge: u32) -> Arc<Pixels> {
         let mut last = self
             .0
             .last
@@ -145,12 +145,7 @@ impl Icon {
     }
 
     fn raster(&self, app: &App, edge: u32, colour: Option<Color>) -> Option<Arc<Pixels>> {
-        let cache = app
-            .plugins
-            .as_ref()?
-            .interface
-            .rasters
-            .get_or_init(Default::default);
+        let cache = app.icon_rasters.get_or_init(Default::default);
         let edge = edge.clamp(1, 256);
         let tint = colour.map(|c| [c.r, c.g, c.b, c.a].map(f32::to_bits));
         let key = (self.0.id, edge, tint);
@@ -214,7 +209,7 @@ struct Raster {
 }
 
 #[derive(Debug, Default)]
-pub(super) struct Rasters {
+pub(in crate::app) struct Rasters {
     ready: std::collections::HashMap<RasterKey, Raster>,
     order: std::collections::VecDeque<RasterKey>,
     pending: HashSet<RasterKey>,

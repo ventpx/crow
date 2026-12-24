@@ -15,6 +15,7 @@ use crow_layout::{
     icon_tile, row_actions, theme_tile,
 };
 
+mod document_icons;
 mod editor;
 #[cfg(unix)]
 mod git;
