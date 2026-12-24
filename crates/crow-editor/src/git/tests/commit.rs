@@ -206,7 +206,14 @@ fn updating_submodules_restores_pointer_changes() {
         .unwrap_err();
     assert!(!error.is_empty());
     assert_eq!(head(&sub), old, "更新失败时子模块工作区不变");
-    assert!(fixture_command(&sub).args(["restore", "--", "a.txt"]).output().unwrap().status.success());
+    assert!(
+        fixture_command(&sub)
+            .args(["restore", "--", "a.txt"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
 
     // 未暂存的指针变化：只更新子模块工作区，不改暂存区。
     git.update_submodules(&parent, std::slice::from_ref(&sub))

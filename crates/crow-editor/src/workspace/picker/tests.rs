@@ -338,10 +338,10 @@ fn extra_folder_changes_patch_incrementally_and_rescan_defers_when_idle() {
         .collect();
     paths.sort();
     let mut expected = [
-            "main.rs".to_owned(),
-            format!("{label}/lib.rs"),
-            format!("{label}/new.rs"),
-        ];
+        "main.rs".to_owned(),
+        format!("{label}/lib.rs"),
+        format!("{label}/new.rs"),
+    ];
     expected.sort();
     assert_eq!(paths, expected);
     assert_eq!(index.take_missing(), vec![extra.join("gone.rs")]);
