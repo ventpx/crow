@@ -206,14 +206,17 @@ fn commit_view_commits_only_the_checked_files() {
     // 默认显示为列表；本测试检查按目录排列的树形视图。
     app.git.commit.set_flat(false);
     // 模块关闭时：侧栏没有 Git 按钮，⌃⇧G 不响应。
-    assert_eq!(app.sidebar_views().len(), 2);
+    assert_eq!(app.sidebar_view_count(), 2);
     assert!(!app.run_action(Action::ShowCommit));
 
     app.settings_toggle(Setting::GitModule);
     if git_unusable(&app) {
         return;
     }
-    assert_eq!(app.sidebar_views().last(), Some(&SidebarView::Commit));
+    assert_eq!(
+        app.sidebar_tabs().last().map(|(_, view)| view),
+        Some(SidebarView::Commit)
+    );
     assert!(app.run_action(Action::ShowCommit));
     assert_eq!(app.panels.sidebar.view, SidebarView::Commit);
     assert_eq!(app.focus, Focus::CommitMessage);

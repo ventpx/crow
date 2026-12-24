@@ -97,18 +97,18 @@ fn a_split_terminal_tab_shows_its_terminals_side_by_side() {
 
     // 标签和终端里的右键菜单都能拆分：新终端排进这个标签。
     for target in [
-        MenuTarget::TerminalTab(first),
+        MenuTarget::TerminalTab(first, false),
         MenuTarget::Terminal(first, None),
     ] {
         app.open_context_menu(target, (whole.x + 20.0, whole.y + 20.0));
         for axis in [Axis::Row, Axis::Column] {
-            assert!(menu_commands(&app).contains(&(MenuCommand::SplitTerminal(axis), true)));
+            assert!(menu_commands(&app).contains(&(MenuCommand::SplitTerminal(Some(axis)), true)));
         }
         app.overlays.context_menu = None;
     }
-    app.open_context_menu(MenuTarget::TerminalTab(first), (whole.x, whole.y));
+    app.open_context_menu(MenuTarget::TerminalTab(first, false), (whole.x, whole.y));
     let wanted = app.terminal.want.len();
-    app.run_menu_command(MenuCommand::SplitTerminal(Axis::Row));
+    app.run_menu_command(MenuCommand::SplitTerminal(Some(Axis::Row)));
     // 再拆一次：两个请求各记着要加进的标签。
     app.run_action(crow_keymap::Action::SplitTerminal);
     assert_eq!(app.terminal.want.len(), wanted + 2);

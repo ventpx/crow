@@ -100,7 +100,7 @@ fn queued_down_split_uses_its_original_pane_and_working_directory() {
         MenuTarget::Terminal(first, None),
         (card.x + 20.0, card.bottom() - 20.0),
     );
-    app.run_menu_command(MenuCommand::SplitTerminal(Axis::Column));
+    app.run_menu_command(MenuCommand::SplitTerminal(Some(Axis::Column)));
     app.focus_terminal_pane(1);
     app.terminal.error = None;
     let _log = app.attach_recording_helper(&dir);

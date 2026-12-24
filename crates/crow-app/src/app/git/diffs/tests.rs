@@ -25,6 +25,7 @@ impl App {
             &git,
             root,
             (path, None),
+            false,
             self.editor_snapshot(path).unwrap(),
             None,
             DiffKind::Whole,
@@ -41,6 +42,7 @@ impl App {
                 oid: None,
                 kind: DiffKind::Whole,
                 target: Target::Preview(seq),
+                submodule: false,
                 view,
             })
             .unwrap();
