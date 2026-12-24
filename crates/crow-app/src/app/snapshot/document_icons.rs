@@ -3,6 +3,18 @@
 use super::*;
 use crate::app::document_icons::{DocumentIcon, builtin};
 
+pub(super) fn wait_for_icon(app: &App, name: &str) {
+    let Some(DocumentIcon::Builtin(index)) = app.document_icon(name) else {
+        panic!("{name}");
+    };
+    let icon = builtin(index).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    while icon.natural(app, (15.0 * SCALE) as u32).is_none() {
+        assert!(std::time::Instant::now() < deadline, "{name}");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
 #[test]
 fn document_icons_work_without_plugins() {
     let folder = tempfile::tempdir().unwrap();
@@ -32,16 +44,8 @@ fn document_icons_work_without_plugins() {
         let mut app = app_with(&folder.path().join("main.rs"), dark);
         app.plugins = None;
         paint(&mut app);
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
         for name in files {
-            let Some(DocumentIcon::Builtin(index)) = app.document_icon(name) else {
-                panic!("{name}");
-            };
-            let icon = builtin(index).unwrap();
-            while icon.natural(&app, (15.0 * SCALE) as u32).is_none() {
-                assert!(std::time::Instant::now() < deadline, "{name}");
-                std::thread::sleep(std::time::Duration::from_millis(10));
-            }
+            wait_for_icon(&app, name);
         }
         shoot_if_asked(&mut app, if dark { "icons-dark" } else { "icons-light" });
     }

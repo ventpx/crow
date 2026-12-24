@@ -120,6 +120,8 @@ fn blink_partial_damage_matches_full_redraw_and_preserves_hits() {
     let mut app = blank_app(false);
     app.editor
         .open_untitled_with("sample.rs", "fn main() {\n    let x = 42;\n}\n");
+    // 两帧之间只允许光标变化，先等标签图标完成后台栅格化。
+    crate::app::snapshot::document_icons::wait_for_icon(&app, "sample.rs");
     app.focus = Focus::Editor;
     app.window.focused = true;
     app.blink.visible = true;
