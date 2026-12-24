@@ -1,4 +1,4 @@
-//! 滚轮与触控板的滚动：换算滚动量（按住 `Alt` 时鼠标滚轮加快）、按手势锁定方向、鼠标滚轮的
+//! 滚轮与触控板的滚动：换算滚动量（按住 `Alt` 时加快）、按手势锁定方向、鼠标滚轮的
 //! 过渡，以及按屏幕刷新安排绘制。
 //!
 //! 按住主修饰键时的缩放与调整字号在 `input/mouse.rs` 中处理，其余的滚轮事件交给
@@ -21,11 +21,6 @@ const WHEEL_NOTCH: f32 = 120.0;
 /// macOS 没有每格行数的设置，系统已按滚动速度放大报告的格数；取 Windows 的默认设置 3。
 #[cfg(target_os = "macos")]
 const WHEEL_LINES: u32 = 3;
-
-/// 按住 `Alt`（`⌥`）转动鼠标滚轮时每格滚动距离的倍数。
-///
-/// 取自调参：每格 3 行时加倍为 15 行，仍少于一屏的行数，连续转动时经过的内容不会整屏跳过。
-const FAST_WHEEL: f32 = 5.0;
 
 /// 两次触控板滚动事件的间隔超过该值时视为新的手势（毫秒）。
 ///
@@ -144,6 +139,8 @@ pub struct Wheel {
     pub(in crate::app) pinch: f32,
     /// 当前的触控板手势是否用于调整字号。
     pub(in crate::app) zooming: bool,
+    /// 触控板手势从开始就按住 Alt，避免惯性滚动时按下快捷键意外加速。
+    fast: bool,
     /// 上一次触控板滚动事件的时刻，用于区分两次手势。
     pub(in crate::app) pixel_at: Option<Instant>,
     /// 当前触控板手势锁定的方向；手势尚未产生位移时为 `None`。
@@ -209,9 +206,15 @@ impl App {
         delta: MouseScrollDelta,
         phase: TouchPhase,
     ) -> (bool, bool) {
-        self.scroll
-            .wheel
-            .note_gesture(delta, phase, Instant::now(), FRACTIONAL_LINE_IS_TOUCHPAD)
+        let (continuous, fresh) = self.scroll.wheel.note_gesture(
+            delta,
+            phase,
+            Instant::now(),
+            FRACTIONAL_LINE_IS_TOUCHPAD,
+        );
+        self.scroll.wheel.fast =
+            self.pointer.modifiers.alt_key() && (fresh || self.scroll.wheel.fast);
+        (continuous, fresh)
     }
 
     /// 处理滚轮事件 `delta`：滚动鼠标所在区域对应的内容，每个事件只按位移较大的方向滚动。
@@ -266,11 +269,18 @@ impl App {
         let (dx, dy) = match delta {
             MouseScrollDelta::LineDelta(x, y) => {
                 let (step_x, step_y) = self.wheel_step();
-                let speed = if continuous { 1.0 } else { self.wheel_speed() };
-                (x * step_x * speed, y * step_y * speed)
+                (x * step_x, y * step_y)
             }
             MouseScrollDelta::PixelDelta(p) => (p.x as f32 / scale, p.y as f32 / scale),
         };
+        let origin = self.pointer.mouse;
+        let target = self.scroll_target_at(origin.0, origin.1);
+        let speed = if continuous && !(gesture && self.scroll.wheel.fast) {
+            1.0
+        } else {
+            self.wheel_speed(target)
+        };
+        let (dx, dy) = (dx * speed, dy * speed);
         // 鼠标位于全屏查看的图上时，滚动用于平移或缩放图，不再传给被遮住的预览。
         if self.diagram_view_wheel(dx, dy) {
             self.pace_wheel_frame();
@@ -290,8 +300,6 @@ impl App {
         }
         let (dx, dy) = axis.keep(dx, dy);
 
-        let origin = self.pointer.mouse;
-        let target = self.scroll_target_at(origin.0, origin.1);
         if gesture && let ScrollTarget::Page(doc) = target {
             self.page_interaction(Some(doc));
         }
@@ -316,17 +324,22 @@ impl App {
         self.pointer.modifiers.shift_key() && dx == 0.0 && line
     }
 
-    /// 鼠标滚轮每格滚动距离的倍数：按住 `Alt`（`⌥`）时为 [`FAST_WHEEL`]，否则为 1。
-    ///
-    /// 只用于鼠标滚轮，触控板不加倍，原因同 [`Self::wheel_shift`]。终端中不加倍：滚轮可能上报给
-    /// 终端中的程序，修饰键的含义由程序决定。
-    fn wheel_speed(&self) -> f32 {
-        let (x, y) = self.pointer.mouse;
-        if self.pointer.modifiers.alt_key() && !self.terminal_contains(x, y) {
-            FAST_WHEEL
-        } else {
-            1.0
+    /// 按住 Alt（⌥）加快滚动。终端只加快回滚缓冲，不增加发给程序的鼠标事件或方向键。
+    fn wheel_speed(&self, target: ScrollTarget) -> f32 {
+        if !self.pointer.modifiers.alt_key() {
+            return 1.0;
         }
+        let (x, y) = self.pointer.mouse;
+        if self.terminal_contains(x, y)
+            && (target != ScrollTarget::Terminal
+                || self.terminal_alternate_screen()
+                || self.terminal_reports_mouse_at(x, y))
+        {
+            return 1.0;
+        }
+        self.config
+            .fast_scroll_multiplier
+            .unwrap_or(Config::FAST_SCROLL_MULTIPLIER) as f32
     }
 
     /// 是否对滚动量 `delta` 使用过渡：仅限鼠标滚轮的整格滚动。

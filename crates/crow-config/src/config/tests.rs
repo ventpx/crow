@@ -23,6 +23,25 @@ fn auto_save_reads_its_values_and_the_old_switch() {
 }
 
 #[test]
+fn fast_scroll_multiplier_accepts_only_integers_in_range() {
+    for value in [1, 3, 10] {
+        let (config, problems) = Config::parse(&format!(
+            r#"{{"editor":{{"fastScrollMultiplier":{value}}}}}"#
+        ));
+        assert!(problems.is_empty());
+        assert_eq!(config.fast_scroll_multiplier, Some(value));
+        assert_eq!(Config::parse(&config.to_json()).0, config);
+    }
+    for value in ["0", "1.5", "11"] {
+        let (config, problems) = Config::parse(&format!(
+            r#"{{"editor":{{"fastScrollMultiplier":{value}}}}}"#
+        ));
+        assert_eq!(config.fast_scroll_multiplier, None);
+        assert_eq!(problems.len(), 1);
+    }
+}
+
+#[test]
 fn notification_position_round_trips_and_defaults_to_bottom_center() {
     for position in NotificationPosition::ALL {
         let (config, problems) = Config::parse(&format!(

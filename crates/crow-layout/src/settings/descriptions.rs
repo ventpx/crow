@@ -109,6 +109,7 @@ impl Setting {
             Setting::Animations => Some(t!("settings-animations-desc")),
             Setting::TerminalSplitHighlight => Some(t!("settings-terminal-split-highlight-desc")),
             Setting::SmoothScrolling => Some(t!("settings-smooth-scrolling-desc")),
+            Setting::FastScrollMultiplier => Some(t!("settings-fast-scroll-multiplier-desc")),
             Setting::BackgroundImage => Some(t!("settings-background-image-desc")),
             Setting::BackgroundFit => Some(t!("settings-background-fit-desc")),
             Setting::BackgroundOpacity => Some(t!("settings-background-opacity-desc")),

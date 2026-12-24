@@ -108,6 +108,7 @@ impl Setting {
             | Setting::MarkdownFont => SettingControl::Font,
             Setting::EditorSize
             | Setting::EditorLineHeight
+            | Setting::FastScrollMultiplier
             | Setting::EditorFontWeight
             | Setting::UiSize
             | Setting::FontWeight

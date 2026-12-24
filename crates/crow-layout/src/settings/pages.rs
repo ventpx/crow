@@ -192,6 +192,7 @@ impl SettingsPage {
                 if cfg!(any(windows, target_os = "macos")) {
                     interface.push(S::SmoothScrolling);
                 }
+                interface.push(S::FastScrollMultiplier);
                 if !cfg!(target_os = "macos") {
                     interface.push(S::SystemTitleBar);
                 }
@@ -694,6 +695,7 @@ impl Setting {
             | S::Animations
             | S::TerminalSplitHighlight
             | S::SmoothScrolling
+            | S::FastScrollMultiplier
             | S::SystemTitleBar => SettingsPage::Appearance,
             S::BackgroundImage
             | S::BackgroundFit

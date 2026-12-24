@@ -209,6 +209,8 @@ pub enum Setting {
     TerminalSplitHighlight,
     /// 鼠标滚轮平滑滚动（`editor.smoothScrolling`）。
     SmoothScrolling,
+    /// 快速滚动倍率（`editor.fastScrollMultiplier`）。
+    FastScrollMultiplier,
     /// 窗口的背景图片（`ui.backgroundImage`）。
     BackgroundImage,
     /// 背景图片的显示方式（`ui.backgroundFit`）。

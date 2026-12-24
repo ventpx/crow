@@ -118,6 +118,12 @@ impl App {
                 self.config.max_tabs.unwrap_or(0) as f32,
                 Config::MAX_TABS_RANGE,
             ),
+            Setting::FastScrollMultiplier => (
+                self.config
+                    .fast_scroll_multiplier
+                    .unwrap_or(Config::FAST_SCROLL_MULTIPLIER) as f32,
+                Config::FAST_SCROLL_MULTIPLIER_RANGE,
+            ),
             Setting::GitScanDepth => (
                 self.repository_scan_depth() as f32,
                 Config::REPOSITORY_SCAN_DEPTH_RANGE,
@@ -144,6 +150,7 @@ impl App {
         let text = match setting {
             Setting::EditorLineHeight | Setting::TerminalLineHeight => line_height_text(value),
             Setting::MaxTabs if value == 0.0 => t!("settings-max-tabs-unlimited").to_owned(),
+            Setting::FastScrollMultiplier => format!("{value:.0}×"),
             _ => format!("{value:.0}"),
         };
         (text, value <= *range.start(), value >= *range.end())
@@ -225,6 +232,16 @@ impl App {
                     .set_indent_defaults(self.config.insert_spaces, self.config.tab_width);
                 self.refresh_language_defaults();
                 self.ensure_caret_visible();
+            }
+            Setting::FastScrollMultiplier => {
+                self.config.fast_scroll_multiplier = Some(step_u64(
+                    self.config
+                        .fast_scroll_multiplier
+                        .unwrap_or(Config::FAST_SCROLL_MULTIPLIER),
+                    1,
+                    Config::FAST_SCROLL_MULTIPLIER_RANGE,
+                    up,
+                ));
             }
             Setting::MaxTabs => {
                 let current = self.config.max_tabs.unwrap_or(0) as f32;

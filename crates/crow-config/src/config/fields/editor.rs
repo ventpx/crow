@@ -267,6 +267,20 @@ pub(super) const EDITOR: &[Field] = &[
     bool_field!("highlightActiveBracketPair", highlight_active_bracket_pair),
     bool_field!("smoothScrolling", smooth_scrolling),
     Field {
+        key: "fastScrollMultiplier",
+        hint: Hint::Number,
+        read: |config, value, name, problems| {
+            config.fast_scroll_multiplier = read_u64(
+                value,
+                name,
+                Config::FAST_SCROLL_MULTIPLIER_RANGE,
+                t!("settings-fast-scroll-multiplier"),
+                problems,
+            );
+        },
+        write: |config| config.fast_scroll_multiplier.map(|v| number(v as f32)),
+    },
+    Field {
         key: "smoothCaretMovement",
         hint: Hint::String,
         read: |config, value, name, problems| {

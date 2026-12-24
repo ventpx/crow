@@ -65,6 +65,44 @@ fn terminal_app(name: &str) -> (App, PathBuf, DocumentId) {
 }
 
 #[test]
+fn fast_scroll_only_accelerates_terminal_history() {
+    use crow_pty::protocol::Modes;
+    use winit::event::TouchPhase;
+    use winit::keyboard::ModifiersState;
+
+    let (mut app, dir, _) = terminal_app("terminal-fast-scroll");
+    let card = app.terminal_whole_card();
+    app.pointer.mouse = (card.x + card.w / 2.0, card.y + card.h / 2.0);
+    app.terminal.tabs[0].history = (0, 1000);
+    let notch = MouseScrollDelta::LineDelta(0.0, 1.0);
+    app.on_wheel_event(notch, TouchPhase::Moved);
+    assert_eq!(app.terminal.tabs[0].scroll_position().0, 3.0);
+    app.pointer.modifiers = ModifiersState::ALT;
+    app.on_wheel_event(notch, TouchPhase::Moved);
+    assert_eq!(app.terminal.tabs[0].scroll_position().0, 18.0);
+
+    let setting = Setting::FastScrollMultiplier;
+    app.settings_adjust(setting, false);
+    assert_eq!(app.setting_value(setting).0, "4×");
+    let line = f64::from(app.fonts.terminal_line_height * SCALE);
+    let pixels = |y| MouseScrollDelta::PixelDelta(PhysicalPosition::new(0.0, y));
+    app.on_wheel_event(pixels(line), TouchPhase::Started);
+    assert_eq!(app.terminal.tabs[0].scroll_position().0, 22.0);
+    app.on_wheel_event(MouseScrollDelta::LineDelta(0.0, -0.25), TouchPhase::Started);
+    assert_eq!(app.terminal.tabs[0].scroll_position().0, 19.0);
+
+    // 程序接管滚轮时，不放大发给程序的事件或方向键。
+    for mode in [Modes::MOUSE_PRESS, Modes::ALT_SCREEN] {
+        app.terminal.tabs[0].modes.set(mode, true);
+        app.terminal.tabs[0].scroll_rest = 0.0;
+        app.on_wheel_event(pixels(line / 8.0), TouchPhase::Started);
+        assert_eq!(app.terminal.tabs[0].scroll_rest, 0.125);
+        app.terminal.tabs[0].modes.set(mode, false);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn split_terminal_titles_resize_in_place_without_reopening_the_tab() {
     use crate::app::terminal::HeaderHit;
     use std::time::Duration;

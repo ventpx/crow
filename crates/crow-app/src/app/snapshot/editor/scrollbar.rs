@@ -3,6 +3,39 @@
 use super::*;
 
 #[test]
+fn fast_scroll_respects_touchpad_gesture_and_multiplier() {
+    use winit::event::TouchPhase;
+    use winit::keyboard::ModifiersState;
+
+    let dir = sample_folder("editor-fast-scroll");
+    let path = dir.join("long.txt");
+    std::fs::write(&path, "text\n".repeat(200)).unwrap();
+    let mut app = app_with(&path, false);
+    paint(&mut app);
+    let text = app.layout.text;
+    app.pointer.mouse = (text.x + text.w / 2.0, text.y + text.h / 2.0);
+    let line = -f64::from(app.fonts.line_height * SCALE);
+    let delta = MouseScrollDelta::PixelDelta(PhysicalPosition::new(0.0, line));
+    app.on_wheel_event(delta, TouchPhase::Started);
+    app.pointer.modifiers = ModifiersState::ALT;
+    app.on_wheel_event(delta, TouchPhase::Moved);
+    assert_eq!(app.editor.active().unwrap().scroll_line, 2.0);
+
+    app.config.fast_scroll_multiplier = Some(7);
+    app.on_wheel_event(delta, TouchPhase::Started);
+    assert_eq!(app.editor.active().unwrap().scroll_line, 9.0);
+    app.pointer.modifiers = ModifiersState::empty();
+    app.on_wheel_event(delta, TouchPhase::Moved);
+    assert_eq!(app.editor.active().unwrap().scroll_line, 10.0);
+
+    app.config.fast_scroll_multiplier = Some(1);
+    app.pointer.modifiers = ModifiersState::ALT;
+    app.on_wheel_event(delta, TouchPhase::Started);
+    assert_eq!(app.editor.active().unwrap().scroll_line, 11.0);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn split_minimaps_reuse_rows_when_either_pane_scrolls() {
     let dir = sample_folder("minimap-split");
     let left = dir.join("left.txt");
