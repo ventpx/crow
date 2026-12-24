@@ -121,8 +121,9 @@ impl Presenter {
         #[cfg(target_os = "macos")]
         macos::tag_srgb(&window).ok_or(InitError::ColorSpace)?;
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            force_fallback_adapter: false,
             compatible_surface: Some(&surface),
-            ..Default::default()
         }))
         .map_err(InitError::Adapter)?;
         let info = adapter.get_info();
