@@ -108,21 +108,27 @@ impl App {
         }
     }
 
-    /// 只选中 `path`（清掉多选），在预览标签里打开它的差异；列表滚到让它露出来。
+    /// 只选中 `path`（清掉多选），在预览标签里打开它的差异，列表滚到让它露出来。未跟踪的文件
+    /// 打开文件本身。
     pub(in crate::app::git) fn select_commit_file(&mut self, path: PathBuf) {
-        self.select_commit_file_in(path, None);
+        self.select_commit_file_in(path, None, false);
     }
 
     /// 同 [`Self::select_commit_file`]，选中 `group` 里的那一行；只暂存了一部分的文件有两行，
-    /// 打开的是这一行对应的差异。`group` 为 `None` 时沿用选区里记下的组。
+    /// 打开的是这一行对应的差异。`group` 为 `None` 时沿用选区里记下的组。`compare` 为 `true` 时
+    /// 未跟踪的文件也打开差异。
     pub(in crate::app::git) fn select_commit_file_in(
         &mut self,
         path: PathBuf,
         group: Option<CommitGroup>,
+        compare: bool,
     ) {
         let group = group.or_else(|| self.commit_preferred_group(&path));
         self.mark_commit_file(&path, group);
-        self.git_preview_changes(&path);
+        if compare || self.config.git_combined_diff == Some(true) || !self.preview_untracked(&path)
+        {
+            self.git_preview_changes(&path);
+        }
     }
 
     /// 只更新列表选区，鼠标松开后可以单独判定要打开文件还是预览差异。
@@ -711,7 +717,7 @@ impl App {
                 if shown {
                     self.set_focus(Focus::Editor);
                 } else {
-                    self.preview_commit_selection(current);
+                    self.preview_commit_selection(current, true);
                 }
             }
             Action::ChangesOpenSource => {
@@ -751,7 +757,7 @@ impl App {
             let rows = self.commit_rows();
             if let Some((row, index)) = rows.visible_files().next() {
                 let path = status.entries[index].path.clone();
-                self.select_commit_file_in(path, rows.group_of(row));
+                self.select_commit_file_in(path, rows.group_of(row), false);
             }
         }
     }

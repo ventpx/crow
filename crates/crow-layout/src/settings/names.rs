@@ -67,12 +67,14 @@ impl Setting {
             S::DiffIndentHeuristic => "editor.diffIndentHeuristic",
             S::RenderWhitespace => "editor.renderWhitespace",
             S::BracketColorization => "editor.bracketPairColorization",
+            S::IndentGuides => "editor.indentGuides",
             S::BracketGuides => "editor.bracketPairGuides",
             S::BracketGuidesHorizontal => "editor.bracketPairGuidesHorizontal",
             S::HighlightActiveBracketPair => "editor.highlightActiveBracketPair",
             S::StatusBar => "editor.statusBar",
             S::NotificationPosition => "editor.notificationPosition",
             S::FullTabNames => "editor.fullTabNames",
+            S::TabBarNavigation => "editor.tabBarNavigation",
             S::CloseTabOnDoubleClick => "editor.closeTabOnDoubleClick",
             S::RenameOnTabClick => "editor.renameOnTabClick",
             S::NewFileOnDoubleClick => "editor.newFileOnDoubleClick",
@@ -168,6 +170,7 @@ impl Setting {
             S::GitTrustAllRepositories => "git.trustAllRepositories",
             S::GitTrustedRepo(_) | S::GitClearTrustedRepos => return None,
             S::GitInlineBlame => "git.inlineBlame",
+            S::GitInlineBlameHoverDelay => "git.inlineBlameHoverDelay",
             S::GitCommitHistory => "git.commitHistory",
             S::GitLineCounts => "git.lineCounts",
             S::GitAutoFetch => "git.autoFetch",
@@ -233,6 +236,7 @@ impl Setting {
             | S::ExportSettings
             | S::ImportSettings
             | S::InstallPlugin
+            | S::PluginCategory
             | S::PluginSearch => {
                 return None;
             }
@@ -245,6 +249,8 @@ impl Setting {
                 return None;
             }
             S::PluginRun(..) | S::PluginLog(_) | S::PluginShown(..) => return None,
+            // 保存在状态文件中。
+            S::PluginFilePage(..) => return None,
             S::PluginShownNote => return None,
             S::PluginRememberedValue(..) | S::PluginEditInputs(_) => return None,
             S::PluginForgetInputs(_) | S::PluginUpdateAll => return None,
@@ -327,6 +333,7 @@ impl Setting {
             Setting::DiffIndentHeuristic => t!("settings-diff-indent-heuristic"),
             Setting::RenderWhitespace => t!("settings-render-whitespace"),
             Setting::BracketColorization => t!("settings-bracket-colorization"),
+            Setting::IndentGuides => t!("settings-indent-guides"),
             Setting::BracketGuides => t!("settings-bracket-guides"),
             Setting::BracketGuidesHorizontal => t!("settings-bracket-guides-horizontal"),
             Setting::HighlightActiveBracketPair => t!("settings-highlight-active-bracket-pair"),
@@ -335,6 +342,7 @@ impl Setting {
             Setting::StatusBar => t!("settings-status-bar"),
             Setting::NotificationPosition => t!("settings-notification-position"),
             Setting::FullTabNames => t!("settings-full-tab-names"),
+            Setting::TabBarNavigation => t!("settings-tab-bar-navigation"),
             Setting::CloseTabOnDoubleClick => t!("settings-close-tab-on-double-click"),
             Setting::RenameOnTabClick => t!("settings-rename-on-tab-click"),
             Setting::NewFileOnDoubleClick => t!("settings-new-file-on-double-click"),
@@ -441,6 +449,7 @@ impl Setting {
             Setting::ProxyGit => t!("settings-proxy-git"),
             Setting::ProxyAi => t!("settings-proxy-ai"),
             Setting::GitInlineBlame => t!("settings-git-inline-blame"),
+            Setting::GitInlineBlameHoverDelay => t!("settings-git-inline-blame-hover-delay"),
             Setting::GitCommitHistory => t!("settings-git-commit-history"),
             Setting::GitLineCounts => t!("settings-git-line-counts"),
             Setting::GitAutoFetch => t!("settings-git-auto-fetch"),
@@ -460,6 +469,7 @@ impl Setting {
             Setting::DebugModule => t!("settings-debug-module"),
             Setting::InstallPlugin => t!("settings-plugin-install"),
             Setting::PluginSearch => t!("settings-plugin-search"),
+            Setting::PluginCategory => t!("settings-plugin-category"),
             Setting::PluginUpdateAll => t!("settings-plugin-update-all-title"),
             Setting::PluginCheckUpdates => t!("settings-plugin-check-updates"),
             Setting::GithubToken => t!("settings-plugin-github-token"),
@@ -479,6 +489,7 @@ impl Setting {
             Setting::PluginRun(..) => t!("settings-plugin-run-stop"),
             Setting::PluginLog(_) => t!("settings-plugin-log"),
             Setting::PluginShown(..) | Setting::PluginShownNote => t!("settings-plugin-shown"),
+            Setting::PluginFilePage(..) => t!("settings-plugin-file-pages"),
             Setting::PluginRememberedEmpty(_) => t!("settings-plugin-remembered-empty"),
             Setting::PluginRememberedValue(..) => t!("settings-plugin-remembered-title"),
             Setting::PluginEditInputs(_) => t!("settings-plugin-remembered-edit"),

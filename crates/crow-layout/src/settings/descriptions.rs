@@ -88,6 +88,7 @@ impl Setting {
             Setting::DiffIndentHeuristic => Some(t!("settings-diff-indent-heuristic-desc")),
             Setting::RenderWhitespace => Some(t!("settings-render-whitespace-desc")),
             Setting::BracketColorization => Some(t!("settings-bracket-colorization-desc")),
+            Setting::IndentGuides => Some(t!("settings-indent-guides-desc")),
             Setting::BracketGuides => Some(t!("settings-bracket-guides-desc")),
             Setting::BracketGuidesHorizontal => Some(t!("settings-bracket-guides-horizontal-desc")),
             Setting::HighlightActiveBracketPair => {
@@ -98,6 +99,7 @@ impl Setting {
             Setting::StatusBar => Some(t!("settings-status-bar-desc")),
             Setting::NotificationPosition => Some(t!("settings-notification-position-desc")),
             Setting::FullTabNames => Some(t!("settings-full-tab-names-desc")),
+            Setting::TabBarNavigation => Some(t!("settings-tab-bar-navigation-desc")),
             Setting::CloseTabOnDoubleClick => Some(t!("settings-close-tab-on-double-click-desc")),
             Setting::RenameOnTabClick => Some(t!("settings-rename-on-tab-click-desc")),
             Setting::NewFileOnDoubleClick => Some(t!("settings-new-file-on-double-click-desc")),
@@ -171,6 +173,9 @@ impl Setting {
             Setting::ProxyGit => Some(t!("settings-proxy-git-desc")),
             Setting::ProxyAi => Some(t!("settings-proxy-ai-desc")),
             Setting::GitInlineBlame => Some(t!("settings-git-inline-blame-desc")),
+            Setting::GitInlineBlameHoverDelay => {
+                Some(t!("settings-git-inline-blame-hover-delay-desc"))
+            }
             Setting::GitCommitHistory => Some(t!("settings-git-commit-history-desc")),
             Setting::GitLineCounts => Some(t!("settings-git-line-counts-desc")),
             Setting::GitAutoFetch => Some(t!("settings-git-auto-fetch-desc")),

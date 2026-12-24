@@ -8,6 +8,7 @@
 
 mod caret;
 mod edit;
+pub(in crate::app) use edit::{DeferredRevert, DeferredTyping};
 mod files;
 mod find;
 mod fold;
@@ -134,6 +135,8 @@ const REDIFF_IN_PLACE: usize = 3000;
 
 /// 后台重新比较的一次结果。
 pub(crate) struct Rediffed {
+    /// 开始比较时差异标签的版本。
+    tab_revision: u64,
     /// 所属的差异标签。
     id: DocumentId,
     /// 右侧的文件：「未提交的更改」标签里按它找到是哪一段。
@@ -260,7 +263,7 @@ pub(crate) enum SelectUnit {
 
 impl SelectUnit {
     /// 返回连击 `count` 次对应的单位。
-    fn of(count: u8) -> SelectUnit {
+    pub(in crate::app) fn of(count: u8) -> SelectUnit {
         match count {
             2 => SelectUnit::Word,
             3 => SelectUnit::Line,
@@ -269,7 +272,7 @@ impl SelectUnit {
     }
 
     /// 返回 `pos` 处按该单位选中的范围（起点，终点）。
-    fn around(self, text: &impl Lines, pos: usize) -> (usize, usize) {
+    pub(in crate::app) fn around(self, text: &impl Lines, pos: usize) -> (usize, usize) {
         match self {
             SelectUnit::Char => (pos, pos),
             SelectUnit::Word => movement::word_at(text, pos),
@@ -284,7 +287,12 @@ impl SelectUnit {
     ///
     /// 向前拖动时锚点位于 `origin` 的末尾。按下时选中的词、行始终完整保留，
     /// 鼠标在该范围内小幅移动时选区也不会缩小。
-    fn extend(self, text: &impl Lines, origin: (usize, usize), pos: usize) -> (usize, usize) {
+    pub(in crate::app) fn extend(
+        self,
+        text: &impl Lines,
+        origin: (usize, usize),
+        pos: usize,
+    ) -> (usize, usize) {
         let (from, to) = self.around(text, pos);
         if from < origin.0 {
             (origin.1, from)
@@ -476,7 +484,7 @@ impl App {
             .as_ref()?
             .entries
             .iter()
-            .find(|e| e.path == path && !e.is_dir)
+            .find(|e| e.path == path && !e.is_dir && !e.is_submodule)
     }
 
     /// 暂存或取消暂存第 `hunk` 处改动：已全部暂存时取消暂存，否则暂存其余的部分。
@@ -646,6 +654,7 @@ impl App {
             return;
         };
         let id = self.editor.documents[index].id;
+        let tab_revision = self.editor.documents[index].revision;
         let Some(view) = self.editor.documents[index].diff.as_deref_mut() else {
             return;
         };
@@ -684,6 +693,7 @@ impl App {
         background::spawn(move || {
             let compared = Compared::new_with(&old, &rope, indent_heuristic);
             let _ = sender.send(Rediffed {
+                tab_revision,
                 id,
                 path,
                 old,
@@ -705,7 +715,10 @@ impl App {
         while let Ok(done) = self.diff.rediff.results.1.try_recv() {
             self.diff.rediff.running.remove(&done.id);
             // 「未提交的更改」中一段的差异只在换进标签时才挂在文档上，平时按文件找到那一段。
-            let in_tab = (self.editor.document(done.id)).is_some_and(|d| d.diff.is_some());
+            let tab = (self.editor.document(done.id)).filter(|d| d.revision == done.tab_revision);
+            let Some(in_tab) = tab.map(|d| d.diff.is_some()) else {
+                continue;
+            };
             let view = if in_tab {
                 (self.editor.document_mut(done.id)).and_then(|d| d.diff.as_deref_mut())
             } else {
@@ -1126,10 +1139,10 @@ pub struct DiffState {
     pub(crate) cross: Option<(Instant, crate::app::diff::DiffCross)>,
     /// 大文件的差异在后台重新比较。
     pub(crate) rediff: RediffState,
-    /// 等右侧的远端文档读好后再替换的改动：差异标签、文件路径和改动的序号。
-    pub(crate) revert_after_load: Option<(DocumentId, std::path::PathBuf, usize)>,
-    /// 右侧文档读好之前的编辑输入。
-    edit_after_load: Option<edit::DeferredEdits>,
+    /// 等右侧的远端文档读好后再应用的回退及其比较快照。
+    pub(in crate::app) revert_after_load: Option<DeferredRevert>,
+    /// 右侧的远端文档读好前输入的文字：差异标签、文件路径和文字。
+    pub(in crate::app) type_after_load: Option<DeferredTyping>,
 }
 
 /// 返回差异 `view` 中各处改动的键和在左侧的行区间，按块勾选时据此识别各处改动。

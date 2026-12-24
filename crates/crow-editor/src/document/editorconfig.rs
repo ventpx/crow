@@ -176,6 +176,49 @@ pub fn lookup(path: &Path) -> FileConfig {
         }
     }
 
+    merge(path, &files)
+}
+
+/// 同 [`lookup`]。`path` 在远端而当前线程不能等待应答时不查找，返回 `None`。
+pub(super) fn lookup_ready(path: &Path) -> Option<FileConfig> {
+    let ready = !crow_backend::is_remote(path) || crow_backend::remote::may_block();
+    ready.then(|| lookup(path))
+}
+
+/// 范围内的配置与正文共用连接和时限，限制目录层数与配置总量。
+pub(super) fn scoped(path: &Path, access: &crow_backend::fs::FileAccess<'_>) -> FileConfig {
+    let mut files = Vec::new();
+    let mut remaining = 256 << 10;
+    for dir in path.ancestors().skip(1).take(32) {
+        if remaining == 0
+            || (access.cancelled)()
+            || std::time::Instant::now() >= access.deadline
+            || access.root.is_some_and(|root| !dir.starts_with(root))
+        {
+            break;
+        }
+        let bounded = crow_backend::fs::FileAccess {
+            limit: remaining,
+            ..*access
+        };
+        let Ok(bytes) = bounded.transfer(&dir.join(".editorconfig"), None) else {
+            continue;
+        };
+        remaining -= bytes.len();
+        let Ok(text) = std::str::from_utf8(&bytes) else {
+            continue;
+        };
+        let parsed = parse(text);
+        let root = parsed.root;
+        files.push((dir, parsed));
+        if root {
+            break;
+        }
+    }
+    merge(path, &files)
+}
+
+fn merge(path: &Path, files: &[(&Path, Parsed)]) -> FileConfig {
     let mut config = FileConfig::default();
     for (dir, file) in files.iter().rev() {
         let Some(relative) = relative_path(path, dir) else {

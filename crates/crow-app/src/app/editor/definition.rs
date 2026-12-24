@@ -125,8 +125,6 @@ pub struct Places {
     pub anchor: usize,
     /// 选中条目后是否在旁边窗格打开。
     pub beside: bool,
-    /// 全部条目中最宽的「文件名 + 行号」：（界面字号、小字号、宽度），见 [`Places::widest_label`]。
-    widest_label: std::cell::Cell<Option<(f32, f32, f32)>>,
 }
 
 impl Places {
@@ -139,7 +137,6 @@ impl Places {
             origin: String::new(),
             anchor: 0,
             beside: false,
-            widest_label: Default::default(),
         }
     }
 
@@ -154,23 +151,6 @@ impl Places {
     /// 换成条目 `items`，其余（种类、名字、来源）不变。
     pub fn set_items(&mut self, items: Vec<Place>) {
         self.items = items;
-        self.widest_label = Default::default();
-    }
-
-    /// 返回全部条目中最宽的「文件名 + 行号」的宽度（逻辑像素），由 `measure` 量出。
-    ///
-    /// 这一栏的宽度只取决于条目和字号（`sizes`：界面字号、小字号），条目在浮窗打开期间不变，
-    /// 所以量一次记下来，字号变了才重新量；否则浮窗每画一帧（淡入、筛选文字的光标闪烁）都要把
-    /// 成千上万个用法量一遍。
-    pub fn widest_label(&self, sizes: (f32, f32), measure: impl FnOnce(&[Place]) -> f32) -> f32 {
-        match self.widest_label.get() {
-            Some((ui, small, width)) if (ui, small) == sizes => width,
-            _ => {
-                let width = measure(&self.items);
-                self.widest_label.set(Some((sizes.0, sizes.1, width)));
-                width
-            }
-        }
     }
 }
 
@@ -787,13 +767,22 @@ impl App {
 
     /// 在旁边窗格打开 `place` 所在的文件并选中其中的名字 `name`。
     pub(in crate::app) fn open_place_beside(&mut self, place: &Place, name: &str) {
+        // 未命名文档中的一处只属于当前窗格的这个标签。
+        if place.path.as_os_str().is_empty() {
+            return self.open_place(place, name);
+        }
         self.in_side_pane(|app| app.open_place(place, name));
     }
 
     /// 打开 `place` 所在的文件，并选中其中的名字 `name`；服务器给出的范围跨行时只放光标。
     ///
-    /// 当前是差异、`place` 在其右侧的文件中时，光标移到该处，差异随之滚动，不离开差异。
+    /// 当前是差异、`place` 在其右侧的文件中时，光标移到该处，差异随之滚动，不离开差异。`place`
+    /// 没有路径时位于当前的未命名文档中，直接跳转。
     pub(in crate::app) fn open_place(&mut self, place: &Place, name: &str) {
+        if place.path.as_os_str().is_empty() && place.protocol_range.is_none() {
+            self.jump_to(place.line, place.col.unwrap_or(0), name.chars().count());
+            return;
+        }
         if self.diff_shows(&place.path) {
             let (here, name) = (place.clone(), name.to_owned());
             let moved = self
@@ -894,30 +883,19 @@ impl App {
         let origin = self.relative_name();
         self.finish_name_input();
         self.overlays.picker.places_out = None;
+        self.overlays.picker.preview = Default::default();
         self.jumps.name_hint = None;
         self.overlays.picker.places_wheel = 0.0;
         self.overlays.picker.places_in = self.clock(POPUP_IN);
         self.overlays.picker.log_choices = None;
-        self.overlays.picker.branch_rows = None;
-        self.overlays.picker.location_rows = None;
-        self.overlays.picker.folders = false;
-        self.overlays.picker.recent_files = false;
-        self.overlays.picker.languages = false;
-        self.overlays.picker.wsl_distros = false;
         self.overlays.picker.tab_windows = None;
-        self.overlays.picker.snippets = false;
-        self.overlays.picker.python = None;
-        self.overlays.picker.notices = false;
-        self.overlays.picker.vim_list = None;
-        self.overlays.picker.remote = None;
-        self.overlays.picker.places = Some(Places {
+        self.overlays.picker.mode = crate::app::workspace::picker::PickerMode::Places(Places {
             kind,
             name,
             items,
             origin,
             anchor,
             beside,
-            widest_label: Default::default(),
         });
         self.overlays.picker.open = true;
         self.overlays.picker.doc = self.editor.active().map(|d| d.id);
@@ -931,7 +909,7 @@ impl App {
     /// 按输入框的文字筛选列表：路径或所在行的内容包含输入的文字（不区分大小写）即保留。
     pub(in crate::app) fn places_refresh(&mut self) {
         let query = self.overlays.picker.input.text().trim().to_lowercase();
-        let Some(places) = &self.overlays.picker.places else {
+        let Some(places) = self.overlays.picker.places() else {
             return;
         };
         self.overlays.picker.hits = places
@@ -953,7 +931,15 @@ impl App {
             return;
         };
         // 所选的一项不存在时面板保持打开，列表也留在原处。
-        let Some(mut places) = self.overlays.picker.places.take_if(|p| i < p.items.len()) else {
+        if self
+            .overlays
+            .picker
+            .places()
+            .is_none_or(|p| i >= p.items.len())
+        {
+            return;
+        }
+        let Some(mut places) = self.overlays.picker.take_places() else {
             return;
         };
         let place = places.items.swap_remove(i);
@@ -966,7 +952,7 @@ impl App {
             || (places.kind == PlacesKind::JumpHistory && place.path.as_os_str().is_empty())
         {
             self.open_bookmark(first, &place.path, place.line);
-        } else if places.beside {
+        } else if places.beside || self.pointer.modifiers.alt_key() {
             self.open_place_beside(&place, &places.name);
         } else {
             self.open_place(&place, &places.name);

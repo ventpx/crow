@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use super::channel::uses_connection;
 use super::host_env;
 use crate::app::terminal::python::TermPython;
 
@@ -83,8 +84,7 @@ pub(in crate::app) fn terminal_path(root: &std::path::Path, path: PathBuf) -> Pa
     let bytes = os_bytes(path.as_os_str());
     match crow_backend::locate(root) {
         Some(at) if bytes.first() == Some(&b'/') => crow_backend::virtual_path(&at.target, &bytes),
-        Some(_) => path,
-        None => crow_editor::wsl::from_terminal(root, path),
+        _ => path,
     }
 }
 
@@ -115,6 +115,9 @@ pub(in crate::app::terminal) struct Launch {
     pub(in crate::app::terminal) args: Vec<Vec<u8>>,
     pub(in crate::app::terminal) login: bool,
     pub(in crate::app::terminal) cwd: Vec<u8>,
+    /// 不启动 `program`，经编辑器的连接在这台远端主机上运行 `args` 中唯一的一项，见
+    /// [`uses_connection`]。
+    pub(in crate::app::terminal) remote: Option<crow_backend::Target>,
 }
 
 impl Launch {
@@ -182,6 +185,7 @@ pub(in crate::app::terminal) fn launch(
             args: words.map(String::into_bytes).collect(),
             login: !windows,
             cwd,
+            remote: None,
         };
     }
     let dir = String::from_utf8_lossy(&cwd);
@@ -194,6 +198,7 @@ pub(in crate::app::terminal) fn launch(
             args: Vec::new(),
             login: true,
             cwd,
+            remote: None,
         };
     };
     let args = ["-d", place.distro.as_str(), "--cd", place.path.as_str()];
@@ -202,6 +207,7 @@ pub(in crate::app::terminal) fn launch(
         args: args.iter().map(|arg| arg.as_bytes().to_vec()).collect(),
         login: false,
         cwd: Vec::new(),
+        remote: None,
     }
 }
 
@@ -231,7 +237,7 @@ pub(super) fn remote_launch(
             dir,
         ),
         (_, Some(shell), _) => format!("exec {} -l", crow_pty::scripts::single_quoted(shell)),
-        (_, None, _) if at.target.is_container() => {
+        (_, None, _) if !at.target.is_ssh() => {
             r#"exec "${SHELL:-$(command -v bash || echo /bin/sh)}""#.to_owned()
         }
         (_, None, _) => "exec $SHELL -l".to_owned(),
@@ -307,16 +313,33 @@ pub(super) fn windows_launch(
         args: args.into_iter().map(String::into_bytes).collect(),
         login: false,
         cwd: Vec::new(),
+        remote: None,
     }
 }
 
-/// 返回在远端目标 `at`（SSH 主机、本机 Docker 容器或远端 Docker 容器）上执行 `command` 的启动方式；
-/// `tty` 为真时分配伪终端（`ssh -t` / `docker exec -it`），为假时按非交互管道运行（`ssh -T` / `docker exec -i`）。
+/// 返回在远端目标 `at`（SSH 主机、本机或远端的 Docker 容器、WSL 发行版）上执行 `command` 的启动
+/// 方式。`tty` 为真时分配伪终端（`ssh -t`、`docker exec -it`），为假时按非交互管道运行（`ssh -T`、
+/// `docker exec -i`）。
+/// 分配伪终端时可能改为经编辑器的连接运行，见 [`uses_connection`]。
 pub(in crate::app::terminal) fn remote_command_launch(
     at: &crow_backend::Location,
     command: String,
     tty: bool,
 ) -> Launch {
+    if tty && uses_connection(&at.target) {
+        // 到容器的连接的对端已在容器中，与 `docker exec` 一样由 `sh` 解释命令。
+        let command = match at.target.is_container() {
+            true => format!("exec sh -c {}", crow_pty::scripts::single_quoted(&command)),
+            false => command,
+        };
+        return Launch {
+            program: None,
+            args: vec![command.into_bytes()],
+            login: false,
+            cwd: Vec::new(),
+            remote: Some(at.target.clone()),
+        };
+    }
     let docker_flags = if tty { "-it" } else { "-i" };
     if let Some((container, host)) = at.target.container() {
         return match host {
@@ -332,6 +355,7 @@ pub(in crate::app::terminal) fn remote_command_launch(
                     args: args.into_iter().map(String::into_bytes).collect(),
                     login: false,
                     cwd: Vec::new(),
+                    remote: None,
                 }
             }
             None => Launch {
@@ -342,7 +366,20 @@ pub(in crate::app::terminal) fn remote_command_launch(
                     .collect(),
                 login: false,
                 cwd: Vec::new(),
+                remote: None,
             },
+        };
+    }
+    if let Some(distro) = at.target.distro() {
+        return Launch {
+            program: Some(b"wsl.exe".to_vec()),
+            args: ["-d", distro, "--cd", "~", "--exec", "sh", "-c", &command]
+                .into_iter()
+                .map(|arg| arg.as_bytes().to_vec())
+                .collect(),
+            login: false,
+            cwd: Vec::new(),
+            remote: None,
         };
     }
     let mut args = terminal_ssh_args_for(&at.target, tty);
@@ -352,6 +389,7 @@ pub(in crate::app::terminal) fn remote_command_launch(
         args: args.into_iter().map(String::into_bytes).collect(),
         login: false,
         cwd: Vec::new(),
+        remote: None,
     }
 }
 
@@ -388,10 +426,13 @@ fn terminal_ssh_args_for(target: &crow_backend::Target, tty: bool) -> Vec<String
 /// 应用里打开文件。
 pub(crate) const TERMINAL_ENV: &str = "CROW_TERMINAL";
 
-/// 返回给终端的环境变量；`prompt` 为假时加上 `CROW_PROMPT=0`，`python` 不加载环境时加上
+/// 在 `base`（见 [`crow_backend::local::environment`]）的基础上返回给终端的环境变量。
+///
+/// `prompt` 为假时加上 `CROW_PROMPT=0`，`python` 不加载环境时加上
 /// `CROW_PYTHON=0`，加载用户选择的环境时用 `CROW_PYTHON_ENV` 写明环境的目录；集成脚本据此决定
 /// 是否替换默认提示符、加载哪个 Python 环境。`git_editor` 为真时 `GIT_EDITOR` 指向本应用。
 pub(in crate::app::terminal) fn environment(
+    base: Vec<(std::ffi::OsString, std::ffi::OsString)>,
     prompt: bool,
     python: &TermPython,
     git_editor: bool,
@@ -404,10 +445,15 @@ pub(in crate::app::terminal) fn environment(
         // 辅助进程不去掉这个变量，从其他调试器的终端中启动时在这里去掉。
         "VSCODE_INSPECTOR_OPTIONS",
     ];
+    // Windows 的环境变量名不分大小写。
+    let same = |k: &std::ffi::OsStr, name: &str| match cfg!(windows) {
+        true => k.eq_ignore_ascii_case(name),
+        false => k == name,
+    };
     let editor = git_editor.then(editor_command).flatten();
-    let mut env: Vec<_> = std::env::vars_os()
-        .filter(|(k, _)| !ours.iter().any(|name| k == name))
-        .filter(|(k, _)| editor.is_none() || k != "GIT_EDITOR")
+    let mut env: Vec<_> = (base.into_iter())
+        .filter(|(k, _)| !ours.iter().any(|name| same(k, name)))
+        .filter(|(k, _)| editor.is_none() || !same(k, "GIT_EDITOR"))
         .map(|(k, v)| (os_bytes(&k), os_bytes(&v)))
         .collect();
     if let Some(address) = crate::instance::own_address() {
@@ -440,7 +486,120 @@ pub(in crate::app::terminal) fn environment(
     {
         env.push((b"LANG".to_vec(), format!("{name}.UTF-8").into_bytes()));
     }
+    #[cfg(windows)]
+    refresh_windows_path(&mut env);
     env
+}
+
+/// 合并进程当前 `PATH` 与 Windows 注册表中最新的系统/用户 `PATH`：保留进程原有顺序，把注册表中
+/// 新增的条目按系统在前、用户在后的顺序去重追加到末尾（不区分大小写，忽略末尾反斜杠）。
+#[cfg(any(windows, test))]
+fn merge_windows_path(process: &str, system: Option<&str>, user: Option<&str>) -> String {
+    let normalize = |entry: &str| {
+        let trimmed = entry.trim();
+        let trimmed = trimmed.trim_end_matches('\\');
+        if trimmed.len() == 2 && trimmed.ends_with(':') {
+            // 保留驱动器根目录的 `C:\`，避免与 `C:` 混淆。
+            format!("{trimmed}\\").to_ascii_lowercase()
+        } else {
+            trimmed.to_ascii_lowercase()
+        }
+    };
+    let mut seen = std::collections::HashSet::new();
+    let mut merged = Vec::new();
+    for source in [Some(process), system, user].into_iter().flatten() {
+        for entry in source.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+            if seen.insert(normalize(entry)) {
+                merged.push(entry);
+            }
+        }
+    }
+    merged.join(";")
+}
+
+/// 在 Windows 上从注册表读取最新的系统与用户 `PATH`，把进程启动后新增的条目补进终端环境。
+#[cfg(windows)]
+fn refresh_windows_path(env: &mut Vec<(Vec<u8>, Vec<u8>)>) {
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+
+    let system = read_registry_env_string(
+        HKEY_LOCAL_MACHINE,
+        r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
+        "Path",
+    );
+    let user = read_registry_env_string(HKEY_CURRENT_USER, "Environment", "Path");
+    if system.is_none() && user.is_none() {
+        return;
+    }
+    let existing = env
+        .iter()
+        .position(|(k, _)| k.eq_ignore_ascii_case(b"PATH"));
+    let current = existing
+        .map(|i| String::from_utf8_lossy(&env[i].1).into_owned())
+        .unwrap_or_default();
+    let merged = merge_windows_path(&current, system.as_deref(), user.as_deref());
+    if let Some(i) = existing {
+        env[i].1 = merged.into_bytes();
+    } else if !merged.is_empty() {
+        env.push((b"PATH".to_vec(), merged.into_bytes()));
+    }
+}
+
+/// 使用 `RegGetValueW` 读取注册表中的环境变量字符串（自动展开 `REG_EXPAND_SZ` 中的 `%VAR%`）。
+#[cfg(windows)]
+#[allow(unsafe_code)] // 读取注册表只能调用系统接口
+fn read_registry_env_string(
+    root: windows_sys::Win32::System::Registry::HKEY,
+    subkey: &str,
+    value: &str,
+) -> Option<String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::System::Registry::{RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ, RegGetValueW};
+
+    let wide = |text: &str| -> Vec<u16> {
+        std::ffi::OsStr::new(text)
+            .encode_wide()
+            .chain([0])
+            .collect()
+    };
+    let subkey = wide(subkey);
+    let value = wide(value);
+    let flags = RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ;
+    let mut bytes: u32 = 0;
+    // SAFETY: `subkey` 与 `value` 均以 NUL 结尾，传入空指针仅查询所需字节数。
+    let status = unsafe {
+        RegGetValueW(
+            root,
+            subkey.as_ptr(),
+            value.as_ptr(),
+            flags,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut bytes,
+        )
+    };
+    if status != ERROR_SUCCESS || bytes == 0 {
+        return None;
+    }
+    let mut buf = vec![0u16; (bytes as usize).div_ceil(2)];
+    // SAFETY: `buf` 长度足够容纳 `bytes` 字节，`subkey` 与 `value` 均以 NUL 结尾。
+    let status = unsafe {
+        RegGetValueW(
+            root,
+            subkey.as_ptr(),
+            value.as_ptr(),
+            flags,
+            std::ptr::null_mut(),
+            buf.as_mut_ptr().cast(),
+            &mut bytes,
+        )
+    };
+    if status != ERROR_SUCCESS {
+        return None;
+    }
+    let len = (bytes as usize / 2).saturating_sub(1);
+    Some(String::from_utf16_lossy(&buf[..len.min(buf.len())]))
 }
 
 /// 运行配置可能在登录环境就绪前就已排队，向辅助进程发送时才补上套接字。
@@ -489,4 +648,22 @@ pub(in crate::app::terminal) fn bytes_path(bytes: &[u8]) -> PathBuf {
 #[cfg(not(unix))]
 pub(in crate::app::terminal) fn bytes_path(bytes: &[u8]) -> PathBuf {
     PathBuf::from(String::from_utf8_lossy(bytes).into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::merge_windows_path;
+
+    #[test]
+    fn merge_windows_path_appends_new_registry_entries_deduplicated() {
+        let merged = merge_windows_path(
+            r"C:\Custom\bin;C:\Windows\System32\",
+            Some(r"c:\windows\system32;C:\Program Files\Git\cmd"),
+            Some(r"C:\Users\me\.cargo\bin;C:\Custom\bin\"),
+        );
+        assert_eq!(
+            merged,
+            r"C:\Custom\bin;C:\Windows\System32\;C:\Program Files\Git\cmd;C:\Users\me\.cargo\bin"
+        );
+    }
 }

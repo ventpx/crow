@@ -12,7 +12,24 @@ const NAMES: usize = 6;
 /// 插件是否启动程序：声明了任何进程权限。没有权限的插件只提供主题、语言、快捷键、片段这类
 /// 声明式内容，命令与工具在读取清单时就因没有权限覆盖而无效。
 pub(in crate::app) fn runs_programs(permissions: &[Permission]) -> bool {
-    !permissions.is_empty()
+    permissions.iter().any(program_permission)
+}
+
+fn file_permission(permission: &Permission) -> bool {
+    matches!(
+        permission,
+        Permission::WorkspaceFiles | Permission::AllFiles | Permission::Edit
+    )
+}
+
+fn program_permission(permission: &Permission) -> bool {
+    !file_permission(permission)
+        && !editor_permission(permission)
+        && *permission != Permission::Projects
+}
+
+fn editor_permission(permission: &Permission) -> bool {
+    matches!(permission, Permission::Keys | Permission::Commands)
 }
 
 /// 返回 `names` 中不重复的非空项，保持原有顺序。
@@ -62,7 +79,9 @@ fn replaced_binding(binding: &plugin::Keybinding, user: &[Keys]) -> Option<(Stri
     }
     let (own, snippet) = match &binding.target {
         KeybindingTarget::Command(id) => (Action::from_id(id), false),
-        KeybindingTarget::Dialog(_) => (None, false),
+        KeybindingTarget::Dialog(_) | KeybindingTarget::Page(_) | KeybindingTarget::Main(_) => {
+            (None, false)
+        }
         KeybindingTarget::NamedSnippet(_)
         | KeybindingTarget::InlineSnippet(_)
         | KeybindingTarget::Steps(_) => (None, true),
@@ -170,6 +189,17 @@ impl Names<'_> {
                 .unwrap_or_else(|| id.to_owned())
             })),
             KeybindingTarget::InlineSnippet(_) => None,
+            KeybindingTarget::Page(id) => {
+                let id = id.strip_prefix("page:")?;
+                self.owned(id, |plugin, _, own| {
+                    let page = plugin.pages.iter().find(|page| page.id == own)?;
+                    Some(page.title.clone())
+                })
+            }
+            KeybindingTarget::Main(id) => {
+                let id = id.strip_prefix("main:")?;
+                self.owned(id, |_, _, own| Some(own.to_owned()))
+            }
         }
     }
 
@@ -273,6 +303,8 @@ pub(in crate::app) fn provides(
     push(t!("settings-plugin-provides-snippets"), snippets.collect());
     let dialogs = plugin.dialogs.iter().map(|dialog| dialog.title.as_str());
     push(t!("settings-plugin-provides-dialogs"), unique(dialogs));
+    let pages = plugin.pages.iter().map(|page| page.title.as_str());
+    push(t!("settings-plugin-provides-pages"), unique(pages));
     let defined = (plugin.definitions.iter()).map(|spec| spec.definition.name.as_str());
     push(t!("settings-plugin-provides-languages"), unique(defined));
     let mut types = Vec::new();
@@ -284,6 +316,14 @@ pub(in crate::app) fn provides(
         types.extend(names.iter().cloned());
     }
     push(t!("settings-plugin-provides-types"), unique(types));
+    let icons = (plugin.file_icons.iter()).flat_map(|entry| {
+        let extensions = entry
+            .extensions
+            .iter()
+            .map(|extension| format!(".{extension}"));
+        extensions.chain(entry.file_names.iter().cloned())
+    });
+    push(t!("settings-plugin-provides-file-icons"), unique(icons));
     let themes = assets.themes.iter().map(|theme| theme.name());
     push(t!("settings-plugin-provides-themes"), unique(themes));
     let localizations = assets.localizations.iter().map(|loc| loc.name.as_str());
@@ -334,6 +374,20 @@ pub(in crate::app) fn provides(
                 .map(|input| input.title.as_str()),
         );
     push(t!("settings-plugin-provides-discover"), unique(discovered));
+    let files = plugin
+        .permissions
+        .iter()
+        .filter(|p| file_permission(p))
+        .map(Permission::label);
+    push(t!("settings-plugin-provides-files"), files.collect());
+    let keys = (plugin.permissions.iter())
+        .filter(|p| editor_permission(p))
+        .map(Permission::label);
+    push(t!("settings-plugin-provides-editor-keys"), keys.collect());
+    let projects = (plugin.permissions.iter())
+        .filter(|p| **p == Permission::Projects)
+        .map(Permission::label);
+    push(t!("settings-plugin-provides-projects"), projects.collect());
     lines
 }
 
@@ -341,6 +395,7 @@ pub(in crate::app) fn provides(
 pub(in crate::app) fn programs(plugin: &Plugin) -> Vec<String> {
     match runs_programs(&plugin.permissions) {
         true => (plugin.permissions.iter())
+            .filter(|p| program_permission(p))
             .map(|permission| program_label(plugin, permission))
             .collect(),
         false => Vec::new(),

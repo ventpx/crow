@@ -4,10 +4,38 @@ use crow_i18n::t;
 
 use super::*;
 
+/// 子菜单 `items` 这一行用谁的图标：第一项打开整个目录组时用它的，其余子菜单没有图标。
+pub(super) fn submenu_lead(items: &[MenuEntry]) -> Option<MenuCommand> {
+    match items.first() {
+        Some(&MenuEntry::Item(command @ MenuCommand::OpenGroup(_), _)) => Some(command),
+        _ => None,
+    }
+}
+
 impl App {
+    pub(super) fn submenu_label(&self, title: &str, items: &[MenuEntry]) -> MenuLabel {
+        if let Some(MenuCommand::OpenGroup(index)) = submenu_lead(items) {
+            self.recent_label(index)
+        } else {
+            MenuLabel::plain(title)
+        }
+    }
+
     /// 返回命令 `command` 的菜单项文字。
     pub(crate) fn menu_label(&self, command: MenuCommand) -> MenuLabel {
         match command {
+            MenuCommand::PageOption(i) => {
+                let target = self.overlays.context_menu.as_ref().map(|menu| &menu.target);
+                match target {
+                    Some(MenuTarget::PreviewProviders(_, options, _)) => {
+                        MenuLabel::plain(options.get(i).map_or("", |(_, s)| s.as_str()))
+                    }
+                    Some(MenuTarget::PageSelect(_, _, options, _)) => {
+                        MenuLabel::plain(options.get(i).map_or("", String::as_str))
+                    }
+                    _ => MenuLabel::plain(""),
+                }
+            }
             MenuCommand::PluginContribution(index) => {
                 MenuLabel::plain(self.plugin_menu_title(index))
             }
@@ -18,16 +46,19 @@ impl App {
                     .unwrap_or_default(),
             ),
             MenuCommand::CommitChangelistMove(Some(id)) => {
-                let name = self
-                    .git
-                    .root
-                    .as_deref()
+                // 列表的编号只在所属的仓库中有效，按菜单所指文件的仓库查找。
+                let root = match self.overlays.context_menu.as_ref().map(|m| &m.target) {
+                    Some(MenuTarget::CommitFile(root, ..)) => Some(root),
+                    _ => self.git.root.as_ref(),
+                };
+                let name = root
                     .and_then(|r| self.git.commit.repo_changelists(r))
                     .and_then(|c| c.list(id))
                     .map_or("", |l| l.name.as_str());
                 MenuLabel::plain(name)
             }
             MenuCommand::PluginButton(index) => MenuLabel::plain(&self.plugin_button_title(index)),
+            MenuCommand::OpenWith(index) => MenuLabel::plain(&self.open_with_label(index)),
             MenuCommand::Language(index)
             | MenuCommand::UseLanguage(index)
             | MenuCommand::SkipOnSave(index) => MenuLabel::plain(
@@ -288,13 +319,17 @@ impl App {
                     self.lsp_log_label(*id, i)
                 }
             }
-            MenuCommand::LogSquashCommits => {
-                let target = self.overlays.context_menu.as_ref().map(|m| &m.target);
-                let count = match target {
-                    Some(MenuTarget::LogCommits(oids)) => oids.len(),
-                    _ => 0,
-                };
-                MenuLabel::plain(&t!("menu-log-squash-count", count = count))
+            MenuCommand::LogSquashCommits | MenuCommand::LogDropCommit => {
+                match self.overlays.context_menu.as_ref().map(|m| &m.target) {
+                    Some(MenuTarget::LogCommits(oids)) => {
+                        MenuLabel::plain(&if matches!(command, MenuCommand::LogSquashCommits) {
+                            t!("menu-log-squash-count", count = oids.len())
+                        } else {
+                            t!("menu-log-drop-count", count = oids.len())
+                        })
+                    }
+                    _ => MenuLabel::plain(command.label()),
+                }
             }
             MenuCommand::LogCheckout | MenuCommand::LogCherryPick | MenuCommand::LogNewWorktree => {
                 self.log_commit_label(command)
@@ -466,17 +501,26 @@ impl App {
                 Some(target) => t!("menu-git-push-publish-to", branch = here, target = target),
                 None => t!("menu-git-push-set-upstream", branch = here),
             }),
-            // 平时的拉取写明这次是合并还是变基（设置 `git.pull`）。
-            (MenuCommand::GitPull, Some(up)) => {
+            // 拉取写明上游和待拉取提交数；默认拉取额外标出合并还是变基（设置 `git.pull`）。
+            (
+                cmd @ (MenuCommand::GitPull
+                | MenuCommand::GitPullRebase
+                | MenuCommand::GitPullMerge),
+                Some(up),
+            ) => {
                 let detail = match behind {
                     0 => t!("menu-git-pull-from", upstream = up),
                     _ => t!("menu-git-pull-behind", count = behind, upstream = up),
                 };
-                let mode = match self.pulls_with_rebase() {
-                    true => t!("menu-git-pull-mode-rebase"),
-                    false => t!("menu-git-pull-mode-merge"),
-                };
-                Some(t!("menu-git-pull-mode", detail = detail, mode = mode))
+                Some(if cmd == MenuCommand::GitPull {
+                    let mode = match self.pulls_with_rebase() {
+                        true => t!("menu-git-pull-mode-rebase"),
+                        false => t!("menu-git-pull-mode-merge"),
+                    };
+                    t!("menu-git-pull-mode", detail = detail, mode = mode)
+                } else {
+                    detail
+                })
             }
             (
                 MenuCommand::GitPull | MenuCommand::GitPullRebase | MenuCommand::GitPullMerge,
@@ -542,8 +586,8 @@ impl App {
 
     /// 返回标签列表第 `i` 项的菜单文字。
     ///
-    /// 标题为标签上的名字；存在同名标签时，标题下方以小字显示标签栏所标的上级目录，
-    /// 用于区分同名文件。完整路径显示在悬停提示中（主目录显示为 `~`）。
+    /// 标题为标签上的名字。存在同名标签时，标题下方以小字显示标签栏所标的上级目录或插件名称，
+    /// 用于区分同名标签。完整路径显示在悬停提示中（主目录显示为 `~`）。
     fn tab_list_label(&self, i: usize) -> MenuLabel {
         let docs = self.editor.tabs();
         let Some(doc) = docs.get(i) else {
@@ -551,7 +595,7 @@ impl App {
         };
         MenuLabel {
             title: doc.name().into_owned(),
-            subtitle: crate::app::workspace::tab_names::tab_folder(docs, i),
+            subtitle: self.tab_hint(i),
             tooltip: doc
                 .path
                 .as_deref()

@@ -99,8 +99,10 @@ URL and version. Custom builds may also set `CROW_WEBSITE_URL`, `CROW_COMMUNITY_
 | Windows x86_64 | `windows-x64-setup.exe`, `windows-x64.msi`, `windows-x64-portable.zip` |
 | Windows ARM64 | `windows-arm64-setup.exe`, `windows-arm64.msi`, `windows-arm64-portable.zip` |
 
-All packages include the terminal helper. They do not include the remote servers, the programs
-crow uploads to an SSH host. The **Remote servers** jobs build them once for every host system, each
+All packages include the terminal helper. macOS and Linux packages do not include the remote
+servers, the programs Crow uploads to an SSH host; Windows packages bundle only the
+matching-architecture Linux server (`crow-server-Linux-x86_64` or `crow-server-Linux-aarch64`)
+so WSL workspaces work offline. The **Remote servers** jobs build them once for every host system, each
 build records their sizes and SHA-256 (`CROW_REMOTE_SERVERS`, from `release/common/servers.mjs`),
 and they become six release assets of their own, `crow-server-<version>-<system>`
 (`Linux-x86_64`, `Linux-aarch64`, `Darwin-arm64`, `Darwin-x86_64`, `Windows-x86_64`,

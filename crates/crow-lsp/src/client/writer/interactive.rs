@@ -11,8 +11,10 @@ pub(super) fn encode(out: &mut String, id: RequestId, uri: &str, request: &Inter
         Q::Format(options) if options.range.is_some() => "textDocument/rangeFormatting",
         Q::Format(_) => "textDocument/formatting",
         Q::Symbols => "textDocument/documentSymbol",
+        Q::Folding => "textDocument/foldingRange",
         Q::PrepareRename(_) => "textDocument/prepareRename",
         Q::Highlights(_) => "textDocument/documentHighlight",
+        Q::LinkedEditing(_) => "textDocument/linkedEditingRange",
         Q::Rename { .. } => "textDocument/rename",
         Q::Actions { .. } => "textDocument/codeAction",
         Q::Signature(_) => "textDocument/signatureHelp",
@@ -116,9 +118,10 @@ pub(super) fn encode(out: &mut String, id: RequestId, uri: &str, request: &Inter
                 range(out, span);
             }
         }
-        Q::PrepareRename(pos) | Q::Highlights(pos) | Q::PrepareTypeHierarchy(pos) => {
-            named_position(out, *pos)
-        }
+        Q::PrepareRename(pos)
+        | Q::Highlights(pos)
+        | Q::LinkedEditing(pos)
+        | Q::PrepareTypeHierarchy(pos) => named_position(out, *pos),
         Q::Rename {
             position: pos,
             name,
@@ -148,7 +151,12 @@ pub(super) fn encode(out: &mut String, id: RequestId, uri: &str, request: &Inter
                 }
                 if let Some(code) = &item.code {
                     out.push_str(r#","code":"#);
-                    json::string(out, code);
+                    match code {
+                        crate::DiagnosticCode::Number(number) => {
+                            let _ = write!(out, "{number}");
+                        }
+                        crate::DiagnosticCode::String(text) => json::string(out, text),
+                    }
                 }
                 if let Some(severity) = item.severity {
                     use crate::Severity::*;
@@ -171,6 +179,10 @@ pub(super) fn encode(out: &mut String, id: RequestId, uri: &str, request: &Inter
                         let _ = write!(out, "{value}");
                     }
                     out.push(']');
+                }
+                if let Some(data) = &item.data {
+                    out.push_str(r#","data":"#);
+                    out.push_str(data);
                 }
                 out.push('}');
             }

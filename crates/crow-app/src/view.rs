@@ -9,13 +9,14 @@ use std::borrow::Cow;
 use std::ops::Range;
 
 use cpui_render::{Color, ColorStop, Font, Frame, GradientShape, Rect, Stroke};
+use crow_core::movement::is_attached;
 use crow_editor::EntryKind;
 use crow_i18n::t;
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::app::animation::{Card, dialog_curve, reveal};
 use crate::app::workspace::picker::picker_parts;
-use crate::app::workspace::tab_names::{tab_folder, tab_icon_name};
+use crate::app::workspace::tab_names::tab_icon_name;
 use crate::app::{
     App, DropZone, Hover, MenuButton, Parent, ScrollArea, ThumbLook, WORD_HIGHLIGHT_COUNT,
 };
@@ -31,12 +32,14 @@ mod card;
 mod controls;
 mod dialog;
 mod diff;
+mod drag;
 mod editor;
 mod fields;
 mod find_bar;
 mod git;
 mod overlays;
 mod plugin_input;
+pub(crate) mod plugin_page;
 mod popover;
 mod popup_menu;
 pub(crate) mod preview;
@@ -56,9 +59,10 @@ use controls::{
     draw_progress_button, draw_scrollbar, draw_search_options, draw_thumb, field_box,
     fitted_button_w, over, row_color, row_window, tree_slots,
 };
-pub(crate) use editor::{MinimapCache, RulerCache};
+use drag::{draw_commit_drag, draw_file_drop, draw_move_card, draw_tab_drag, draw_tree_drag};
+pub(crate) use editor::{MinimapCache, RulerCache, WordCache};
 use fields::*;
-use find_bar::draw_search;
+use find_bar::{draw_match, draw_search};
 use overlays::{draw_conflict, draw_goto, draw_notice_stack, draw_picker};
 use status::draw_status;
 use workspace::sidebar::{
@@ -214,7 +218,9 @@ fn draw_linux_window_border(app: &App, frame: &mut Frame<'_>) {
 }
 
 fn draw_contents(app: &mut App, frame: &mut Frame<'_>) {
-    app.overlays.swatch_hits.borrow_mut().clear();
+    if !app.frame.incremental.partial {
+        app.overlays.swatch_hits.borrow_mut().clear();
+    }
     app.track_card(Card::Plugin, app.overlays.plugin_input.is_some());
     // 设置浮层出现、消失的动画期间，下方的窗口和卡片内容不变，用动画开始时保存的快照绘制。
     if settings::draw_cached(app, frame) {
@@ -277,6 +283,8 @@ fn draw_contents(app: &mut App, frame: &mut Frame<'_>) {
 
     // 拆分后最后画前台窗格：浮层和各区域记下的位置都是它的。
     app.draw_panes(|app, front| draw_pane(app, frame, front));
+    plugin_page::draw_plugin_panel(app, frame);
+    app.finish_page_frame();
     draw_pane_dividers(app, frame);
     // 窗格增减后，变化之前的画面在新布局上淡出。
     app.draw_pane_motion(frame);
@@ -329,7 +337,7 @@ fn draw_contents(app: &mut App, frame: &mut Frame<'_>) {
     let bar_open = app.bars.goto_input.is_some() && !app.bars.prompt_kind.is_vim();
     app.hits.prompt_bar = app.bars.goto_input.is_some().then(|| app.prompt_bar());
     let picker_visible = app.overlays.picker.open && layout.picker.h > 0.0;
-    let picker_open = picker_visible && app.overlays.picker.places.is_none();
+    let picker_open = picker_visible && app.overlays.picker.places().is_none();
     if !partial {
         app.track_card(Card::Bar, bar_open);
         app.track_card(Card::Picker, picker_open);
@@ -357,7 +365,7 @@ fn draw_contents(app: &mut App, frame: &mut Frame<'_>) {
     draw_notices(app, frame);
 
     suggest::draw_suggest(app, frame);
-    draw_file_drag(app, frame);
+    draw_tree_drag(app, frame);
     if app.dragged_commit_file().is_none() {
         draw_commit_drag(app, frame);
     }
@@ -388,6 +396,11 @@ fn draw_contents(app: &mut App, frame: &mut Frame<'_>) {
     }
     if app.overlays.plugin_input.is_some() {
         plugin_input::draw(app, frame);
+        draw_modal(app, frame);
+        return;
+    }
+    if app.overlays.project_icon_dialog.is_some() {
+        overlays::draw_project_icon_dialog(app, frame);
         draw_modal(app, frame);
         return;
     }
@@ -482,7 +495,7 @@ fn draw_island_corners(app: &App, frame: &mut Frame<'_>, editor: bool, sidebar: 
     if editor {
         round_editor_corners(app, frame);
     }
-    for card in [l.terminal, l.other_terminal] {
+    for card in [l.terminal, l.other_terminal, l.plugin_panel] {
         if card.h > 0.0 && card.w > 0.0 {
             round_island(app, frame, card);
         }
@@ -500,131 +513,6 @@ fn round_editor_corners(app: &App, frame: &mut Frame<'_>) {
 /// 修整卡片 `rect` 的四角，各角的半径见 [`App::island_corners`]。
 fn round_island(app: &App, frame: &mut Frame<'_>, rect: Rect) {
     frame.round_surface_corners(rect, app.island_corners(rect), app.palette.frame_bg);
-}
-
-/// 拖动文件经过窗口时，为松手后接收该文件的终端面板或编辑区（含标签栏）绘制放置目标底色。
-///
-/// 底色与文件树中放置目标的颜色相同；拖到文件树上时由文件树标出目标目录。
-fn draw_file_drop(app: &App, frame: &mut Frame<'_>) {
-    let area = match app.file_hover() {
-        Some(DropZone::Terminal(group)) => app.terminal_dock_card(app.terminal.group_dock(*group)),
-        Some(DropZone::Open(Some(drop))) => {
-            let Some(area) = app.drop_area(drop.pane, drop.edge) else {
-                return;
-            };
-            area
-        }
-        Some(DropZone::Open(None)) => app.editor_card(),
-        Some(DropZone::Tree(_)) | None => return,
-    };
-    let area = area.inset(6.0, 6.0);
-    frame.rect_clipped(area, RADIUS_ISLAND - 4.0, app.palette.drop_target, area);
-}
-
-/// 绘制拖动文件树条目或 Git 更改时跟随鼠标的小卡片，位于鼠标右下方，内容为被拖动条目的图标和名称。
-///
-/// 拖动多项时名称显示为「N 项」，图标取按下的那一项的图标。名称最多占 240 逻辑像素，超出时
-/// 从中间截短；该上限取自调参：常见的文件名在 240 逻辑像素内可以完整显示，更长的名称已难以
-/// 辨认。卡片宽度按图标与内边距（逻辑像素）算出。
-fn draw_file_drag(app: &App, frame: &mut Frame<'_>) {
-    let git = app.dragged_commit_file();
-    let (file, count, kind) = if let Some((path, count)) = git {
-        (crow_editor::display_name(path), count, EntryKind::File)
-    } else if let Some(drag) = app.tree_dragging() {
-        (
-            Cow::Borrowed(drag.name.as_str()),
-            drag.paths.len(),
-            drag.kind,
-        )
-    } else {
-        return;
-    };
-    let name = match count {
-        1 => ellipsize(frame, &file, app.fonts.ui, 240.0),
-        n => Cow::Owned(t!("workspace-tree-drag-items", count = n)),
-    };
-    let (card, icon_x, cy) = if git.is_some()
-        || app
-            .tree_dragging()
-            .is_some_and(|d| d.folder_reorder.is_some())
-    {
-        draw_move_card(app, frame, &name)
-    } else {
-        draw_drag_card(app, frame, name)
-    };
-    let p = &*app.palette;
-    if kind == EntryKind::Dir {
-        icons::folder(frame, (icon_x, (cy - 6.0).round()), false, p.folder, card);
-    } else {
-        draw_file_icon(frame, p, (icon_x + 1.5, cy), &file, card);
-    }
-}
-
-/// 绘制变更列表中正在拖动的文件跟随鼠标的小卡片，复用 [`draw_move_card`] 与文件树拖动一致。
-fn draw_commit_drag(app: &App, frame: &mut Frame<'_>) {
-    let Some(drag) = app.commit_dragging() else {
-        return;
-    };
-    let name = match drag.paths.len() {
-        1 => ellipsize(frame, &drag.name, app.fonts.ui, 240.0),
-        n => Cow::Owned(t!("workspace-tree-drag-items", count = n)),
-    };
-    let (card, icon_x, cy) = draw_move_card(app, frame, &name);
-    draw_file_icon(frame, &app.palette, (icon_x + 1.5, cy), &drag.name, card);
-}
-
-/// 绘制拖出标签栏的标签跟随鼠标的小卡片，样式同拖动文件树条目时的卡片。
-fn draw_tab_drag(app: &App, frame: &mut Frame<'_>) {
-    let docs = app.tabs_dragged_out();
-    let Some(doc) = docs.first().and_then(|id| app.editor.document(*id)) else {
-        return;
-    };
-    let file = doc.name();
-    let name = match docs.len() {
-        1 => ellipsize(frame, &file, app.fonts.ui, 240.0),
-        n => Cow::Owned(t!("workspace-tree-drag-items", count = n)),
-    };
-    let (card, icon_x, cy) = if doc.terminal {
-        draw_move_card(app, frame, &name)
-    } else {
-        draw_drag_card(app, frame, name)
-    };
-    if doc.terminal {
-        icons::terminal(frame, (icon_x + 6.0, cy), app.palette.text_muted, card);
-    } else {
-        draw_file_icon(frame, &app.palette, (icon_x + 1.5, cy), &file, card);
-    }
-}
-
-/// 在鼠标右下方画拖动时的卡片和名称 `name`（按住 `⌥` 时注明复制），返回卡片、图标的横坐标和
-/// 中线。
-fn draw_drag_card(app: &App, frame: &mut Frame<'_>, name: Cow<'_, str>) -> (Rect, f32, f32) {
-    // 按住 ⌥ 松开时执行复制。
-    let name = if app.pointer.modifiers.alt_key() {
-        Cow::Owned(t!("workspace-tree-drag-copy", name = name.as_ref()))
-    } else {
-        name
-    };
-    draw_move_card(app, frame, &name)
-}
-
-/// 在鼠标右下方画拖动时的卡片和名称 `name`，不注明复制；返回值同 [`draw_drag_card`]。
-fn draw_move_card(app: &App, frame: &mut Frame<'_>, name: &str) -> (Rect, f32, f32) {
-    let p = &*app.palette;
-    let window = app.layout.window;
-    let (x, y) = app.mouse();
-    let w = frame.measure(Font::ui(app.fonts.ui), name) + 40.0;
-    let card = Rect::new(
-        (x + 14.0).min(window.right() - w - 4.0),
-        (y + 10.0).min(window.bottom() - TREE_ROW - 4.0),
-        w,
-        TREE_ROW,
-    );
-    Surface::Tip.draw(frame, p, card);
-    let cy = icon_center_y(app, card, app.fonts.ui);
-    let icon_x = card.x + 12.0;
-    ui_text(frame, app, icon_x + 18.0, card, name, p.text, card);
-    (card, icon_x, cy)
 }
 
 /// 返回文本在 `rect` 内垂直居中时的基线 y 坐标（逻辑像素，取整）。
@@ -750,6 +638,28 @@ fn tinted_label(
     }
     let c = if on { accent } else { color };
     label(frame, app, size, (x, row), &text[start..], c, clip)
+}
+
+fn draw_busy_pill(app: &App, frame: &mut Frame<'_>, rect: Rect, label: &str) {
+    let p = &*app.palette;
+    let text = ellipsize(frame, label, app.fonts.ui, (rect.w - 28.0).max(0.0));
+    frame.rounded(rect, RADIUS_ROW, p.accent.alpha(0.12));
+    let tw = frame.measure(Font::ui(app.fonts.ui), &text);
+    let start = (center(rect).0 - (18.0 + tw) / 2.0).max(rect.x + 8.0);
+    icons::refresh_turned(
+        frame,
+        (start + 6.0, center(rect).1),
+        icons::spin_turn(),
+        p.accent,
+        rect,
+    );
+    ui_text(frame, app, start + 18.0, rect, &text, p.accent, rect);
+}
+
+fn stroke_card_border(frame: &mut Frame<'_>, p: &Palette, rect: Rect, radius: f32, clip: Rect) {
+    let border = over(p.popup_bg, p.popup_border);
+    let shapes = Stroke::rounded_rect(rect, radius.max(0.0));
+    frame.stroke(&shapes, 1.0, border, clip);
 }
 
 /// 在 `rect` 中绘制带放大镜的输入框 `field`（外框见 [`field_box`]，`base` 是它所在处的底色），
@@ -919,14 +829,21 @@ fn ui_text_small(
 }
 
 /// 绘制文件图标，垂直中心在 `cy`，返回图标右边缘的 x 坐标。
+///
+/// 插件为该文件名提供了图标时绘制插件图标，未提供或尚未栅格化时绘制内置图标。
 fn draw_file_icon(
     frame: &mut Frame<'_>,
-    p: &Palette,
+    app: &App,
     (x, cy): (f32, f32),
     file_name: &str,
     clip: Rect,
 ) -> f32 {
-    let (glyph, color) = p.file_icon(file_name);
+    let center = (x + icons::FILE_WIDTH / 2.0, cy);
+    let plugin = app.plugin_file_icon(file_name);
+    if plugin.is_some_and(|index| app.draw_plugin_file_icon(frame, index, center, clip)) {
+        return x + icons::FILE_WIDTH;
+    }
+    let (glyph, color) = app.palette.file_icon(file_name);
     // 不取整：文件图标均由线条构成，`cy` 本身落在半像素上（[`icon_center_y`]）；取整上沿会使图标
     // 比同一行的侧栏开关、修改圆点、加号低约半个像素。
     icons::file(frame, (x, cy - 7.5), glyph, color, clip);
@@ -949,6 +866,19 @@ fn draw_action_button(
     Button::new(rect, hovered)
         .enabled(enabled)
         .action(app, frame, text, role);
+}
+
+fn draw_toggle(
+    frame: &mut Frame<'_>,
+    p: &Palette,
+    rect: Rect,
+    clip: Rect,
+    hovered: bool,
+    on: bool,
+) {
+    Button::new(rect, hovered)
+        .selected(on)
+        .toggle(frame, p, clip);
 }
 
 fn draw_button(
@@ -1244,9 +1174,11 @@ fn line_occurrences<'a>(
                 continue;
             }
             if whole_word {
-                let before = start.checked_sub(1).map(|i| chars[i]);
+                let before = (chars[..start].iter().rev()).find(|&&c| !is_attached(c));
                 let after = chars.get(start + n).copied();
-                if before.is_some_and(is_word_char) || after.is_some_and(is_word_char) {
+                if before.is_some_and(|&c| is_word_char(c))
+                    || after.is_some_and(|c| is_word_char(c) || is_attached(c))
+                {
                     continue;
                 }
             }

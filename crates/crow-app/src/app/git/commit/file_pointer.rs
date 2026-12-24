@@ -128,14 +128,17 @@ impl App {
                     && self.git.commit.selected.as_ref() == Some(&row.path)
                     && self.commit_selected_row(&row.path).is_some() =>
             {
-                self.git_preview_changes(&row.path);
+                if self.config.git_combined_diff == Some(true) || !self.preview_untracked(&row.path)
+                {
+                    self.git_preview_changes(&row.path);
+                }
             }
             FileSource::Other(root, _)
                 if self.commit_selection_root() == Some(root.as_path())
                     && self.git.commit.selected.as_ref() == Some(&row.path)
                     && self.commit_selection().contains(&row.path) =>
             {
-                self.preview_commit_selection(row.path);
+                self.preview_commit_selection(row.path, false);
             }
             _ => {}
         }

@@ -110,7 +110,7 @@ fn paste_dir(distro: Option<&str>) -> io::Result<PathBuf> {
     }
     if let Some(distro) = distro {
         let root = crow_editor::wsl::distro_root(distro);
-        let home = crow_editor::wsl::home_dir(&root)
+        let home = crow_editor::remote_env::home_dir(&root)
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "WSL $HOME"))?;
         return Ok(home.join(".cache").join("crow").join("paste"));
     }

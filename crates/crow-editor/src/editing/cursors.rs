@@ -642,8 +642,21 @@ impl Document {
         tab_width: usize,
         auto_pairs: crow_config::AutoPairs,
     ) {
+        self.execute_each_with(command, page_lines, tab_width, auto_pairs, true);
+    }
+
+    /// 同 [`Self::execute_each`]；`record_extra` 为假时不在撤销事务中记录其余选区（联动编辑
+    /// 撤销后不残留多光标）。
+    pub(super) fn execute_each_with(
+        &mut self,
+        command: Command,
+        page_lines: usize,
+        tab_width: usize,
+        auto_pairs: crow_config::AutoPairs,
+        record_extra: bool,
+    ) {
         if command.is_edit() {
-            self.edit_each(command, tab_width, auto_pairs);
+            self.edit_each(command, tab_width, auto_pairs, record_extra);
             return;
         }
 
@@ -670,6 +683,7 @@ impl Document {
         command: Command,
         tab_width: usize,
         auto_pairs: crow_config::AutoPairs,
+        record_extra: bool,
     ) {
         self.keep_provisional_for_command();
         let (all, primary) = self.selections();
@@ -680,7 +694,11 @@ impl Document {
             command => command,
         };
         let units = self.units(&all, primary, scope, &command);
-        let pieces = self.pieces(&command, all.len());
+        let pieces = if record_extra {
+            self.pieces(&command, all.len())
+        } else {
+            None
+        };
 
         let before = all[primary];
         let extra_before: Vec<Selection> = others(&all, primary);
@@ -701,7 +719,10 @@ impl Document {
         for unit in order {
             let members = unit.members.clone();
             let selections = &current.selections;
-            self.selection = if members.len() == 1 {
+            // 合并行时同一行的几个光标等同于一个光标。
+            let joined = matches!(command, Command::JoinLines)
+                && selections[members.clone()].iter().all(Selection::is_empty);
+            self.selection = if members.len() == 1 || joined {
                 selections[members.start]
             } else {
                 self.line_span(selections[members.clone()].iter().copied())
@@ -764,8 +785,10 @@ impl Document {
                 EditKind::Other
             },
         );
-        transaction.extra_before = extra_before;
-        transaction.extra_after = others(&merged, primary);
+        if record_extra {
+            transaction.extra_before = extra_before;
+            transaction.extra_after = others(&merged, primary);
+        }
         self.history.push(transaction);
         self.after_change(first);
         self.set_selections(merged, primary);
@@ -782,6 +805,63 @@ impl Document {
         let index = all.partition_point(|s| s.from() < primary.from());
         all.insert(index, primary);
         self.set_selections(all, index);
+    }
+
+    /// 返回在全部选区上执行 [`Command::Duplicate`] 的事务：选中的文字重复在选区之后，光标所在的
+    /// 行重复在下方（相同或相邻的行并成一块），选区落在副本上。副本都取自修改之前的文本。
+    pub(crate) fn duplicate(&self) -> Transaction {
+        let (all, primary) = self.selections();
+        // 每份副本的插入位置、文字和落在其上的选区的下标。
+        let mut copies: Vec<(usize, String, Vec<usize>)> = Vec::new();
+        // 光标所在的行并成的各块：起止行号（含两端）和其中光标的下标。
+        let mut blocks: Vec<(usize, usize, Vec<usize>)> = Vec::new();
+        for (i, selection) in all.iter().enumerate() {
+            if !selection.is_empty() {
+                let (from, to) = (selection.from(), selection.to());
+                copies.push((to, self.text.substring(from, to), vec![i]));
+                continue;
+            }
+            let line = self.text.line_of(selection.head);
+            match blocks.last_mut() {
+                Some((_, last, members)) if line <= *last + 1 => {
+                    *last = line;
+                    members.push(i);
+                }
+                _ => blocks.push((line, line, vec![i])),
+            }
+        }
+        for (first, last, members) in blocks {
+            let end = self.text.line_end(last);
+            let block = self.text.substring(self.text.line_start(first), end);
+            copies.push((
+                end,
+                format!("{}{block}", self.line_ending.as_str()),
+                members,
+            ));
+        }
+        // 稳定排序：选区末尾正好在行尾时，选区的副本在前，整行的副本在后。
+        copies.sort_by_key(|&(at, ..)| at);
+
+        let mut after = all.clone();
+        let mut changes = Vec::with_capacity(copies.len());
+        let mut shift = 0;
+        for (at, inserted, members) in copies {
+            let start = at + shift;
+            shift += inserted.chars().count();
+            for i in members {
+                after[i] = Selection::new(all[i].from() + shift, all[i].to() + shift);
+            }
+            changes.push(Change {
+                start,
+                removed: String::new(),
+                inserted,
+            });
+        }
+        let (after, main) = merge(after, primary);
+        let mut transaction = Transaction::new(changes, all[primary], after[main], EditKind::Other);
+        transaction.extra_before = others(&all, primary);
+        transaction.extra_after = others(&after, main);
+        transaction
     }
 
     /// 返回把编辑命令 `command` 分给各选区执行的单位，按位置排序。
@@ -887,7 +967,8 @@ impl Document {
     /// 不在词上时返回 `None`。
     fn word_around(&self, pos: usize) -> Option<(usize, usize)> {
         let (a, b) = movement::word_at(&self.text, pos);
-        let word = a < b && self.text.substring(a, b).chars().all(is_word_char);
+        let part = |c| is_word_char(c) || movement::is_attached(c);
+        let word = a < b && self.text.substring(a, b).chars().all(part);
         word.then_some((a, b))
     }
 
@@ -930,9 +1011,11 @@ impl Document {
         each_byte_match(rope, needle.as_bytes(), rope.char_to_byte(from), |at| {
             let start = rope.byte_to_char(at);
             if whole_word {
-                let before = start.checked_sub(1).and_then(|c| rope.get_char(c));
+                let before = (rope.chars_at(start).reversed()).find(|&c| !movement::is_attached(c));
                 let after = rope.get_char(start + len);
-                if before.is_some_and(is_word_char) || after.is_some_and(is_word_char) {
+                if before.is_some_and(is_word_char)
+                    || after.is_some_and(|c| is_word_char(c) || movement::is_attached(c))
+                {
                     return true;
                 }
             }

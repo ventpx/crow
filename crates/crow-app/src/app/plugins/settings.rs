@@ -96,6 +96,10 @@ impl App {
         self.sync_plugin_page();
     }
 
+    pub(in crate::app) fn plugin_on(&self, index: usize) -> bool {
+        (self.plugins.as_ref()).and_then(|plugins| plugins.on.get(index)) == Some(&PluginStatus::On)
+    }
+
     /// 重新列出各插件设置页中「快捷键」一组的行。
     fn refresh_plugin_keys(&mut self) {
         let count = (self.plugins.as_ref())
@@ -197,9 +201,12 @@ impl App {
             .then(|| self.plugin_secret_state(id, &setting.key))
     }
 
-    /// 返回设置行 `row` 的恢复链接文字：机密设置和 GitHub 令牌为「清除」。
+    /// 返回设置行 `row` 的恢复链接文字：机密设置、GitHub 令牌和模型服务的密钥为
+    /// 「清除」。
     pub(crate) fn reset_label(&self, row: Setting) -> &'static str {
-        if row == Setting::GithubToken || self.plugin_value_secret(row).is_some() {
+        if matches!(row, Setting::GithubToken | Setting::AiApiKey)
+            || self.plugin_value_secret(row).is_some()
+        {
             t!("settings-plugin-secret-clear")
         } else {
             t!("settings-reset")

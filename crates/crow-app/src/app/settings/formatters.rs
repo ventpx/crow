@@ -271,7 +271,7 @@ impl App {
     /// 接收后台算出的工具选择，并重新计算格式化页的各行；属于已作废的轮次的结果丢弃。
     ///
     /// 第一次算出自动选择之前，列表中只有写过命令的语言；算出后补上项目在用的语言，
-    /// 并按语言表的顺序排列一次。
+    /// 并按名称排列一次。
     pub(in crate::app) fn poll_tool_plans(&mut self) {
         let plans = &mut self.settings.tool_plans;
         let first = !plans.has_auto();
@@ -285,7 +285,11 @@ impl App {
         if self.settings.open {
             self.refresh_format_rows(true);
             if first {
-                let order = |id: &&str| self.editor.languages().iter().position(|l| l.id == *id);
+                let languages = self.editor.languages();
+                let order = |id: &&str| {
+                    let language = languages.iter().find(|l| l.id == *id);
+                    language.map(|l| l.name.to_lowercase())
+                };
                 self.settings.listed.format.sort_by_key(order);
                 self.settings.listed.fix.sort_by_key(order);
             }
@@ -642,8 +646,10 @@ impl App {
     }
 
     /// 用户 shell 的环境取到之后调用：此时才能确定能否找到工具，因此补上提醒，
-    /// 并列出装了可用工具的语言（追加在后面，已经列出的不改变位置）。
+    /// 并列出装了可用工具的语言（追加在后面，已经列出的不改变位置）。等着这个环境的插件终端
+    /// 也在此时启动。
     pub(in crate::app) fn formatter_ready(&mut self) {
+        self.start_env_waiting_terminals();
         if self.settings.open {
             self.refresh_format_rows(true);
             self.request_redraw();
@@ -673,6 +679,13 @@ impl App {
                 return self.open_button_menu(
                     crate::app::input::context_menu::MenuButton::AddPlugin,
                     MenuTarget::InstallPlugin,
+                    menu_below(row.control),
+                );
+            }
+            Setting::PluginCategory => {
+                return self.open_button_menu(
+                    crate::app::input::context_menu::MenuButton::PluginCategory,
+                    MenuTarget::PluginCategory,
                     menu_below(row.control),
                 );
             }
@@ -718,6 +731,7 @@ impl App {
             // 右边对齐控件：不长于控件时与控件同宽，字体名更长时向左展开。
             Setting::Language
             | Setting::RenderWhitespace
+            | Setting::IndentGuides
             | Setting::BracketGuides
             | Setting::BracketGuidesHorizontal
             | Setting::VimClipboard
@@ -758,9 +772,9 @@ impl App {
                 let target = match setting {
                     Setting::Language => MenuTarget::Locale,
                     Setting::RenderWhitespace => MenuTarget::Whitespace,
-                    Setting::BracketGuides | Setting::BracketGuidesHorizontal => {
-                        MenuTarget::BracketGuides(setting)
-                    }
+                    Setting::IndentGuides
+                    | Setting::BracketGuides
+                    | Setting::BracketGuidesHorizontal => MenuTarget::BracketGuides(setting),
                     Setting::VimClipboard => MenuTarget::VimClipboard,
                     Setting::VimKey(c) => MenuTarget::VimKey(c),
                     Setting::GitOpenWorktree => MenuTarget::OpenWorktree,
@@ -866,7 +880,7 @@ impl App {
     ///
     /// 没有被排除的语言时返回 `None`。
     pub(crate) fn skipped_on_save(&self) -> Option<String> {
-        let names: Vec<&str> = self
+        let mut names: Vec<&str> = self
             .editor
             .languages()
             .iter()
@@ -878,6 +892,7 @@ impl App {
             })
             .map(|l| l.name)
             .collect();
+        names.sort_by_key(|name| name.to_lowercase());
         (!names.is_empty()).then(|| names.join(t!("settings-list-separator")))
     }
 

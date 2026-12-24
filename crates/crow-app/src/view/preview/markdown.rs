@@ -15,13 +15,15 @@ use crate::app::preview::markdown::resize::ImageAt;
 use crate::app::preview::markdown::{ImageSlot, TableBar};
 use crate::app::{App, Focus, ScrollArea};
 use crate::icons;
+use crate::view::find_bar::draw_match;
+use crate::view::preview::typeset_items::draw_check;
 use crow_theme::{PROSE_FONT, Palette};
 
 mod code_buttons;
 mod layout;
 mod outline;
 mod resize;
-mod table;
+pub(in crate::view) mod table;
 mod toolbar;
 mod viewer;
 mod vim_caret;
@@ -266,6 +268,7 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
     }
     app.scroll_to_pending_target();
     app.scroll_to_pending_anchor();
+    app.scroll_to_pending_reading();
     app.hold_book_place();
     // 拖动的状态在取出 `layout` 之前推进：列表项的形状按当前排版计算。
     let dragging = drag_view::prepare(app);
@@ -625,15 +628,12 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
                         url,
                         text,
                         title,
+                        ..
                     } => {
                         let r = at(rect).intersect(area);
                         if r.w > 0.0 && r.h > 0.0 {
-                            app.hits.markdown_links.push((
-                                r,
-                                url.to_string(),
-                                text.clone(),
-                                title.clone(),
-                            ));
+                            let link = (r, url.to_string(), text.clone(), title.clone());
+                            app.hits.markdown_links.push(link);
                         }
                     }
                     Item::Check {
@@ -797,13 +797,8 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
     if let Some((search, current)) = matches {
         let end = (laid.chars, laid.chars);
         if search.matches_in(end.0, end.1).contains(&end) && laid.has_trailing_empty_line() {
-            let color = if current == Some(end) {
-                p.search_current
-            } else {
-                p.search_match
-            };
             let rect = Rect::new(left, origin_y + laid.height, 2.0, app.fonts.line_height);
-            frame.rect_clipped(rect, 2.0, color, body);
+            draw_match(frame, p, rect, 2.0, current == Some(end), body);
         }
     }
     // 显示滚动条的表格：鼠标所在的表格，其次是最近一次横向滚动的表格。
@@ -826,7 +821,7 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
     }
     let small = app.fonts.ui_small;
     resize::draw_image_resize(md, &app.hits.markdown_images, p, small, frame, area);
-    // 跳转到的脚注或脚注引用铺一层强调色的底色，慢慢淡出（同标题列表点过的标题）。
+    // 跳转到的标题、脚注或脚注引用铺一层强调色的底色，慢慢淡出（同标题列表点过的标题）。
     if let Some(((y, h), clock)) = md.anchor_flash {
         let alpha = 0.14 * (1.0 - clock.linear());
         let band = Rect::new(left, origin_y + y, key.width, h);
@@ -989,7 +984,7 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
     if let Some(rows) = app.markdown_find_marks() {
         use crow_layout::{MARK_LANE, Ruler};
         let ruler = Ruler::new(area, content.round() as usize);
-        ruler.runs(frame, MARK_LANE, rows.iter().copied(), p.search_current);
+        ruler.runs(frame, MARK_LANE, rows.iter().copied(), p.search_ruler);
     }
     crate::view::draw_scrollbar(
         app,
@@ -1142,20 +1137,4 @@ fn draw_live_caret(
     let at = x + frame.measure(font, &preedit[..at]);
     bar(frame, at);
     Rect::new(at, y, 2.0, h)
-}
-
-/// 任务列表的勾选框（逻辑像素）：选中时填强调色并画对勾，未选中时只画一个细边框。
-fn draw_check(frame: &mut Frame<'_>, p: &Palette, r: Rect, checked: bool, clip: Rect) {
-    if checked {
-        frame.rect_clipped(r, 3.0, p.accent, clip);
-        let (x, y, w, h) = (r.x, r.y, r.w, r.h);
-        let mark = [
-            Stroke::Line(x + w * 0.26, y + h * 0.52, x + w * 0.43, y + h * 0.69),
-            Stroke::Line(x + w * 0.43, y + h * 0.69, x + w * 0.75, y + h * 0.33),
-        ];
-        frame.stroke(&mark, 1.5, p.text_on_accent, clip);
-    } else {
-        frame.rect_clipped(r, 3.0, p.text_muted.alpha(0.6), clip);
-        frame.surface_clipped(r.inset(1.0, 1.0), 2.0, p.editor_bg, clip);
-    }
 }

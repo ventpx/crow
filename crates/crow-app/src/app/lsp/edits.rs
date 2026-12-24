@@ -1,16 +1,19 @@
 //! 协议编辑的范围校验和格式化结果的应用。
 
-use crow_core::{Change, Indent};
+use crow_core::{Change, Indent, LineEnding};
+use crow_editor::normalize_newlines;
 use crow_lsp::{Formatting, InteractiveRequest, PositionEncoding, Range, Request, TextEdit};
 use ropey::Rope;
 
 use super::features::Feature;
 use super::*;
 
-/// 把同一快照上的编辑换算为从后向前应用的修改。遇到无效或重叠的范围时拒绝整组修改。
+/// 把同一快照上的编辑换算为从后向前应用的修改，插入文字的换行统一为 `line_ending`。遇到无效或
+/// 重叠的范围时拒绝整组修改。
 pub(super) fn changes(
     rope: &Rope,
     encoding: PositionEncoding,
+    line_ending: LineEnding,
     edits: Vec<TextEdit>,
 ) -> Option<Vec<Change>> {
     let mut spans: Vec<_> = edits
@@ -27,6 +30,7 @@ pub(super) fn changes(
         }
         end = span.start;
         let removed = rope.slice(span).to_string();
+        let inserted = normalize_newlines(&inserted, line_ending.as_str()).into_owned();
         if removed != inserted {
             out.push(Change {
                 start: end,
@@ -39,7 +43,7 @@ pub(super) fn changes(
 }
 
 impl App {
-    /// 显式选择「自动」时，优先使用支持相应范围的语言服务器。
+    /// 未配置格式化程序、也没有代码插件格式化该语言时，使用支持相应范围的语言服务器。
     pub(in crate::app) fn lsp_format(&mut self, selection: bool) -> bool {
         let Some(doc) = self.editor.active() else {
             return false;
@@ -58,7 +62,9 @@ impl App {
         let project = self.project_format();
         let command =
             self.configured_command(project.as_ref(), crow_editor::format::Task::Format, lang);
-        if command.map(String::as_str) != Some(crow_config::AUTO_TOOL) {
+        if command.map(String::as_str) != Some(crow_config::AUTO_TOOL)
+            || self.code_formatter(lang).is_some()
+        {
             return false;
         }
         let tab_size = self.editor.active_tab_width();
@@ -91,7 +97,7 @@ impl App {
         let doc = self.editor.active()?;
         let id = doc.id;
         let rope = doc.text().rope()?.clone();
-        let changes = changes(&rope, encoding, edits)?;
+        let changes = changes(&rope, encoding, doc.line_ending, edits)?;
         if changes.is_empty() {
             self.flash(t!("format-clean"));
         } else if !self.apply_formatted(id, &rope, changes) {

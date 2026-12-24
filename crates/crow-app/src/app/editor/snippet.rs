@@ -30,7 +30,17 @@ impl App {
         span: Option<Range<usize>>,
         additional: Vec<Change>,
     ) -> Option<()> {
-        self.insert_parsed_snippet(&Snippet::parse(source), span, additional)
+        self.insert_parsed_snippet_with(&Snippet::parse(source), span, additional, true, false)
+    }
+
+    /// 同 [`Self::insert_code_snippet`]，但禁用 `$CLIPBOARD` 变量（用于不受信任的插件补全）。
+    pub(in crate::app) fn insert_code_snippet_without_clipboard(
+        &mut self,
+        source: &str,
+        span: Option<Range<usize>>,
+        additional: Vec<Change>,
+    ) -> Option<()> {
+        self.insert_parsed_snippet_with(&Snippet::parse(source), span, additional, false, false)
     }
 
     /// 在选区或指定范围插入已解析的代码片段。
@@ -40,13 +50,39 @@ impl App {
         span: Option<Range<usize>>,
         additional: Vec<Change>,
     ) -> Option<()> {
+        self.insert_parsed_snippet_with(snippet, span, additional, true, false)
+    }
+
+    /// 只在主选区的 `span` 处插入已解析的代码片段，其余光标不展开片段，修改后随之取消。
+    /// `additional` 是按起点从后向前排列、位置均指修改之前文本的其他修改，与片段在同一事务中应用。
+    pub(in crate::app) fn insert_snippet_once(
+        &mut self,
+        snippet: &Snippet,
+        span: Range<usize>,
+        additional: Vec<Change>,
+    ) -> Option<()> {
+        self.insert_parsed_snippet_with(snippet, Some(span), additional, false, true)
+    }
+
+    fn insert_parsed_snippet_with(
+        &mut self,
+        snippet: &Snippet,
+        span: Option<Range<usize>>,
+        additional: Vec<Change>,
+        allow_clipboard: bool,
+        primary_only: bool,
+    ) -> Option<()> {
         self.sync_snippet();
         let doc = self
             .editor
             .active()
             .filter(|d| d.readonly_reason().is_none())?;
         let rope = doc.text().rope()?;
-        let (selections, primary) = doc.selections();
+        let (selections, primary) = if primary_only {
+            (vec![doc.selection], 0)
+        } else {
+            doc.selections()
+        };
         let mut shared = variables::Shared::default();
         let root = self.editor.root();
         let mut fragments = Vec::new();
@@ -68,8 +104,13 @@ impl App {
                 .chars()
                 .take_while(|ch| matches!(ch, ' ' | '\t'))
                 .collect();
-            let mut expansion = snippet.expand(&indent, doc.indent().unit(), |name| {
-                shared.resolve(doc, selection, root, &mut self.clipboard, name)
+            let line_ending = doc.line_ending.as_str();
+            let mut expansion = snippet.expand(&indent, doc.indent().unit(), line_ending, |name| {
+                if allow_clipboard {
+                    shared.resolve(doc, selection, root, &mut self.clipboard, name)
+                } else {
+                    shared.resolve_preview(doc, selection, root, name)
+                }
             });
             let len = expansion.text.chars().count();
             if !expansion
@@ -98,7 +139,7 @@ impl App {
                 Some(fragment),
             ));
         }
-        edits.sort_by_key(|(edit, _)| edit.start);
+        edits.sort_by_key(|(edit, _)| (edit.start, edit.removed.len()));
         let mut end = 0;
         let mut delta = 0;
         for (change, fragment) in &mut edits {
@@ -187,14 +228,16 @@ impl App {
             .filter(|doc| doc.text().rope().is_some())
         else {
             return snippet
-                .expand("", "    ", |_| crow_editor::snippet::Variable::Unavailable)
+                .expand("", "    ", "\n", |_| {
+                    crow_editor::snippet::Variable::Unavailable
+                })
                 .text;
         };
         let mut shared = variables::Shared::default();
         let root = self.editor.root();
         let selection = doc.selection;
         snippet
-            .expand("", doc.indent().unit(), |name| {
+            .expand("", doc.indent().unit(), "\n", |name| {
                 shared.resolve_preview(doc, selection, root, name)
             })
             .text
@@ -365,6 +408,7 @@ impl App {
             return;
         };
         doc.set_selections(selections, primary);
+        let text = crow_editor::normalize_newlines(&text, doc.line_ending.as_str()).into_owned();
         let (selections, primary) = doc.selections();
         let mut after = Vec::new();
         let mut delta = 0;

@@ -46,7 +46,8 @@ impl CardEntry {
         let message = diagnostic.message.trim_end();
         let detail = match (&diagnostic.source, &diagnostic.code) {
             (Some(source), Some(code)) => Some(format!("{source}({code})")),
-            (Some(text), None) | (None, Some(text)) => Some(text.clone()),
+            (Some(source), None) => Some(source.clone()),
+            (None, Some(code)) => Some(code.to_string()),
             (None, None) => None,
         };
         Self {
@@ -206,9 +207,14 @@ pub(super) struct CardState {
 
 impl App {
     pub(in crate::app) fn plugin_diagnostics_changed(&mut self) {
+        self.plugin_diagnostics_reported();
+        self.close_lsp_problems();
+    }
+
+    /// 代码插件报告了新的诊断：更新显示，打开着的问题菜单按打开时的内容保留。
+    pub(in crate::app) fn plugin_diagnostics_reported(&mut self) {
         self.lsp.bump_diagnostics();
         self.lsp.card.hovered.borrow_mut().take();
-        self.close_lsp_problems();
         self.request_redraw();
     }
 

@@ -112,7 +112,7 @@ fn locate(shell: &Shell, text: &str) -> Option<PathBuf> {
 
 /// 文件 `path` 是否能在本机编译。
 pub fn compiles_here(path: &Path) -> bool {
-    !crow_backend::is_remote(path) && crate::wsl::locate_here(path).is_none()
+    !crow_backend::is_remote(path)
 }
 
 /// 返回文件开头 [`MAGIC_LINES`] 行内 `% !TEX key = 值` 的值。

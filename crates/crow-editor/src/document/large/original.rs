@@ -100,7 +100,7 @@ pub(super) struct Original {
     ///
     /// 发现外部修改时文件已经改变，`Original` 里只剩当时的行索引。`grow` 用这份记录确认
     /// 原有的末尾没有变动；重新读取文件得到的已是修改后的内容，无法用于比较。
-    pub(super) tail: Vec<u8>,
+    pub(super) tail: Arc<Vec<u8>>,
     /// 最近换算过的字符位置：字符偏移到（字节偏移，所在行号），见 [`MEMO_CAP`]。
     ///
     /// 原文的内容不变，这些位置就一直有效：末尾追加的内容不改变已有字符的位置。
@@ -213,7 +213,7 @@ impl Original {
             crlf: false,
             longest_line: 0,
             head: Vec::new(),
-            tail: Vec::new(),
+            tail: Arc::default(),
             memo: Mutex::default(),
         };
         original.index(workers, progress)?;
@@ -279,8 +279,12 @@ impl Original {
             self.head = head;
         }
         let mut tail = vec![0; check];
-        if self.read(self.len - check as u64, &mut tail) == check {
-            self.tail = tail;
+        if self
+            .file
+            .read_full(self.base + self.len - check as u64, &mut tail)
+            .is_ok()
+        {
+            self.tail = Arc::new(tail);
         }
         self.checkpoints = Arc::new(checkpoints);
         self.marks = Arc::new(marks);

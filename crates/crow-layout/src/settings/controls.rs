@@ -16,6 +16,7 @@ impl Setting {
                 | Setting::WordSeparators
                 | Setting::FilesExclude
                 | Setting::AiHeader(_)
+                | Setting::AiApiKey
                 | Setting::GithubToken
                 | Setting::RemoteServerDir
                 | Setting::RemoteEnv(_)
@@ -82,11 +83,11 @@ impl Setting {
         )
     }
 
-    /// 是否为调用模型的一项文本设置：接口地址、模型名、推理强度或密钥。
+    /// 是否为调用模型的一项文本设置：接口地址、模型名或推理强度。
     pub fn is_ai_text(self) -> bool {
         matches!(
             self,
-            Setting::AiBaseUrl | Setting::AiModel | Setting::AiReasoningEffort | Setting::AiApiKey
+            Setting::AiBaseUrl | Setting::AiModel | Setting::AiReasoningEffort
         )
     }
 }
@@ -118,6 +119,7 @@ impl Setting {
             | Setting::TabWidth
             | Setting::MaxTabs
             | Setting::GitScanDepth
+            | Setting::GitInlineBlameHoverDelay
             | Setting::LspInitializeTimeout
             | Setting::AiTimeout => SettingControl::Stepper,
             Setting::Theme => SettingControl::Themes,
@@ -174,6 +176,7 @@ impl Setting {
             | Setting::DiffIndentHeuristic
             | Setting::StatusBar
             | Setting::FullTabNames
+            | Setting::TabBarNavigation
             | Setting::CloseTabOnDoubleClick
             | Setting::RenameOnTabClick
             | Setting::NewFileOnDoubleClick
@@ -230,6 +233,7 @@ impl Setting {
             | Setting::PluginCheckUpdates
             | Setting::Plugin(_)
             | Setting::PluginHeader(_)
+            | Setting::PluginFilePage(..)
             | Setting::RemoteRememberPasswords
             | Setting::RemoteGitIdentity
             | Setting::TerminalCursorBlinking
@@ -278,6 +282,7 @@ impl Setting {
             | Setting::DefaultLanguage
             | Setting::Zoom
             | Setting::RenderWhitespace
+            | Setting::IndentGuides
             | Setting::BracketGuides
             | Setting::BracketGuidesHorizontal
             | Setting::VimClipboard
@@ -348,6 +353,7 @@ impl Setting {
             Setting::Updates
             | Setting::KeyMatches
             | Setting::InstallPlugin
+            | Setting::PluginCategory
             | Setting::CommunityLoad
             | Setting::CommunityRefresh
             | Setting::CommunityRetry

@@ -17,6 +17,10 @@ use crate::app::{COMMIT_ROW, CommitTarget, HistoryTarget, ResultRow};
 /// 鼠标在按钮上停留满 `TOOLTIP_DELAY`（500 毫秒）才显示，避免鼠标扫过时闪现。提示位于按钮
 /// 下方并水平居中；下方放不下时（状态栏上的按钮）改在上方；概览标尺上的提示位于标尺左侧。
 pub(super) fn draw_tooltip(app: &mut App, frame: &mut Frame<'_>) {
+    // 菜单打开时不绘制悬停提示，避免盖在菜单后方或与菜单重叠。
+    if app.popup().is_some() || app.overlays.has_native_menu() {
+        return;
+    }
     // 停留时间不足时不拼接提示文字，也不查找命中框。
     let delay = app.tooltip_delay();
     let rested = app
@@ -92,6 +96,7 @@ pub(super) fn draw_tooltip(app: &mut App, frame: &mut Frame<'_>) {
         .or_else(|| workspace::search_dialog::tooltip(app, frame))
         .or_else(|| git_tip(app))
         .or_else(|| button_tip(app))
+        .or_else(|| app.page_tip().map(|(rect, tip)| (rect, tip.to_string())))
         .or_else(|| link_tip(app))
         .or_else(|| log_tip(app))
         .or_else(|| app.hits.name_tip.clone())
@@ -897,7 +902,11 @@ fn draw_language_tip(
     }
     let view_h = layout.height.min(max_h);
     let width = (layout.width + 2.0 * PAD_X).min(max_width).ceil();
-    let rect = language_rect(app, anchor, above, (width, 2.0 * pad_y + view_h));
+    let size = (width, 2.0 * pad_y + view_h);
+    let rect = match signature.then_some(app.hits.suggest_card).flatten() {
+        Some(suggest) => signature_rect(app, anchor, suggest, size),
+        None => language_rect(app, anchor, above, size),
+    };
     let view = Rect::new(rect.x, rect.y + pad_y, rect.w, view_h);
     let hit = TipHit {
         card,
@@ -1036,9 +1045,41 @@ pub(in crate::view) fn language_rect(
         _ if anchor.y - bounds.y > bounds.bottom() - anchor.bottom() => up,
         _ => down,
     };
+    Rect::new(language_x(app, anchor, w), y.round(), w, h)
+}
+
+/// 补全列表 `suggest` 同时打开时计算签名帮助卡片的位置，避开补全列表所在一侧，避免两张卡片重叠。
+fn signature_rect(app: &App, anchor: Rect, suggest: Rect, (w, h): (f32, f32)) -> Rect {
+    let bounds = app.layout.text;
+    let y = if suggest.y >= anchor.y {
+        let up = edge_above(anchor.y) - h;
+        if up - EDGE >= bounds.y {
+            up
+        } else {
+            let below_suggest = edge_below(suggest.bottom());
+            if below_suggest + h + EDGE <= bounds.bottom() {
+                below_suggest
+            } else {
+                up.max(bounds.y + EDGE)
+            }
+        }
+    } else {
+        let down = edge_below(anchor.bottom());
+        let above_suggest = edge_above(suggest.y) - h;
+        if down + h + EDGE <= bounds.bottom() {
+            down
+        } else if above_suggest - EDGE >= bounds.y {
+            above_suggest
+        } else {
+            down.min(bounds.bottom() - h - EDGE)
+        }
+    };
+    Rect::new(language_x(app, anchor, w), y.round(), w, h)
+}
+
+fn language_x(app: &App, anchor: Rect, w: f32) -> f32 {
     let right = (app.layout.window.right() - w - 4.0).max(4.0);
-    let x = (anchor.x - PAD_X).clamp(4.0, right).round();
-    Rect::new(x, y.round(), w, h)
+    (anchor.x - PAD_X).clamp(4.0, right).round()
 }
 
 /// 返回说明中一行使用的字体：代码行为等宽字体，其余为界面字体；`size` 为字号（逻辑像素）。

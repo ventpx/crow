@@ -43,6 +43,7 @@ pub use shortcut_icon::sync_shortcut_icon;
 pub use theme::system_theme;
 pub use touch::{WindowHitTest, WindowInput};
 
+use std::borrow::Cow;
 use std::io;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
@@ -54,11 +55,10 @@ use windows_sys::Win32::UI::Shell::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     FE_FONTSMOOTHINGCLEARTYPE, FE_FONTSMOOTHINGORIENTATIONBGR, FE_FONTSMOOTHINGORIENTATIONRGB,
-    FE_FONTSMOOTHINGSTANDARD, SPI_GETFONTSMOOTHING, SPI_GETFONTSMOOTHINGORIENTATION,
-    SPI_GETFONTSMOOTHINGTYPE, SPI_GETWHEELSCROLLCHARS, SPI_GETWHEELSCROLLLINES,
-    SystemParametersInfoW,
+    FE_FONTSMOOTHINGSTANDARD, GetSystemMetrics, SM_CXSMICON, SM_CYSMICON, SPI_GETFONTSMOOTHING,
+    SPI_GETFONTSMOOTHINGORIENTATION, SPI_GETFONTSMOOTHINGTYPE, SPI_GETWHEELSCROLLCHARS,
+    SPI_GETWHEELSCROLLLINES, SystemParametersInfoW,
 };
-use windows_sys::w;
 
 /// 本应用在 Windows 任务栏与快捷方式中使用的显式应用用户模型标识（AppUserModelID）。
 ///
@@ -66,13 +66,53 @@ use windows_sys::w;
 /// 任务栏都会把运行中的窗口归并到同一个固定图标下，而不会按进程路径拆出第二个图标。
 pub const APP_USER_MODEL_ID: &str = "io.github.ventpx.crow";
 
-/// 为当前进程设置显式 AppUserModelID，必须在创建任何窗口之前调用。
+/// 返回目录 `dir` 的散列（64 位 FNV-1a），不区分大小写：Windows 上路径不区分大小写。
+///
+/// 用于便携版的命名管道名与 `AppUserModelID`，同一目录在各次运行中得到相同的值。
+pub(crate) fn path_tag(dir: &Path) -> u64 {
+    let text = dir.to_string_lossy().to_lowercase();
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
+}
+
+/// 返回当前进程应使用的显式 `AppUserModelID`。
+///
+/// 安装版固定为 [`APP_USER_MODEL_ID`]；便携版按规范化后的便携数据目录派生
+/// （`DEEIX.Crow.Portable.<hash>`），使不同目录中的便携副本在任务栏各自独立分组，同时在
+/// Scoop 联接目录升级后仍保持不变。
+pub fn app_user_model_id() -> Cow<'static, str> {
+    let Some(dir) = crow_config::files::portable_dir() else {
+        return Cow::Borrowed(APP_USER_MODEL_ID);
+    };
+    let dir = crow_config::files::canonicalize(&dir).unwrap_or(dir);
+    Cow::Owned(format!(
+        "{APP_USER_MODEL_ID}.Portable.{:016x}",
+        path_tag(&dir)
+    ))
+}
+
+/// 为当前进程设置显式 `AppUserModelID`，必须在创建任何窗口之前调用。
 #[allow(unsafe_code)] // SetCurrentProcessExplicitAppUserModelID
 pub fn set_app_user_model_id() {
-    // SAFETY: `w!("io.github.ventpx.crow")` 是静态以 NUL 结尾的 UTF-16 字符串，在整个进程生命周期内有效。
+    let wide: Vec<u16> = app_user_model_id()
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    // SAFETY: `wide` 是以 NUL 结尾的 UTF-16 字符串，在调用期间有效。
     unsafe {
-        let _ = SetCurrentProcessExplicitAppUserModelID(w!("io.github.ventpx.crow"));
+        let _ = SetCurrentProcessExplicitAppUserModelID(wide.as_ptr());
     }
+}
+
+/// 返回系统小图标尺寸（`SM_CXSMICON × SM_CYSMICON`），供窗口图标与任务管理器使用。
+#[allow(unsafe_code)] // GetSystemMetrics
+pub(crate) fn small_icon_size() -> Option<winit::dpi::PhysicalSize<u32>> {
+    // SAFETY: `GetSystemMetrics` 仅读取系统指标常量，无内存安全前提。
+    let (w, h) = unsafe { (GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON)) };
+    let w = u32::try_from(w).ok().filter(|&v| v > 0)?;
+    let h = u32::try_from(h).ok().filter(|&v| v > 0)?;
+    Some(winit::dpi::PhysicalSize::new(w, h))
 }
 
 /// 读取 Windows 系统的字体平滑与 `ClearType` 子像素排列设置。
@@ -282,6 +322,34 @@ pub(crate) fn set_ime_composition_position(
         if !context.is_null() {
             ImmSetCompositionWindow(context, &form);
             ImmReleaseContext(hwnd, context);
+        }
+    }
+}
+
+/// 重新激活已持有键盘焦点窗口的输入法上下文。
+///
+/// winit 在 Windows 上通过 `ImmAssociateContextEx` 开关输入法；窗口已有焦点时重新绑定默认
+/// 上下文不会触发系统的 `WM_IME_SETCONTEXT`，部分 Windows 11 TSF 输入法（如豆包输入法）会因此
+/// 停留在英文直通状态且不响应中英文切换键。
+#[allow(unsafe_code)] // GetFocus、SendMessageW
+pub(crate) fn reactivate_ime_context(window: &winit::window::Window) {
+    use windows_sys::Win32::UI::Input::Ime::{ISC_SHOWUIALL, ISC_SHOWUICOMPOSITIONWINDOW};
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_IME_SETCONTEXT};
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    let Ok(handle) = window.window_handle() else {
+        return;
+    };
+    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+        return;
+    };
+    let hwnd = handle.hwnd.get() as _;
+    let show = (ISC_SHOWUIALL & !ISC_SHOWUICOMPOSITIONWINDOW) as isize;
+    // SAFETY: 句柄属于仍然存活的 `window`；仅在窗口持有焦点时通知其输入法上下文重新激活。
+    unsafe {
+        if GetFocus() == hwnd {
+            SendMessageW(hwnd, WM_IME_SETCONTEXT, 1, show);
         }
     }
 }

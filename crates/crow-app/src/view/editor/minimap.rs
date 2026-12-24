@@ -130,6 +130,7 @@ impl MinimapRows {
 
 /// 一行的着色范围及各显示段的绘制内容。
 struct CachedRow {
+    open: Option<usize>,
     revision: u64,
     context: Option<TokenContext>,
     tokens: Box<[Token]>,
@@ -277,6 +278,7 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
                 break;
             }
             let mut context = doc.highlighter.token_context(line);
+            let open = doc.open_field(line);
             let count = doc.rows_of(line);
             let wrapped = count > 1;
             let cap = if large && !wrapped {
@@ -286,10 +288,9 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
             };
             let from = first.saturating_sub(top).min(count.saturating_sub(1));
             let to = (first + shown).saturating_sub(top).min(count);
-            let row = rows
-                .rows
-                .get_mut(&line)
-                .filter(|row| row.first_part <= from && row.first_part + row.parts.len() >= to);
+            let row = rows.rows.get_mut(&line).filter(|row| {
+                row.open == open && row.first_part <= from && row.first_part + row.parts.len() >= to
+            });
             if let Some(row) = row.as_ref()
                 && row.revision == doc.revision
                 && (delimiter.is_some()
@@ -339,7 +340,7 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
                 MAX_LINE_CHARS
             });
             if let Some(separator) = delimiter {
-                crow_syntax::columns::column_tokens(&chars, separator, &mut tokens);
+                crow_syntax::columns::column_tokens(&chars, separator, open, &mut tokens);
             }
             // 按整行断开的长行只取缩略图范围内的行内窗口，缓存可见段；着色只覆盖前
             // `MAX_LINE_CHARS` 个字符，其后按普通文本绘制。
@@ -393,6 +394,7 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
                     CachedRow {
                         revision: doc.revision,
                         context,
+                        open,
                         tokens: if delimiter.is_none() {
                             tokens.as_slice().into()
                         } else {

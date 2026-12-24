@@ -128,6 +128,8 @@ format-tool-turned-off = 已在設定中停用 { $language } 的{ $task ->
        *[other] 格式化
     }
 format-command-empty = 命令為空
+format-command-crow-dir-remote = { "{crow-dir}" } 僅適用於在本機執行的工具
+format-command-crow-dir-failed = 無法確定 Crow 所在的目錄
 format-command-unclosed-single-quote = 命令中的單引號未閉合
 format-command-unclosed-double-quote = 命令中的雙引號未閉合
 format-no-formatter-installed = 未安裝 { $language } 格式化工具（{ $names }）
@@ -136,6 +138,8 @@ format-range-reads-file = 「{ $tool }」處理整個檔案，不支援格式化
 format-preset-tool-not-found = 專案使用 { $preset }（{ $reason }），但未找到「{ $tool }」
 format-no-permission = 「{ $tool }」無執行許可權
 format-spawn-failed = 「{ $tool }」啟動失敗（{ $error }）
+format-plugin-not-ready = 「{ $name }」在格式化文件之前已停止
+format-plugin-no-access = 「{ $name }」無權讀取這個檔案，無法格式化
 format-timeout = 「{ $tool }」超過 { $count } 秒未完成。新安裝的工具首次執行可能較慢，請重試
 format-output-too-large = 「{ $tool }」的輸出超過 { $size } MB
 format-exit-code = 結束代碼 { $code }

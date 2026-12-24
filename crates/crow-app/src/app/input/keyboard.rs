@@ -72,6 +72,12 @@ impl App {
     pub(in crate::app) fn on_key(&mut self, event: &KeyEvent) {
         self.key_pressed(event);
         self.settle_tree();
+        if self.plugins.is_some()
+            && event.state == ElementState::Pressed
+            && !matches!(event.logical_key, Key::Named(NamedKey::Escape))
+        {
+            self.keyboard_page_interaction();
+        }
     }
 
     /// [`Self::on_key`] 中按键本身的处理。
@@ -97,9 +103,14 @@ impl App {
                 }
             }
         }
+        self.clear_ime_empty_wait();
         // 模态提示框先于下层的筛选、取色和拖动处理按键。
         let cmd = self.command_held();
         if self.alert_key(&event.logical_key, cmd) || self.lsp_tip_key(event) {
+            return;
+        }
+        if self.overlays.project_icon_dialog.is_some() {
+            self.project_icon_dialog_key(&event.logical_key);
             return;
         }
         if self.overlays.color_picker.is_some() {
@@ -115,7 +126,14 @@ impl App {
                 _ => {}
             }
         }
-        if event.logical_key == Key::Named(NamedKey::Escape) && self.close_log_refs_popover() {
+        // 对话框、设置、命令面板和菜单盖着完整引用弹窗时，Escape 先交给它们。
+        if event.logical_key == Key::Named(NamedKey::Escape)
+            && !self.overlays.has_dialog()
+            && !self.overlays.picker.open
+            && !self.settings.open
+            && self.popup().is_none()
+            && self.close_log_refs_popover()
+        {
             return;
         }
         if self.preview.table_layout.filter_popover.is_some()
@@ -150,6 +168,16 @@ impl App {
             && self.pointer.drag == Drag::MarkdownBlock
         {
             self.cancel_markdown_block_drag();
+            return;
+        }
+        if matches!(event.logical_key, Key::Named(NamedKey::Escape)) && self.tab_dragging() {
+            self.cancel_tab_drag();
+            return;
+        }
+        if matches!(event.logical_key, Key::Named(NamedKey::Escape))
+            && self.dragged_terminal_id().is_some()
+        {
+            self.cancel_terminal_tab_drag();
             return;
         }
 
@@ -205,12 +233,14 @@ impl App {
         {
             return;
         }
+        self.code_editor_key(&event.logical_key, event.physical_key);
 
         // Vim 模式开启时，编辑区的按键先交给 Vim 层，列表中的移动按键换成方向键；Vim 层不处理
         // 的按键继续按原有的顺序处理。
         // 两步组合键的第二步仍由键位表处理；Vim 没有带 `Alt` 的命令，应用绑定的 `Alt` 组合归应用。
         // 就地重命名期间按键照常输入，不交给 Vim 层。
         if self.vim.is_some()
+            && !self.preview_has_focus()
             && !self.lsp_renaming()
             && self.input.pending_chord.is_none()
             && !self.alt_shortcut(event, &base)
@@ -235,11 +265,16 @@ impl App {
         }
 
         match self.focus {
+            Focus::Editor if self.preview_has_focus() => {
+                self.page_key(&event.logical_key);
+            }
             Focus::Editor => self.on_key_editor(&EditorKey::of(event), cmd),
             Focus::Search | Focus::Replace => self.on_key_search(event, &base, cmd),
             Focus::Prompt => self.on_key_prompt(event, &base, cmd),
             Focus::Picker => self.on_key_picker(event, &base, cmd),
-            Focus::SearchDialog | Focus::SearchMask => self.on_key_search_dialog(event, &base, cmd),
+            Focus::SearchDialog | Focus::SearchMask | Focus::SearchExclude => {
+                self.on_key_search_dialog(event, &base, cmd)
+            }
             Focus::SearchDock => self.on_key_search_dock(&event.logical_key),
             Focus::Setting
             | Focus::Settings
@@ -265,6 +300,11 @@ impl App {
             Focus::TerminalFind => self.on_key_terminal_find(event, &base, cmd),
             Focus::TerminalRename => self.on_key_terminal_rename(event, &base, cmd),
             Focus::TabRename => self.on_key_tab_rename(event, &base, cmd),
+            Focus::PageField => self.on_key_page_field(event, &base, cmd),
+            Focus::SidebarPage => self.on_key_sidebar_page(event),
+            Focus::PanelPage => self.on_key_panel_page(event),
+            Focus::DockPage => self.on_key_dock_page(event),
+            Focus::SectionPage(doc) => self.on_key_section_page(doc, event),
             Focus::Debug => {}
         }
     }
@@ -320,7 +360,7 @@ impl App {
             Focus::Tree => Context::Tree,
             Focus::CommitList => Context::Changes,
             // 对话框用搜索面板的键位：切换大小写、全字、正则。
-            Focus::SearchDialog | Focus::SearchMask => Context::Panel,
+            Focus::SearchDialog | Focus::SearchMask | Focus::SearchExclude => Context::Panel,
             // 终端的查找框、标签上改名字的输入框也按终端的键位：`⌘W` 关的是终端标签，`⌘F` 回到
             // 终端的查找，不进入编辑区（编辑用的快捷键见 `run_action`，留给输入框）。
             Focus::Terminal | Focus::TerminalFind | Focus::TerminalRename => Context::Terminal,
@@ -347,7 +387,8 @@ impl App {
         location: KeyLocation,
     ) -> Option<Stroke> {
         let composing = !self.ime.preedit.is_empty() || !self.ime.field_preedit.is_empty();
-        if composing && *key == Key::Named(NamedKey::Process) {
+        let recording = self.settings.key_edit.is_some() || self.settings.recording;
+        if composing && !recording && *key == Key::Named(NamedKey::Process) {
             return None;
         }
         Stroke::from_event(key, base, physical, location, self.pointer.modifiers)
@@ -529,6 +570,9 @@ impl App {
             if !event.repeat {
                 self.setup_key(event.key);
             }
+            return;
+        }
+        if self.page_key(event.key) {
             return;
         }
         // 面板模式下日志在 Git 面板中，按键经 `Focus::GitPanel` 交给它。
@@ -756,7 +800,7 @@ impl App {
                 let page = self.search_dialog_page();
                 self.search_dialog_select(selected.saturating_sub(page));
             }
-            // `Tab` 在查询和文件掩码之间切换；掩码隐藏时先显示出来。
+            // `Tab` 在查询、文件掩码和「排除」之间依次切换，`⇧Tab` 反向。隐藏时先显示出来。
             Key::Named(NamedKey::Tab) => {
                 if !self.search_dialog.open {
                     return;
@@ -764,8 +808,14 @@ impl App {
                 if !self.search_dialog.mask_on {
                     return self.toggle_search_mask();
                 }
-                let focus = match self.focus {
-                    Focus::SearchDialog => Focus::SearchMask,
+                let shift = self.pointer.modifiers.shift_key();
+                let focus = match (self.focus, shift) {
+                    (Focus::SearchDialog, false) | (Focus::SearchExclude, true) => {
+                        Focus::SearchMask
+                    }
+                    (Focus::SearchDialog, true) | (Focus::SearchMask, false) => {
+                        Focus::SearchExclude
+                    }
                     _ => Focus::SearchDialog,
                 };
                 self.set_focus(focus);
@@ -1072,7 +1122,7 @@ impl App {
                 return;
             }
             // 位置浮窗中 `⌘↩` 把列出的条目放进辅助栏，与在文件中查找的对话框相同。
-            Key::Named(NamedKey::Enter) if cmd && self.overlays.picker.places.is_some() => {
+            Key::Named(NamedKey::Enter) if cmd && self.overlays.picker.places().is_some() => {
                 self.pin_places();
                 return;
             }
@@ -1237,7 +1287,7 @@ impl App {
                     && let Some(text) = &event.text
                     && !text.chars().any(char::is_control)
                 {
-                    self.edit_field(|f| f.insert(text));
+                    self.insert_field_text(text);
                 }
             }
         }

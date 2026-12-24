@@ -1,8 +1,8 @@
 param([string]$Target = 'x86_64-pc-windows-msvc')
 $ErrorActionPreference = 'Stop'
-$platform = switch ($Target) {
-    'x86_64-pc-windows-msvc'  { 'windows-x64' }
-    'aarch64-pc-windows-msvc' { 'windows-arm64' }
+$platform, $wslServer = switch ($Target) {
+    'x86_64-pc-windows-msvc'  { 'windows-x64', 'crow-server-Linux-x86_64' }
+    'aarch64-pc-windows-msvc' { 'windows-arm64', 'crow-server-Linux-aarch64' }
     default { throw "unsupported Windows target: $Target" }
 }
 $root = (Resolve-Path "$PSScriptRoot/../..").Path
@@ -50,11 +50,13 @@ foreach ($kind in @('nsis', 'msi')) {
             $process = Start-Process msiexec.exe -ArgumentList "/i `"$setup`" /qn /norestart INSTALLFOLDER=`"$directory`"" -Wait -PassThru
         }
         if ($process.ExitCode -notin @(0, 1641, 3010)) { throw "$kind installation failed: $($process.ExitCode)" }
-        foreach ($file in @('crow.exe', 'crow-pty.exe', 'conpty.dll', 'OpenConsole.exe', 'crow-installation', 'crow-watch', 'bin/crow', 'bin/crow.cmd')) {
+        foreach ($file in @('crow.exe', 'crow-pty.exe', 'conpty.dll', 'OpenConsole.exe', 'crow-installation', $wslServer, 'bin/crow', 'bin/crow.cmd')) {
             if (-not (Test-Path "$directory/$file")) { throw "${kind}: missing $file" }
         }
-        # The remote servers are downloaded when a host needs one, not installed.
-        if (Test-Path "$directory/crow-server-*") { throw "${kind}: remote servers are installed" }
+        if (Test-Path "$directory/crow-watch") { throw "${kind}: legacy crow-watch is installed" }
+        # Only the matching-architecture Linux server is bundled for offline WSL support.
+        $servers = @(Get-ChildItem -LiteralPath $directory -Filter 'crow-server-*' -File | Select-Object -ExpandProperty Name)
+        if ($servers.Count -ne 1 -or $servers[0] -ne $wslServer) { throw "${kind}: expected only $wslServer, found: $($servers -join ', ')" }
         if ((Get-Content "$directory/bin/crow" -Raw) -match "`r") { throw "${kind}: bin/crow has CRLF line endings" }
         if ((Get-CommandPath $kind) -notcontains "$directory\bin") { throw "${kind}: bin is not on the Path" }
         if ((Get-Content "$directory/crow-installation" -Raw).Trim() -ne $kind) { throw 'incorrect installation marker' }
@@ -216,7 +218,7 @@ foreach ($kind in @('nsis', 'msi')) {
             $uninstall = Start-Process msiexec.exe -ArgumentList "/x `"$setup`" /qn /norestart" -Wait -PassThru
         }
     }
-    foreach ($file in @('conpty.dll', 'OpenConsole.exe')) {
+    foreach ($file in @('conpty.dll', 'OpenConsole.exe', $wslServer)) {
         if (Test-Path "$directory/$file") { throw "${kind}: uninstall left $file behind" }
     }
     if ((Get-CommandPath $kind) -contains "$directory\bin") { throw "${kind}: uninstall left bin on the Path" }
@@ -231,4 +233,5 @@ foreach ($kind in @('nsis', 'msi')) {
     if (Test-Path -LiteralPath (Join-Path $menu 'crow.lnk')) { throw "${kind}: uninstall left the Start menu shortcut behind" }
 }
 Expand-Archive "$bundle/portable/crow-$version-$platform-portable.zip" "$work/portable" -Force
-if ((Test-Path "$work/portable/crow-installation") -or -not (Test-Path "$work/portable/crow-pty.exe") -or -not (Test-Path "$work/portable/conpty.dll") -or -not (Test-Path "$work/portable/OpenConsole.exe") -or -not (Test-Path "$work/portable/bin/crow") -or -not (Test-Path "$work/portable/crow-watch") -or (Test-Path "$work/portable/crow-server-*") -or -not (Test-Path "$work/portable/data/README.txt")) { throw 'invalid portable layout' }
+$portableServers = @(Get-ChildItem -LiteralPath "$work/portable" -Filter 'crow-server-*' -File | Select-Object -ExpandProperty Name)
+if ((Test-Path "$work/portable/crow-installation") -or -not (Test-Path "$work/portable/crow-pty.exe") -or -not (Test-Path "$work/portable/conpty.dll") -or -not (Test-Path "$work/portable/OpenConsole.exe") -or -not (Test-Path "$work/portable/bin/crow") -or (Test-Path "$work/portable/crow-watch") -or $portableServers.Count -ne 1 -or $portableServers[0] -ne $wslServer -or -not (Test-Path "$work/portable/data/README.txt")) { throw 'invalid portable layout' }

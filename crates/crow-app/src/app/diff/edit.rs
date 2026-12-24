@@ -1,24 +1,61 @@
 //! 在差异视图中编辑：按键、输入的文字和编辑命令转给源文档。
 
-use super::*;
+use std::path::PathBuf;
 
+use super::*;
 use crate::app::input::keyboard::EditorKey;
 
-enum DiffInput {
-    Key {
-        key: Key,
-        text: Option<String>,
-        repeat: bool,
-        command: bool,
-    },
-    Text(String),
-    Action(Action),
+pub(in crate::app) struct DeferredRevert {
+    tab: DocumentId,
+    section: Option<u32>,
+    path: PathBuf,
+    old_path: Option<PathBuf>,
+    old: ropey::Rope,
+    new: ropey::Rope,
+    hunk: usize,
+    lines: crow_core::diff::LineHunk,
 }
 
-pub(super) struct DeferredEdits {
-    tab: DocumentId,
-    path: PathBuf,
-    edits: Vec<DiffInput>,
+impl DeferredRevert {
+    pub(in crate::app) fn new(
+        tab: DocumentId,
+        section: Option<u32>,
+        view: &DiffView,
+        hunk: usize,
+    ) -> Option<Self> {
+        Some(Self {
+            tab,
+            section,
+            path: view.new.path.clone()?,
+            old_path: view.old.path.clone(),
+            old: view.old.text.clone(),
+            new: view.new.text.clone(),
+            hunk,
+            lines: view.hunks.get(hunk)?.clone(),
+        })
+    }
+
+    fn still_shown(&self, view: &DiffView) -> bool {
+        view.old.path == self.old_path
+            && view.old.text == self.old
+            && view.new.text == self.new
+            && view.hunks.get(self.hunk) == Some(&self.lines)
+    }
+}
+
+pub(in crate::app) struct DeferredTyping {
+    pub(in crate::app) tab: DocumentId,
+    pub(in crate::app) section: Option<u32>,
+    pub(in crate::app) source: DocumentId,
+    pub(in crate::app) path: PathBuf,
+    pub(in crate::app) selection: ReadSelection,
+    pub(in crate::app) shown: ropey::Rope,
+    pub(in crate::app) text: String,
+}
+
+fn pending_diff_selection(view: &DiffView) -> Option<ReadSelection> {
+    view.read_selection
+        .filter(|selection| view.editing.is_none() && view.editable_path(selection.side).is_some())
 }
 
 impl App {
@@ -87,24 +124,65 @@ impl App {
 
     /// 源文档读好后刷新相关差异，并执行仍对应当前选区的待处理输入。
     pub(in crate::app) fn diff_source_loaded(&mut self, index: usize) {
-        let Some(path) = self
-            .editor
-            .documents
-            .get(index)
-            .and_then(|d| d.path.clone())
-        else {
+        let Some(doc) = self.editor.documents.get(index) else {
             return;
         };
-        let selection = self.diff.edit_after_load.as_ref().and_then(|pending| {
-            let active = self.editor.active().filter(|doc| doc.id == pending.tab)?;
-            let view = active.diff.as_deref()?;
-            let read = view.read_selection?;
-            (view.editable_path(read.side) == Some(path.as_path())
-                && (view.file_pair.is_none()
-                    || self.editor.documents[index].text().rope()
-                        == Some(&view.side(read.side).text)))
-            .then_some(read)
-        });
+        let (source, Some(path)) = (doc.id, doc.path.clone()) else {
+            return;
+        };
+        let revert = self
+            .diff
+            .revert_after_load
+            .take_if(|step| step.path == path);
+        let typed = self
+            .diff
+            .type_after_load
+            .take_if(|step| step.source == source);
+        if revert.is_some() || typed.is_some() {
+            let apply = |app: &mut Self| {
+                let still_target = |app: &Self, tab, section| {
+                    app.combined_inside_id() == section
+                        && app.editor.active().is_some_and(|d| {
+                            d.id == tab
+                                && d.diff.as_deref().and_then(|v| v.new.path.as_ref())
+                                    == Some(&path)
+                        })
+                };
+                if let Some(revert) = revert
+                    && still_target(app, revert.tab, revert.section)
+                {
+                    let shown = app.editor.active().and_then(|doc| doc.diff.as_deref());
+                    let loaded = app.editor.documents[index].text().rope();
+                    if loaded == Some(&revert.new) && shown.is_some_and(|v| revert.still_shown(v)) {
+                        app.revert_diff_hunk(revert.hunk);
+                    } else {
+                        app.flash(t!("editor-original-changed"));
+                    }
+                }
+                if let Some(typed) = typed
+                    && typed.path == path
+                    && app.combined_inside_id() == typed.section
+                    && app.editor.active().is_some_and(|doc| {
+                        doc.id == typed.tab
+                            && doc.diff.as_deref().is_some_and(|view| {
+                                view.editable_path(typed.selection.side) == Some(path.as_path())
+                                    && pending_diff_selection(view) == Some(typed.selection)
+                            })
+                    })
+                {
+                    if app.editor.documents[index].text().rope() == Some(&typed.shown) {
+                        app.diff_edit_text(&typed.text);
+                    } else {
+                        app.flash(t!("editor-original-changed"));
+                    }
+                }
+            };
+            if self.combined_active() {
+                self.in_combined_current(apply);
+            } else {
+                apply(self);
+            }
+        }
         let tabs: Vec<DocumentId> = (self.editor.documents.iter())
             .filter(|d| {
                 d.diff.as_deref().is_some_and(|view| {
@@ -120,96 +198,8 @@ impl App {
                 self.sync_diff_source(tab);
             }
         }
-        match self.diff.revert_after_load.take() {
-            Some((tab, waiting, hunk)) if waiting == path => {
-                self.with_active_loaded_diff(tab, &path, |app| app.revert_diff_hunk(hunk));
-            }
-            other => self.diff.revert_after_load = other,
-        }
-        match self.diff.edit_after_load.take() {
-            Some(pending) if pending.path == path => {
-                self.with_active_loaded_diff(pending.tab, &path, |app| {
-                    let Some(view) = app
-                        .editor
-                        .active_mut()
-                        .and_then(|doc| doc.diff.as_deref_mut())
-                    else {
-                        return;
-                    };
-                    if let Some(read) = selection {
-                        view.read_selection = Some(read);
-                    } else if view.file_pair.is_some()
-                        || view
-                            .read_selection
-                            .and_then(|read| view.editable_path(read.side))
-                            != Some(path.as_path())
-                    {
-                        return;
-                    }
-                    for edit in pending.edits {
-                        if app.editor.active().map(|doc| doc.id) != Some(pending.tab) {
-                            break;
-                        }
-                        match edit {
-                            DiffInput::Key {
-                                key,
-                                text,
-                                repeat,
-                                command,
-                            } => {
-                                app.diff_edit_key(
-                                    &EditorKey {
-                                        key: &key,
-                                        text: text.as_deref(),
-                                        repeat,
-                                    },
-                                    command,
-                                );
-                            }
-                            DiffInput::Text(text) => {
-                                app.diff_edit_text(&text);
-                            }
-                            DiffInput::Action(action) => {
-                                app.diff_edit_action(action);
-                            }
-                        }
-                    }
-                });
-            }
-            other => self.diff.edit_after_load = other,
-        }
         self.finish_file_transfer(index);
         self.request_redraw();
-    }
-
-    fn with_active_loaded_diff(
-        &mut self,
-        tab: DocumentId,
-        path: &Path,
-        apply: impl FnOnce(&mut App),
-    ) {
-        if self.editor.active().map(|doc| doc.id) != Some(tab) {
-            return;
-        }
-        let apply_if_current = |app: &mut App| {
-            let matches = app
-                .editor
-                .active()
-                .and_then(|doc| doc.diff.as_deref())
-                .is_some_and(|view| {
-                    [LEFT, RIGHT]
-                        .iter()
-                        .any(|&side| view.editable_path(side) == Some(path))
-                });
-            if matches {
-                apply(app);
-            }
-        };
-        if self.combined_active() {
-            self.in_combined_current(apply_if_current);
-        } else {
-            apply_if_current(self);
-        }
     }
 
     /// 把按键交给光标所在侧的文档，返回是否已处理。
@@ -232,13 +222,8 @@ impl App {
         let control = cmd || (cfg!(target_os = "macos") && self.pointer.modifiers.control_key());
         if edits_text(event, control) {
             self.edit_at_read_caret();
-            if self.keep_input_until_loaded(|| DiffInput::Key {
-                key: event.key.clone(),
-                text: event.text.map(str::to_owned),
-                repeat: event.repeat,
-                command: cmd,
-            }) {
-                return true;
+            if let Some(text) = event.text.filter(|t| !t.contains(char::is_control)) {
+                self.keep_typed_until_loaded(text);
             }
         } else if self.move_read_caret(event.key, cmd) {
             return true;
@@ -255,9 +240,7 @@ impl App {
             return true;
         }
         self.edit_at_read_caret();
-        if self.keep_input_until_loaded(|| DiffInput::Text(text.to_owned())) {
-            return true;
-        }
+        self.keep_typed_until_loaded(text);
         let text = text.to_owned();
         self.in_diff_source(|app| app.run(crow_editor::Command::Insert(text)))
             .is_some()
@@ -275,8 +258,9 @@ impl App {
                 .editing
                 .or_else(|| view.read_caret().map(|(side, _)| side));
             let path = match side {
+                // 只有比较两个文件时左侧才可编辑，其余差异总是保存右侧的文件。
+                _ if view.file_pair.is_none() => view.editable_path(RIGHT),
                 Some(side) => view.editable_path(side),
-                None if view.file_pair.is_none() => view.editable_path(RIGHT),
                 None => None,
             };
             if let Some(id) = path
@@ -322,56 +306,81 @@ impl App {
         if action == Action::JumpToBracket && self.jump_diff_read_bracket() {
             return Some(true);
         }
+        // Git 差异中修改过右侧代码后，即使焦点离开右侧（如点击左侧、切换标签或执行还原块导致
+        // `view.editing` 清空），只要右侧源文档仍在内存中，撤销/重做仍应作用于该文档。
+        if matches!(action, Undo | Redo)
+            && let Some(path) = self
+                .editor
+                .active()
+                .and_then(|doc| doc.diff.as_deref())
+                .filter(|view| view.editing.is_none() && view.file_pair.is_none())
+                .and_then(|view| view.editable_path(RIGHT).map(Path::to_owned))
+            && self.diff_source(&path, false).is_some()
+            && let Some(view) = self.editor.active_mut().and_then(|d| d.diff.as_deref_mut())
+        {
+            view.editing = Some(RIGHT);
+            view.read_selection = None;
+        }
         if !action.edits_in_diff() {
             return None;
         }
         if opens_file(action) {
             self.edit_at_read_caret();
-            if self.keep_input_until_loaded(|| DiffInput::Action(action)) {
-                return Some(true);
-            }
         }
         self.in_diff_source(|app| app.run_action(action))
     }
 
-    /// 源文件仍在读取时维护输入次序，读取完成后重新交给差异编辑区。
-    fn keep_input_until_loaded(&mut self, input: impl FnOnce() -> DiffInput) -> bool {
+    /// 源文件尚在读取时记下输入的文字，读好后写入（见 [`Self::diff_source_loaded`]）。
+    fn keep_typed_until_loaded(&mut self, text: &str) {
         let Some(tab) = self.editor.active() else {
-            return false;
+            return;
         };
-        let Some(view) = tab.diff.as_deref().filter(|view| view.editing.is_none()) else {
-            return false;
+        let Some(view) = tab.diff.as_deref() else {
+            return;
         };
-        let (tab, Some(path)) = (
+        let Some(selection) = pending_diff_selection(view) else {
+            return;
+        };
+        let (id, Some(path)) = (
             tab.id,
-            view.read_selection
-                .and_then(|read| view.editable_path(read.side))
-                .map(Path::to_owned),
+            view.editable_path(selection.side).map(Path::to_owned),
         ) else {
-            return false;
+            return;
         };
-        if !self
+        let shown = &view.side(selection.side).text;
+        let Some(source) = self
             .editor
             .documents
             .iter()
-            .any(|doc| doc.path.as_ref() == Some(&path) && doc.is_pending())
-        {
-            return false;
+            .find(|d| d.path.as_ref() == Some(&path) && d.is_pending())
+            .map(|d| d.id)
+        else {
+            return;
+        };
+        let section = self.combined_inside_id();
+        match &mut self.diff.type_after_load {
+            Some(step)
+                if step.tab == id
+                    && step.section == section
+                    && step.source == source
+                    && step.selection == selection
+                    && step.shown == *shown
+                    && step.path == path =>
+            {
+                step.text.push_str(text);
+            }
+            slot => {
+                *slot = Some(DeferredTyping {
+                    tab: id,
+                    section,
+                    source,
+                    path,
+                    selection,
+                    shown: shown.clone(),
+                    text: text.to_owned(),
+                });
+            }
         }
-        let slot = &mut self.diff.edit_after_load;
-        if let Some(pending) = slot
-            .as_mut()
-            .filter(|edit| edit.tab == tab && edit.path == path)
-        {
-            pending.edits.push(input());
-        } else {
-            *slot = Some(DeferredEdits {
-                tab,
-                path,
-                edits: vec![input()],
-            });
-        }
-        true
     }
 
     /// 差异 `index` 的 `side` 侧是否已有可编辑的源文档。

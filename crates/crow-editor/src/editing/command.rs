@@ -7,7 +7,6 @@ use std::borrow::Cow;
 
 use crow_config::{AutoPair, AutoPairs};
 use crow_core::edit::{self, EditKind, EditOptions, Transaction};
-use crow_core::text::Aligned;
 use crow_core::transform::{self, Case, JsonLayout};
 use crow_core::{Lines, Restored, Selection, movement};
 use crow_syntax::{Highlighter, Language};
@@ -145,6 +144,8 @@ pub enum Command {
         /// 是否向下复制。
         down: bool,
     },
+    /// 把选中的文字重复一份，紧接在选区之后并选中。没有选区时向下复制整行。
+    Duplicate,
     /// 把选中的文字拖放到位置 `at`（字符偏移）：`copy` 为真时复制，否则移动。
     DropText {
         /// 放下的位置（字符偏移）。
@@ -263,7 +264,14 @@ impl Document {
             self.record_cursors();
         }
 
-        if self.has_cursors() && !matches!(command, Command::Undo | Command::Redo) {
+        if self.linked.is_some() && self.execute_linked(&command, page_lines, tab_width, auto_pairs)
+        {
+            return;
+        }
+
+        // `Command::Duplicate` 的事务已包含全部选区。
+        let whole = matches!(command, Command::Undo | Command::Redo | Command::Duplicate);
+        if self.has_cursors() && !whole {
             self.execute_each(command, page_lines, tab_width, auto_pairs);
         } else {
             self.execute_one(command, page_lines, tab_width, auto_pairs);
@@ -394,37 +402,26 @@ impl Document {
             return;
         }
         let delta = self.line_delta(delta);
-        // CSV 按列对齐显示时，按绘制出的列位置上下移动，保持在同一列。
-        let rule = self.cell_rule(tab_width);
-        let (pos, goal) = match self.columns(tab_width) {
-            Some(columns) => movement::vertical(
-                &self.text,
-                self.selection.head,
-                delta,
-                self.goal_cell,
-                Aligned {
-                    columns: &columns,
-                    rule: rule.with_advance(crow_core::text::Advance::GRID),
-                },
-            ),
-            // 内联提示和色块的宽度因行而异，按各行自己的显示列换算。
-            None if !self.inlays.is_empty()
-                || self.shows_whole_line(self.text.line_of(before))
-                || self
-                    .shows_whole_line(self.text.line_of(before).saturating_add_signed(delta)) =>
-            {
-                self.indexed_vertical(delta, tab_width)
-            }
-            None => movement::vertical(
+        let line = self.text.line_of(before);
+        // CSV 按列对齐显示时，按绘制出的列位置上下移动，保持在同一列。内联提示和色块的宽度因行
+        // 而异。这些情况按各行自己的显示列换算。
+        let (pos, goal) = if self.columns(tab_width).is_some()
+            || !self.inlays.is_empty()
+            || self.shows_whole_line(line)
+            || self.shows_whole_line(line.saturating_add_signed(delta))
+        {
+            self.indexed_vertical(delta, tab_width)
+        } else {
+            movement::vertical(
                 &self.text,
                 self.selection.head,
                 delta,
                 self.goal_cell,
                 crow_core::text::Units {
-                    rule,
+                    rule: self.cell_rule(tab_width),
                     gaps: crow_core::text::Gaps::NONE,
                 },
-            ),
+            )
         };
         self.goal_cell = Some(goal);
         self.selection = self.selection.moved_to(pos, extend);
@@ -605,6 +602,7 @@ impl Document {
             Command::DeleteLine => edit::delete_lines(text, sel),
             &Command::MoveLines { down } => edit::move_lines(text, sel, down),
             &Command::CopyLines { down } => Some(edit::copy_lines(text, sel, down, &options)),
+            Command::Duplicate => Some(self.duplicate()),
             &Command::DropText { at, copy } => edit::drop_text(text, sel, at, copy),
             &Command::ChangeCase(case) => transform::change_case(text, sel, case),
             Command::TransposeChars => transform::transpose(text, sel),
@@ -638,7 +636,7 @@ impl Document {
 }
 
 /// 把外部文本中的换行统一为 `line_ending`；一致时直接借用原文。
-pub(crate) fn normalize_newlines<'a>(s: &'a str, line_ending: &str) -> Cow<'a, str> {
+pub fn normalize_newlines<'a>(s: &'a str, line_ending: &str) -> Cow<'a, str> {
     if !s.contains('\r') && line_ending == "\n" {
         return Cow::Borrowed(s);
     }

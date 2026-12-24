@@ -70,7 +70,7 @@ impl PluginProblemsResult {
         }
         for diagnostic in self.files.values_mut().flatten() {
             super::secrets::mask(&mut diagnostic.message, secrets, false);
-            if let Some(code) = &mut diagnostic.code {
+            if let Some(crow_lsp::DiagnosticCode::String(code)) = &mut diagnostic.code {
                 super::secrets::mask(code, secrets, false);
             }
         }
@@ -223,6 +223,7 @@ impl App {
     }
 
     pub(in crate::app) fn apply_plugin_problems_to_document(&mut self, id: DocumentId) {
+        self.code_problems_loaded(id);
         let Some(state) = self.plugins.as_ref().map(|plugins| &plugins.problems) else {
             return;
         };
@@ -293,7 +294,7 @@ impl App {
         self.clear_plugin_problem_sources(&sources);
     }
 
-    fn clear_plugin_problem_sources(&mut self, sources: &[u64]) {
+    pub(super) fn clear_plugin_problem_sources(&mut self, sources: &[u64]) {
         if sources.is_empty() {
             return;
         }
@@ -401,8 +402,11 @@ fn diagnostic(item: ProblemMatch<'_>, source: &str) -> Diagnostic {
         severity: Some(severity),
         message: item.message.to_owned(),
         source: Some(source.to_owned()),
-        code: item.code.map(str::to_owned),
+        code: item
+            .code
+            .map(|code| crow_lsp::DiagnosticCode::String(code.to_owned())),
         tags: Default::default(),
+        data: None,
     }
 }
 

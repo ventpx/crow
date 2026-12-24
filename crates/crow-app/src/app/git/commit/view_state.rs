@@ -3,31 +3,6 @@
 use super::*;
 
 impl App {
-    /// 当前能用的侧栏视图：文件、搜索，Git 模块开着且目录在仓库里时再加提交。
-    pub(crate) fn sidebar_views(&self) -> Vec<crow_layout::SidebarView> {
-        let mut views = crow_layout::BASE_VIEWS.to_vec();
-        if self.git.root.is_some() {
-            views.push(crow_layout::SidebarView::Commit);
-        }
-        views
-    }
-
-    /// 顶栏里各视图切换图标的位置。
-    ///
-    /// 「提交」一段出现、消失途中按比例变窄，消失途中也还在。
-    pub(crate) fn sidebar_tabs(&self) -> Vec<(Rect, crow_layout::SidebarView)> {
-        use crow_layout::SidebarView;
-        let mut views = self.sidebar_views();
-        if !views.contains(&SidebarView::Commit) && self.view_tab_share(SidebarView::Commit) > 0.0 {
-            views.push(SidebarView::Commit);
-        }
-        let views: Vec<_> = views
-            .into_iter()
-            .map(|v| (v, self.view_tab_share(v)))
-            .collect();
-        crow_layout::view_tabs(self.layout.sidebar_button, self.layout.sidebar, &views)
-    }
-
     /// 视图 `view` 那一段的显示比例：「提交」一段出现、消失途中小于 1。
     pub(crate) fn view_tab_share(&self, view: crow_layout::SidebarView) -> f32 {
         match view {

@@ -101,7 +101,12 @@ impl App {
                     .iter()
                     .any(|doc| doc.path.as_ref() == Some(&path) && doc.is_pending()) =>
             {
-                self.diff.revert_after_load = Some((doc_id, path.clone(), hunk));
+                self.diff.revert_after_load = self.editor.documents[index]
+                    .diff
+                    .as_deref()
+                    .and_then(|view| {
+                        DeferredRevert::new(doc_id, self.combined_inside_id(), view, hunk)
+                    });
                 self.diff_source(&path, true);
                 return;
             }
@@ -110,6 +115,7 @@ impl App {
                     return;
                 }
                 let sender = self.diff.rediff.reverted.0.clone();
+                let private = self.is_user_config(&path);
                 self.spawn_then(UserEvent::Rediffed, move || {
                     // 文件变过时不写：行号只对这个差异的右侧有效。
                     let result = Document::open(DocumentId(u64::MAX), path.clone())
@@ -118,8 +124,21 @@ impl App {
                             if doc.text().rope() != Some(&shown) {
                                 return Err(t!("editor-original-changed").to_owned());
                             }
+                            if private
+                                && let Some(error) =
+                                    crate::app::settings::diagnostics::user_config_encoding_error(
+                                        doc.encoding,
+                                    )
+                            {
+                                return Err(error.to_owned());
+                            }
                             replace_lines(&mut doc, h.new, inserted).map_err(str::to_owned)?;
-                            doc.save().map_err(|error| error.to_string())?;
+                            if private {
+                                doc.save_private(None)
+                            } else {
+                                doc.save()
+                            }
+                            .map_err(|error| error.to_string())?;
                             doc.text()
                                 .rope()
                                 .cloned()

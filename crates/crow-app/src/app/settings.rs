@@ -5,6 +5,7 @@
 
 pub(crate) mod about;
 mod adopt;
+pub(in crate::app) mod ai_key;
 pub(in crate::app) mod app_icon;
 mod card;
 mod choices;
@@ -38,6 +39,7 @@ use crow_syntax::Language;
 use super::editor::format::{host_command, task_commands, task_commands_mut};
 use super::input::context_menu::{MenuTarget, menu_below, tool_setting as tool_setting_of};
 use super::*;
+use crate::credentials::AppSecret;
 use crow_keymap::{Os, Stroke};
 use crow_layout::{KeyRows, KeysLayout, Listed, SettingsText, SettingsView, theme_tile};
 
@@ -275,7 +277,7 @@ impl App {
         if !in_plugins || self.settings.listed.plugin_tab != crow_layout::PluginTab::Marketplace {
             return false;
         }
-        if self.community_loading() {
+        if self.community_loading() || self.downloading_registry_plugin().is_some() {
             return true;
         }
         matches!(
@@ -312,6 +314,15 @@ impl App {
             Request::PluginDoc(folder, kind) => self.open_plugin_doc(&folder, kind),
             Request::Output(title, text) => self.show_output_tab(&title, &text),
             Request::PluginLog(plugin, text) => self.show_plugin_log_text(&plugin, &text),
+            Request::ShowPluginLog(plugin, fallback) => {
+                if let Some(text) = self.plugin_runtime.command_runs.logs.text(&plugin) {
+                    self.show_plugin_log_text(&plugin, &text);
+                } else if let Some(text) = fallback {
+                    self.show_plugin_log_text(&plugin, &text);
+                } else {
+                    self.show_plugin_log(&plugin);
+                }
+            }
             Request::ReleaseNotes => self.open_release_notes(crate::release_notes::Scope::All),
             Request::CommunityReadme(doc) => self.open_community_readme_of(doc),
             Request::Changelog(title, text) => self.show_changelog_tab(&title, text),
@@ -415,6 +426,10 @@ impl App {
             }
             crate::crow::SettingsTarget::Plugin(index) => {
                 self.open_plugin_settings_local(index);
+            }
+            crate::crow::SettingsTarget::Marketplace(query) => {
+                self.settings_show_page(SettingsPage::Plugins);
+                self.search_community_plugins(&query);
             }
             crate::crow::SettingsTarget::Shortcut(row) => {
                 self.settings_show_page(SettingsPage::Keys);
@@ -623,7 +638,9 @@ impl App {
             {
                 None
             }
-            SettingsPart::Field(setting @ (Setting::PluginValue(..) | Setting::GithubToken))
+            SettingsPart::Field(
+                setting @ (Setting::PluginValue(..) | Setting::GithubToken | Setting::AiApiKey),
+            )
             | SettingsPart::Action(setting @ Setting::PluginValue(..))
             | SettingsPart::Switch(setting @ Setting::PluginValue(..))
             | SettingsPart::Browse(setting @ Setting::PluginValue(..))
@@ -772,14 +789,26 @@ impl App {
     }
 
     pub(super) fn plugin_search_changed(&mut self) {
+        self.settings.listed.plugin_filter =
+            self.settings.plugin_query.text().trim().to_lowercase();
+        self.plugin_list_filtered(Setting::PluginSearch);
+    }
+
+    /// 插件列表只显示分类为 `category` 的插件，`None` 时显示全部分类。
+    pub(super) fn set_plugin_category(&mut self, category: Option<crow_config::plugin::Category>) {
+        self.settings.listed.plugin_category = category;
+        self.plugin_list_filtered(Setting::PluginCategory);
+    }
+
+    /// 搜索词或分类变化后重新筛选插件列表，回到顶部并选中 `selected`。
+    fn plugin_list_filtered(&mut self, selected: Setting) {
         let listed = &mut self.settings.listed;
-        listed.plugin_filter = self.settings.plugin_query.text().trim().to_lowercase();
         listed.sort_installed();
         listed.refresh_plugin_filter();
         if listed.plugin_tab == crow_layout::PluginTab::Marketplace {
             self.ensure_market_detail();
         }
-        self.settings.selected = Setting::PluginSearch;
+        self.settings.selected = selected;
         self.settings.scroll = 0.0;
         self.settings.hover = None;
         self.settings.cache = None;
@@ -815,6 +844,7 @@ impl App {
                 self.settings.selected = first;
                 self.settings.before_search = Some((before, first));
             }
+            self.look_up_found_secrets();
         } else if let Some((before, first)) = self.settings.before_search.take()
             && self.settings.selected == first
         {
@@ -833,6 +863,17 @@ impl App {
             }
         }
         self.request_redraw();
+    }
+
+    /// 搜索结果中有系统凭据存储中的密钥时，查找它们是否已保存：结果不属于当前页时，打开页面时
+    /// 的查找没有覆盖到。
+    fn look_up_found_secrets(&mut self) {
+        let items = self.settings_items();
+        for secret in AppSecret::ALL {
+            if items.contains(&secret.setting()) {
+                self.look_up_app_secret(secret);
+            }
+        }
     }
 
     /// 从搜索框进入结果列表：键盘焦点回到浮层，选中第一条结果；没有结果时不处理。搜索框为空时
@@ -898,7 +939,10 @@ impl App {
             self.settings.listed.refresh_plugin_filter();
             self.community_page_opened();
             self.plugin_updates_page_opened();
-            self.look_up_github_token();
+            self.look_up_app_secret(AppSecret::GithubToken);
+        }
+        if page == SettingsPage::Git && self.settings.listed.ai_commit_enabled {
+            self.look_up_app_secret(AppSecret::AiApiKey);
         }
     }
 
@@ -1246,9 +1290,10 @@ impl App {
 
     /// 把配置中修改过的项写回配置文件，再改用文件中的配置，使程序运行期间手动修改的项生效。
     ///
-    /// 写入失败时提示原因，不影响继续使用，下次写回时再写入这些项。原文件无法解析或含有注释时，
-    /// 先把原文件另存为一个副本再写入（写出的文件不保留注释），并提示副本的位置。版本号
-    /// （`config_rev`）加一，应用层据此把新配置发给其他窗口。
+    /// 写入失败时提示原因，不影响继续使用，下次写回时再写入这些项。服务器命令与磁盘上的修改冲突
+    /// 时放弃对命令的修改，改用文件中的命令，主机的命令冲突时改用文件中的整个主机表，其他项不受
+    /// 影响。原文件无法解析或含有注释时，先把原文件另存为一个副本再写入（写出的文件不保留注释），
+    /// 并提示副本的位置。版本号（`config_rev`）加一，应用层据此把新配置发给其他窗口。
     pub(super) fn save_config(&mut self) {
         self.store.config_rev += 1;
         // `:set` 的改动只在本次运行中生效：写入时换回配置文件中的值。
@@ -1280,6 +1325,13 @@ impl App {
         };
 
         let result = self.config.save_to(path, &self.store.saved_config);
+        if let Err(e) = &result
+            && let Some(conflict) = crow_config::CommandConflict::of(e)
+        {
+            let mut config = self.config.clone();
+            conflict.discard(&mut config, &mut self.store.saved_config);
+            self.adopt_config(config);
+        }
         if let Some(config) = self.report_config_write(result) {
             self.store.saved_config = config.clone();
             if config != self.config {

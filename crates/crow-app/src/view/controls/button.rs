@@ -81,7 +81,7 @@ impl Button {
     }
 
     /// 查找选项采用强调色。不可用时仍保留已选底色。
-    pub(super) fn toggle(self, frame: &mut Frame<'_>, p: &Palette, clip: Rect) -> Color {
+    pub(in crate::view) fn toggle(self, frame: &mut Frame<'_>, p: &Palette, clip: Rect) -> Color {
         self.background(frame, p, p.selected, clip);
         match self.state {
             State::Disabled => p.text_dim,
@@ -108,7 +108,7 @@ impl Button {
     }
 
     /// 不可用的主按钮采用灰底淡字，和普通按钮一致。
-    fn action_colors(self, p: &Palette, role: ButtonRole) -> (Color, Color) {
+    pub(in crate::view) fn action_colors(self, p: &Palette, role: ButtonRole) -> (Color, Color) {
         match (self.state, role) {
             (State::Disabled, _) => (p.hover, p.text_dim),
             (State::Hovered, ButtonRole::Primary) => (p.accent_fill.alpha(0.85), p.text_on_accent),

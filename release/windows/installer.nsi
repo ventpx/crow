@@ -553,7 +553,7 @@ LangString crowRunning ${LANG_TRADCHINESE} "crow 正在執行。請關閉所有 
 !insertmacro WaitForCrow "un."
 
 ; These files belong to processes that exit shortly after crow does, so they can still be open:
-; crow-watch inside a WSL distribution, OpenConsole.exe and conpty.dll with a closing terminal.
+; crow-server being copied into a WSL distribution, OpenConsole.exe and conpty.dll with a closing terminal.
 ; Waits up to 5 s; a file that stays open keeps the old copy until the next update.
 !macro InstallRetrying NAME
   !define /redef RETRY ${__COUNTER__}
@@ -596,14 +596,16 @@ Section "crow" SEC_MAIN
   AllowSkipFiles on
   !insertmacro InstallRetrying "OpenConsole.exe"
   !insertmacro InstallRetrying "conpty.dll"
-  !insertmacro InstallRetrying "crow-watch"
-  ; Earlier versions installed the remote servers here; crow now downloads the one a host needs.
+  ; Earlier versions installed crow-watch and all six remote servers here; remove them before
+  ; installing only the matching-architecture Linux server for offline WSL support.
+  Delete "$INSTDIR\crow-watch"
   Delete "$INSTDIR\crow-server-Linux-x86_64"
   Delete "$INSTDIR\crow-server-Linux-aarch64"
   Delete "$INSTDIR\crow-server-Darwin-arm64"
   Delete "$INSTDIR\crow-server-Darwin-x86_64"
   Delete "$INSTDIR\crow-server-Windows-x86_64"
   Delete "$INSTDIR\crow-server-Windows-aarch64"
+  !insertmacro InstallRetrying "${WSL_SERVER}"
   File "${SOURCE}\crow.ico"
   File "${SOURCE}\LICENSE"
   File "${SOURCE}\NOTICE"
@@ -713,7 +715,8 @@ Section "Uninstall"
   Delete "$INSTDIR\crow-pty.exe"
   !insertmacro DeleteRetrying "OpenConsole.exe"
   !insertmacro DeleteRetrying "conpty.dll"
-  !insertmacro DeleteRetrying "crow-watch"
+  !insertmacro DeleteRetrying "${WSL_SERVER}"
+  Delete "$INSTDIR\crow-watch"
   Delete "$INSTDIR\crow.ico"
   Delete "$INSTDIR\crow-installation"
   Delete "$INSTDIR\LICENSE"

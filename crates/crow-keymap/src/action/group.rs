@@ -33,6 +33,7 @@ impl Action {
             | KeyboardShortcuts
             | RecordKeys
             | NewPlugin
+            | NewCodePlugin
             | EditSnippets
             | EditProjectSnippets
             | InstallShellCommand
@@ -69,6 +70,7 @@ impl Action {
             | FocusTab7
             | FocusTab8
             | FocusTab9
+            | SelectLastTab
             | SwitchTab
             | SwitchTabBack
             | CloseFolder
@@ -154,6 +156,7 @@ impl Action {
             | MoveLinesDown
             | CopyLinesUp
             | CopyLinesDown
+            | DuplicateLineOrSelection
             | JoinLines
             | ExpandSelection
             | ShrinkSelection
@@ -246,6 +249,8 @@ impl Action {
             | ThemeLight
             | ThemeDark
             | ToggleStickyScroll
+            | ScrollLineUp
+            | ScrollLineDown
             | ToggleVimMode
             | ToggleWordWrap
             | ToggleMinimap
@@ -256,6 +261,9 @@ impl Action {
             | ShowPreviewSource
             | ShowPreviewSplit
             | ShowPreviewOnly
+            | PreviewWith
+            | RevealInPreview
+            | GoToSource
             | ToggleReadOnly
             | ToggleReadOnlyAll
             | LspStart
@@ -297,6 +305,7 @@ impl Action {
             | GitNewWorktree
             | GitSwitchBranch
             | GitNewBranch
+            | GitMergeBranch
             | GitFetch
             | GitPull
             | GitPullRebase
@@ -413,6 +422,7 @@ impl Action {
             | Action::GitNewWorktree
             | Action::GitSwitchBranch
             | Action::GitNewBranch
+            | Action::GitMergeBranch
             | Action::GitFetch
             | Action::GitPull
             | Action::GitPullRebase
@@ -494,6 +504,7 @@ impl Action {
             }
             Action::InsertSnippet
             | Action::NewPlugin
+            | Action::NewCodePlugin
             | Action::EditSnippets
             | Action::EditProjectSnippets => Some(Module::Plugins),
             Action::GoToImplementation

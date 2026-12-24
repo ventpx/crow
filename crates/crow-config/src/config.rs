@@ -9,7 +9,7 @@ use completion::Hint;
 mod display;
 mod edit;
 mod fields;
-pub use edit::{Backup, Saved, move_server_options, server_settings_span};
+pub use edit::{Backup, CommandConflict, Saved, move_server_options, server_settings_span};
 mod plugins;
 mod proxy;
 mod remote_host;
@@ -221,6 +221,8 @@ pub struct Config {
     pub bracket_pair_colorization: Option<bool>,
     /// 自定义按词移动与双击选词的分词符集合；未设置或为空时使用内置规则。
     pub word_separators: Option<String>,
+    /// 编辑区缩进参考线：`true` 显示全部，`"active"` 只显示光标所在块，`false` 不显示；默认为全部。
+    pub indent_guides: Option<BracketGuides>,
     /// 竖向括号对引导线：`false` 不显示，`"active"` 只显示光标所在的括号对，`true` 显示所有
     /// 括号对；默认为不显示。
     pub bracket_pair_guides: Option<BracketGuides>,
@@ -245,6 +247,8 @@ pub struct Config {
     /// 编辑器的标签按文件名加宽、显示完整的文件名，默认为是，关闭后标签有最大宽度，过长的文件名
     /// 截短。
     pub full_tab_names: Option<bool>,
+    /// 在标签栏最左侧显示后退和前进按钮，默认为是。
+    pub tab_bar_navigation: Option<bool>,
     /// 双击编辑器的标签时关闭该标签，不再用于保留预览标签，默认为否。
     pub close_tab_on_double_click: Option<bool>,
     /// 单击当前标签时开始重命名其文件，默认为是，关闭后仍可在标签菜单中选择「重命名…」。
@@ -415,6 +419,8 @@ pub struct Config {
     /// 终端运行的程序和参数，以空白分隔（如 `wsl.exe -d Ubuntu`）。未设置时运行系统默认的 shell；
     /// 打开的目录位于 WSL 发行版中时进入对应的发行版。
     pub terminal_shell: Option<String>,
+    /// 列在本机 shell 菜单中的自定义 shell：名称和启动命令，命令写法同 `terminal_shell`。
+    pub terminal_shells: BTreeMap<String, String>,
     /// 没有打开目录时新终端的启动目录：绝对路径，或以 `~` 开头、相对于用户主目录的路径。未设置、
     /// 写法不符或目录不存在时从用户主目录启动。打开了目录时新终端从该目录启动。
     pub terminal_start_folder: Option<String>,
@@ -493,6 +499,10 @@ pub struct Config {
     pub network_proxy_ai: Option<bool>,
     /// 是否在光标所在行的末尾淡淡地显示最后修改这一行的作者、时间和提交说明，默认为是。
     pub git_inline_blame: Option<bool>,
+    /// 鼠标悬停在行尾追溯信息上弹出提交详情卡片的延迟（毫秒），默认见
+    /// [`Config::GIT_INLINE_BLAME_HOVER_DELAY`]，可用范围见
+    /// [`Config::GIT_INLINE_BLAME_HOVER_DELAY_RANGE`]。
+    pub git_inline_blame_hover_delay: Option<u64>,
     /// 是否在提交视图的更改下方列出最近的提交和提交图，默认为否。
     pub git_commit_history: Option<bool>,
     /// 是否在提交视图中显示各文件和各组的增删行数，默认为是。
@@ -518,6 +528,9 @@ pub struct Config {
     /// 在打开的目录下查找仓库的层数，默认见 [`Config::REPOSITORY_SCAN_DEPTH`]，可用范围见
     /// [`Config::REPOSITORY_SCAN_DEPTH_RANGE`]。
     pub repository_scan_depth: Option<usize>,
+    /// 忽略的 Git 仓库路径（`git.ignoredRepositories`），支持绝对路径和 `.gitignore` 写法的相对模式；
+    /// 项目配置中的规则追加在用户配置之后。
+    pub git_ignored_repositories: Vec<String>,
     /// 新建工作树的存放目录，按仓库分开：`<目录>/<仓库名>/<分支名>`。
     ///
     /// 开头的 `~/` 指仓库所在系统（本机或 WSL 发行版）中用户的主目录，相对路径相对于主工作树。
@@ -544,7 +557,8 @@ pub struct Config {
     pub ai_model: Option<String>,
     /// 随请求发送的推理强度，可用的值由模型决定；未设置时不发送。
     pub ai_reasoning_effort: Option<String>,
-    /// 接口的密钥；不需要认证的接口（如本地部署的模型）不设置。
+    /// 写在配置文件中的接口密钥。设置页把密钥保存在系统凭据存储中，那里没有时才使用本项；不需要
+    /// 认证的接口（如本地部署的模型）两处都不设置。
     pub ai_api_key: Option<String>,
     /// 等待模型响应的最长时间（秒），默认 [`Config::AI_TIMEOUT`]，可用范围见
     /// [`Config::AI_TIMEOUT_RANGE`]。
@@ -1148,6 +1162,10 @@ impl Config {
     ///
     /// 超出范围的值在读入时忽略并报告；上限取自调参，更长的等待与服务失去响应无异。
     pub const AI_TIMEOUT_RANGE: std::ops::RangeInclusive<f32> = 10.0..=600.0;
+    /// 行尾 Git Blame 悬浮卡片显示延迟的默认值（毫秒）。
+    pub const GIT_INLINE_BLAME_HOVER_DELAY: u64 = 900;
+    /// 行尾 Git Blame 悬浮卡片显示延迟的合法范围（毫秒）。
+    pub const GIT_INLINE_BLAME_HOVER_DELAY_RANGE: std::ops::RangeInclusive<f32> = 0.0..=5000.0;
     /// 语言服务器初始化握手的默认最长等待时间（秒）。
     pub const LSP_INITIALIZE_TIMEOUT: u64 = 15;
     /// 语言服务器初始化超时秒数的合法范围（5 到 600 秒）。
@@ -1473,6 +1491,7 @@ impl Config {
     /// # Errors
     ///
     /// 原文件无法读取、命令编辑与磁盘上的修改冲突、备份失败、目录创建失败或写入失败时返回错误。
+    /// 命令编辑的冲突可由 [`CommandConflict::of`] 取出。
     pub fn save_to(&self, path: &Path, base: &Config) -> std::io::Result<Saved> {
         let old = match std::fs::read(path) {
             Ok(bytes) => bytes,
@@ -1494,7 +1513,8 @@ impl Config {
                 } else {
                     source
                 };
-                let edited = edit::prepare_command_save(self, base, root, source)?;
+                let edited = edit::prepare_command_save(self, base, root, source)
+                    .map_err(|e| edit::CommandConflict::wrap(&e, source))?;
                 let servers = if edited.is_none() {
                     edit::merge_lsp_server_settings(self, base, root)?
                 } else {

@@ -108,6 +108,11 @@ fn crow_links_open_files_at_a_line() {
         "crow://file//host/share/a.rs".to_owned(),
         "crow://file/%5C%5Chost%5Cshare%5Ca.rs".to_owned(),
         "crow://file/%2F%2Fhost/share/a.rs".to_owned(),
+        // 虚拟路径指定连接的主机，消去 `..` 之后才成为虚拟路径的同样不接受。
+        #[cfg(unix)]
+        "crow://file/dev/null/crow-remote:me@host/x".to_owned(),
+        #[cfg(unix)]
+        "crow://file/x/../dev/null/crow-remote:me@host/x".to_owned(),
     ] {
         assert_eq!(link(&bad), None, "{bad}");
     }

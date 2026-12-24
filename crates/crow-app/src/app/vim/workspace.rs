@@ -94,7 +94,9 @@ impl App {
             Focus::Results => Some(Listed::Results),
             Focus::Outline => Some(Listed::Outline),
             Focus::CommitList => Some(Listed::Changes),
-            Focus::SearchDialog | Focus::SearchMask if self.search_dialog_normal() => {
+            Focus::SearchDialog | Focus::SearchMask | Focus::SearchExclude
+                if self.search_dialog_normal() =>
+            {
                 Some(Listed::Dialog)
             }
             Focus::SearchDock => Some(Listed::Dock),
@@ -357,7 +359,7 @@ impl App {
 
     /// 大写标记 `name` 设在了当前文档的位置 `pos`：记下路径与行列，其他文档中的同名标记作废。
     pub(super) fn vim_set_global_mark(&mut self, name: char, pos: usize) {
-        let Some(doc) = self.editor.active() else {
+        let Some(doc) = self.vim_document() else {
             return;
         };
         let (id, path) = (doc.id, doc.path.clone());
@@ -507,7 +509,7 @@ impl App {
 
     /// 返回不在当前文档中的大写标记：名字、路径与行号，供 `:marks` 列出。
     pub(super) fn vim_other_marks(&self) -> Vec<(char, String)> {
-        let current = self.editor.active().and_then(|doc| doc.path.as_ref());
+        let current = self.vim_document().and_then(|doc| doc.path.as_ref());
         (self.state.vim_marks.iter())
             .filter(|mark| Some(&mark.1) != current)
             .map(|(name, path, line, _)| (*name, format!("{}:{}", path.display(), line + 1)))

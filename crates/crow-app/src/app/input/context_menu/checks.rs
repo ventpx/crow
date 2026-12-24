@@ -35,6 +35,16 @@ impl App {
                 _ => {}
             }
         }
+        if let (Some(MenuTarget::PreviewProviders(_, _, selected)), MenuCommand::PageOption(i)) =
+            (target, command)
+        {
+            return Some(*selected == Some(i));
+        }
+        if let (Some(MenuTarget::PageSelect(_, _, _, selected)), MenuCommand::PageOption(i)) =
+            (target, command)
+        {
+            return Some(selected.map(usize::from) == Some(i));
+        }
         if let Some(&MenuTarget::MarkdownBlock(element, _)) = target {
             return match command {
                 MenuCommand::MarkdownBlock(BlockOp::Convert(want)) => {
@@ -87,7 +97,7 @@ impl App {
         }
         if let MenuCommand::MergeBlame(part) = command {
             let id = self.editor.active()?.id;
-            let panes = self.review_panes(id)?;
+            let panes = self.merge_panes_for(id)?;
             return Some(*panes.blamed.get(part)?);
         }
         if command == MenuCommand::ToggleBlame {
@@ -144,6 +154,12 @@ impl App {
         }
         if command == MenuCommand::CommitFix {
             return Some(self.state.commit_fix);
+        }
+        if command == MenuCommand::ToggleOpenEditors {
+            return Some(self.panels.open_editors.visible);
+        }
+        if command == MenuCommand::ToggleOutlineSection {
+            return Some(self.config.outline != Some(false));
         }
         if command == MenuCommand::TerminalMaximize {
             return Some(self.terminal.dock(self.terminal_action_dock()).maximized);
@@ -231,6 +247,9 @@ impl App {
                     .is_some_and(|(choice, _)| *choice == current)
             }
             MenuCommand::NamedTheme(dark, i) => self.theme_slot(dark) == i,
+            MenuCommand::PluginCategory(category) => {
+                self.settings.listed.plugin_category == category
+            }
             MenuCommand::PluginChoice(index) => match target {
                 Some(MenuTarget::PluginChoice(row)) => self
                     .plugin_setting(*row)
@@ -259,6 +278,7 @@ impl App {
             }
             MenuCommand::BracketGuides(setting, i) => {
                 let current = match setting {
+                    Setting::IndentGuides => self.indent_guides(),
                     Setting::BracketGuides => self.bracket_pair_guides(),
                     Setting::BracketGuidesHorizontal => self.bracket_pair_guides_horizontal(),
                     _ => return Some(false),
@@ -342,6 +362,7 @@ impl App {
                 })
             }
             MenuCommand::SplitPreviewPosition(position) => self.split_position() == position,
+            MenuCommand::ToggleOutline => self.config.outline != Some(false),
             MenuCommand::OutlinePosition(position) => {
                 self.config.outline_position.unwrap_or_default() == position
             }

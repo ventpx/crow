@@ -28,6 +28,7 @@ mod instance;
 mod large_alloc;
 #[cfg(target_os = "macos")]
 mod macos;
+mod plugin_page;
 #[cfg(all(unix, not(target_os = "macos")))]
 mod portal;
 #[cfg(any(windows, target_os = "macos", test))]
@@ -258,6 +259,12 @@ pub fn run() {
         app::terminal::output::prune_in_background(dir, keep);
     }
 
+    // 记下启动时系统的环境变量，之后新建终端时据此判断哪些有变化。
+    #[cfg(windows)]
+    let _ = std::thread::Builder::new()
+        .name("crow-environment".to_owned())
+        .spawn(crow_backend::local::environment);
+
     // 在打开文件、恢复现场和建立事件循环的同时读取主题目录并预加载字体。
     let themes_dir = crow_config::themes_dir();
     let theme_loader = {
@@ -273,7 +280,11 @@ pub fn run() {
             .spawn(move || cpui_render::FontPreload::new(&set))
     };
 
-    let opened = open_targets(&mut editor, &args);
+    let opened = open_launch_targets(
+        &mut editor,
+        &args,
+        config.plugins_enabled == Some(true) && !args.one_off(),
+    );
     for problem in &opened.problems {
         eprintln!("crow: {problem}");
     }
@@ -320,7 +331,12 @@ pub fn run() {
     let restored = if args.one_off() {
         Default::default()
     } else {
-        app::restore_at_launch(&mut editor, standalone.or(session), backup_root.as_deref())
+        app::restore_launch(
+            &mut editor,
+            standalone.or(session),
+            backup_root.as_deref(),
+            config.plugins_enabled == Some(true),
+        )
     };
     let silent = bench.silent();
     // 上次退出时其他窗口开着的目录：没有命令行目标时与恢复上次的现场一样全部打开，各占一个窗口。
@@ -448,12 +464,13 @@ pub fn run() {
     app.editor.diff_collapse = app.config.diff_collapse_unchanged != Some(false);
     app.editor.diff_indent_heuristic = app.config.diff_indent_heuristic != Some(false);
     app.state = state;
+    app.load_changelists_from_state();
     app.vim_restore_history();
     if restored_folder {
         app.restore_launch_group();
     }
     app.restore_text_places();
-    app.restore_panel_width();
+    app.restore_panel_sizes();
     app.load_at_launch(opened.jumps);
     if !args.targets.is_empty() {
         app.announce_new_file();
@@ -468,6 +485,7 @@ pub fn run() {
         app.store.state_path = state_path;
         app.backup.root = backup_root;
         app.adopt_restored(restored);
+        app.wait_for_pages(opened.page_files.into_iter().map(|id| (id, None)));
         app.reveal_restored();
         if let Some(file) = opened.project.as_deref().or(last_project.as_deref())
             && app.editor.root().is_none()
@@ -510,8 +528,10 @@ pub fn run() {
     if let Some(e) = run_error {
         eprintln!("crow: {e}");
     }
-    // 提前释放应用状态，确保会话、备份、单实例锁和后台线程都在结束进程前完成收尾。
+    // 提前释放应用状态，确保会话、备份和单实例锁都在结束进程前完成收尾。PDF 的渲染线程可能
+    // 还在运行，它们的临时文件在这里删除。
     drop(crow);
+    crow_preview::pdf::remove_temporary_files();
     if failed {
         exit_after_cleanup(1);
     }
@@ -553,8 +573,16 @@ pub(crate) struct Opened {
     pub jumps: Vec<(crow_editor::DocumentId, crow_editor::goto::TargetPos)>,
     /// 要打开的项目文件，在窗口建好后打开（见 [`App::open_folder_now`]）。
     pub project: Option<PathBuf>,
+    /// 不带位置的文件的标签，插件读好以后由插件页面打开的换成页面标签。
+    pub page_files: Vec<crow_editor::DocumentId>,
     /// 从命令行打开的文件（见 [`App::note_opened_file`]）。
     pub files: Vec<PathBuf>,
+}
+
+/// 在没有文件页面的测试窗口中打开命令行目标。
+#[cfg(test)]
+pub(crate) fn open_targets(editor: &mut Editor, args: &cli::Args) -> Opened {
+    open_launch_targets(editor, args, false)
 }
 
 /// 按命令行参数打开目录和文件。
@@ -563,11 +591,12 @@ pub(crate) struct Opened {
 /// 不存在的文件打开为新文件，保存时才写入磁盘（见 [`Editor::open_tab_or_new`]）。
 /// 文件只开标签不读取，留给窗口在后台读取（见 [`App::load_at_launch`]）。临时打开（`--wait`、
 /// `-`）时不接受目录。远端的目标（`ssh://`）跳过：连接之后才能打开，见 [`cli::remote_open`]。
-pub(crate) fn open_targets(editor: &mut Editor, args: &cli::Args) -> Opened {
+fn open_launch_targets(editor: &mut Editor, args: &cli::Args, wait_for_pages: bool) -> Opened {
     let mut problems = Vec::new();
     let mut jumps = Vec::new();
     let mut first_file = None;
     let mut project = None;
+    let mut page_files = Vec::new();
     let mut files = Vec::new();
     let local = args.targets.iter();
     for target in local.filter(|t| !crow_backend::is_remote(&t.path)) {
@@ -586,19 +615,25 @@ pub(crate) fn open_targets(editor: &mut Editor, args: &cli::Args) -> Opened {
             }
             continue;
         }
-        let is_project = app::workspace::project::is_project(&target.path);
+        let target_path = crow_editor::wsl::resolve_symlink_here(&target.path);
+        let is_project = app::workspace::project::is_project(&target_path);
         if is_project && !args.one_off() {
-            project.get_or_insert_with(|| target.path.clone());
+            project.get_or_insert_with(|| target_path.clone());
             continue;
         }
-        if crow_backend::fs::is_dir(&target.path) || is_project {
+        if crow_backend::fs::is_dir(&target_path) || is_project {
             if args.one_off() {
-                let path = target.path.display().to_string();
+                let path = target_path.display().to_string();
                 problems.push(crow_i18n::t!("cmd-cli-wait-folder", path = path));
                 continue;
             }
-            if let Err(e) = editor.open_folder(&target.path) {
-                let (path, error) = (target.path.display().to_string(), e.to_string());
+            // Windows 上的 `\\wsl$` 目录留给 `App::open_folder_now` 升级为 `crow-server` 连接。
+            if crow_editor::wsl::locate_here(&target_path).is_some() {
+                project.get_or_insert_with(|| target_path.clone());
+                continue;
+            }
+            if let Err(e) = editor.open_folder(&target_path) {
+                let (path, error) = (target_path.display().to_string(), e.to_string());
                 problems.push(crow_i18n::t!(
                     "cmd-cli-open-failed",
                     path = path,
@@ -607,8 +642,8 @@ pub(crate) fn open_targets(editor: &mut Editor, args: &cli::Args) -> Opened {
             }
             continue;
         }
-        if cli::names_folder(&target.path) && !crow_backend::fs::exists(&target.path) {
-            let path = target.path.display().to_string();
+        if cli::names_folder(&target_path) && !crow_backend::fs::exists(&target_path) {
+            let path = target_path.display().to_string();
             let error = crow_i18n::t!("cmd-cli-no-such-folder");
             problems.push(crow_i18n::t!(
                 "cmd-cli-open-failed",
@@ -617,7 +652,10 @@ pub(crate) fn open_targets(editor: &mut Editor, args: &cli::Args) -> Opened {
             ));
             continue;
         }
-        let index = editor.open_tab_or_new(&target.path);
+        let index = editor.open_tab_or_new(&target_path);
+        if wait_for_pages && target.pos.is_none() {
+            page_files.push(editor.documents[index].id);
+        }
         if let Some(path) = editor.documents[index].path.clone()
             && !files.contains(&path)
         {
@@ -636,6 +674,7 @@ pub(crate) fn open_targets(editor: &mut Editor, args: &cli::Args) -> Opened {
         problems,
         jumps,
         project,
+        page_files,
         files,
     }
 }
@@ -853,5 +892,8 @@ pub(crate) fn launch_home(state: &State, args: &cli::Args) -> Option<PathBuf> {
 /// 目录已不存在时不做任何事，开始页的最近列表仍保留该条目。标签由 `app::restore_at_launch`
 /// 按现场恢复。
 pub(crate) fn open_session_folder(editor: &mut Editor, session: &Session) -> bool {
+    if crow_editor::wsl::locate_here(&session.folder).is_some() {
+        return false;
+    }
     crow_backend::fs::is_dir(&session.folder) && editor.open_folder(&session.folder).is_ok()
 }

@@ -19,6 +19,7 @@ fn commit_directory_preferences_survive_refresh_and_skip_bulk_selection() {
         ]
         .into_iter()
         .map(|(path, change)| Entry {
+            is_submodule: false,
             path: root.join(path),
             from: None,
             staged: None,
@@ -126,6 +127,7 @@ fn narrow_commit_card_prioritizes_push() {
     let path = PathBuf::from("main.rs");
     app.git.status = Some(Status {
         entries: vec![Entry {
+            is_submodule: false,
             path: path.clone(),
             from: None,
             staged: None,
@@ -177,6 +179,7 @@ fn staging_groups_partition_index_and_worktree_changes() {
         ]
         .into_iter()
         .map(|(path, staged, unstaged)| Entry {
+            is_submodule: false,
             path: root.join(path),
             from: None,
             staged,

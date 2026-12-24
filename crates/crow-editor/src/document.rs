@@ -6,7 +6,7 @@
 
 use crow_backend::fs::Stamp;
 use std::borrow::Cow;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::io::{self, BufReader, Read, Write};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 
 use crow_core::edit::{EditKind, Transaction};
 use crow_core::selection::merge;
-use crow_core::text::{Aligned, CellLayout, CellRule, ColumnWidths, Columns};
+use crow_core::text::{Aligned, CellLayout, CellRule, ColumnWidths, Columns, Fields};
 use crow_core::transform::{JsonError, JsonLayout};
 use crow_core::{History, Indent, LineEnding, Lines, Selection, diff, indent, transform};
 use crow_i18n::t;
@@ -67,6 +67,30 @@ mod tests;
 
 pub(crate) use crow_config::files::sync_dir;
 use disk::load;
+
+/// 保存和撤销写入时保留的文档格式。
+#[derive(Debug, Clone)]
+pub struct SaveFormat {
+    pub(crate) encoding: Encoding,
+    line_ending: LineEnding,
+    utf16_bom: bool,
+    chosen: Option<Encoding>,
+    escape_origin: Option<Arc<charset::EscapeOrigin>>,
+}
+
+impl SaveFormat {
+    /// 即使关闭文档，恢复基线也会继续持有转义原貌。
+    pub fn retained_bytes(&self) -> usize {
+        self.escape_origin
+            .as_ref()
+            .map_or(0, |origin| origin.retained_bytes())
+    }
+
+    /// 返回保存所用的编码。
+    pub fn encoding(&self) -> Encoding {
+        self.encoding
+    }
+}
 
 /// 文档的标识，在同一个 [`crate::Editor`] 内唯一。
 ///
@@ -239,6 +263,8 @@ pub enum Reading {
     Ready(Arc<str>),
     /// 未能取回。
     Failed,
+    /// 插件页面：内容由插件进程提供，由界面绘制。
+    Page,
 }
 
 /// 可预览文件的种类，见 `Document::preview_kind`。
@@ -495,6 +521,8 @@ pub struct Document {
     pub line_ending: LineEnding,
     /// 文件的编码；保存时按它写回。
     pub encoding: Encoding,
+    /// UTF-16 文件是否原本带有字节顺序标记。
+    pub(crate) utf16_bom: bool,
     /// 从文件内容检测出的缩进；无法检测（新文件、没有缩进）时为 `None`，此时使用语言的默认值。
     pub detected_indent: Option<Indent>,
     /// `.editorconfig` 对该文件的设置，优先于检测出的缩进。
@@ -556,6 +584,8 @@ pub struct Document {
     pub revision: u64,
     /// 接入语言服务器时的待同步改动与诊断。未接入时为 `None`。
     pub(crate) lsp: Option<Box<lsp::Attached>>,
+    /// 仅在窗口有插件订阅文档时登记。
+    pub(crate) plugin_watch: Option<Box<crate::plugin_events::Watch>>,
     /// 语言服务器的内联提示与颜色色块，随修改移动。
     pub(crate) inlays: lsp::Inlays,
     /// 颜色色块已扫描的行及当时的版本号。
@@ -568,6 +598,8 @@ pub struct Document {
     pub scroll_line: f64,
     /// 横向滚动的偏移（像素）。
     pub scroll_x: f32,
+    /// 语言服务器给出的联动编辑范围，见 [`Document::set_linked`]。
+    pub(crate) linked: Option<crate::editing::linked::Linked>,
     /// 主选区以外的其余选区（多光标）。
     pub(crate) extra: crate::editing::cursors::Extra,
     /// 撤销多光标操作的历史，以及键盘列选择正在框选的区域。
@@ -596,6 +628,8 @@ pub struct Document {
     columns: Option<ColumnsCache>,
     /// 上一次测量列宽时的文字和各列宽度；文字变化时只重新测量改动的行。
     column_widths: Option<(ropey::Rope, ColumnWidths)>,
+    /// 表格中从引号内开始的各行，见 [`Document::open_field`]。
+    open_lines: RefCell<Option<columns::OpenLines>>,
     /// 整个文件可折叠的块，按（版本、词法版本、Tab 宽度）缓存。
     pub(crate) fold_cache: Option<FoldCache>,
     /// 当前语言的导入折叠规则和它按版本缓存的查询结果。
@@ -620,6 +654,7 @@ pub struct Document {
     pub(crate) text: Content,
     /// 最近一次读写时磁盘文件的修改时间。
     disk_mtime: Option<Stamp>,
+    source: Option<loaded::Source>,
     /// 最近一次读写时磁盘文件的大小（字节，含 BOM），用于判断文件是否只在末尾追加了内容。
     disk_len: u64,
     /// 磁盘文件已被其他程序修改，而文档也有未保存的修改：任何一边的内容都不能被静默覆盖。
@@ -649,20 +684,8 @@ pub struct Document {
     escape_origin: Option<std::sync::Arc<charset::EscapeOrigin>>,
 }
 
-/// 从磁盘读出的内容。
-struct Loaded {
-    text: Content,
-    /// 检测到的编码。
-    encoding: Encoding,
-    /// 检测到的换行风格。
-    line_ending: LineEnding,
-    /// 读取时文件的修改时间。
-    mtime: Option<Stamp>,
-    /// 读取时文件的大小（字节）。
-    len: u64,
-    /// 按 Unicode 转义读入时各行原来的写法，见 [`charset::EscapeOrigin`]。
-    origin: Option<std::sync::Arc<charset::EscapeOrigin>>,
-}
+mod loaded;
+use loaded::Loaded;
 
 impl Document {
     /// 创建内容为空、没有路径的文档。
@@ -692,6 +715,7 @@ impl Document {
             brackets: None,
             line_ending: LineEnding::default(),
             encoding: Encoding::Utf8,
+            utf16_bom: false,
             detected_indent: None,
             editorconfig: FileConfig::default(),
             indent_override: None,
@@ -717,12 +741,14 @@ impl Document {
             reading: None,
             revision: 0,
             lsp: None,
+            plugin_watch: None,
             inlays: Default::default(),
             swatch_scan: Default::default(),
             run: None,
             inlay_epoch: 0,
             scroll_line: 0.0,
             scroll_x: 0.0,
+            linked: None,
             extra: Default::default(),
             cursor_memory: Default::default(),
             grown: Vec::new(),
@@ -737,6 +763,7 @@ impl Document {
             delimiter_memo: Cell::new(None),
             columns: None,
             column_widths: None,
+            open_lines: RefCell::new(None),
             fold_cache: None,
             import_rule: None,
             sticky_memo: ScopeMemo::default(),
@@ -749,6 +776,7 @@ impl Document {
             edits: EditLog::default(),
             text,
             disk_mtime: None,
+            source: None,
             disk_len: 0,
             conflict: false,
             deleted_on_disk: false,
@@ -825,6 +853,7 @@ impl Document {
             return;
         }
         if let Some(title) = self.title.take() {
+            self.plugin_changed();
             self.untitled_name = Some(title);
             self.empty_origin = self.text.end_pos() == 0;
             self.readonly = false;
@@ -836,6 +865,7 @@ impl Document {
         if self.path.is_none()
             && let Some(name) = self.untitled_name.take()
         {
+            self.plugin_changed();
             self.title = Some(name);
             self.readonly = true;
         }
@@ -846,6 +876,10 @@ impl Document {
         let mut document = Document::from_text(id, "");
         document.title = Some(title.to_owned());
         document.readonly = true;
+        // 页面内容由进程保管，空文本缓冲区不表示页面没有修改。
+        if reading == Reading::Page {
+            document.empty_origin = false;
+        }
         document.reading = Some(reading);
         document
     }
@@ -1256,12 +1290,6 @@ impl Document {
         self.disk_mtime
     }
 
-    /// 最近一次读写时磁盘文件的修改时间和长度（字节）。文件每被读写一次都可能改变，按磁盘上的
-    /// 内容算出的结果（例如与已保存版本的改动）据此判断是否过时。
-    pub fn disk_stamp(&self) -> (Option<Stamp>, u64) {
-        (self.disk_mtime, self.disk_len)
-    }
-
     /// 恢复备份中上次未保存的内容，返回备份写入后磁盘文件是否被外部修改；无法恢复时返回 `None`。
     ///
     /// 调用前文档应已按磁盘上当前的内容打开。恢复时把内容替换为 `text`，记为一次修改，⌘Z 可回到
@@ -1278,7 +1306,7 @@ impl Document {
         let Content::Rope(rope) = &self.text else {
             return None;
         };
-        if self.readonly {
+        if !self.text_editable() {
             return None;
         }
 
@@ -1286,7 +1314,10 @@ impl Document {
         if old != text {
             let changes = diff::line_changes(&old, text);
             let before = self.selection;
+            // 只看预览期间文档暂时只读，替换内容时临时解除。
+            let readonly = std::mem::replace(&mut self.readonly, false);
             self.apply_unlocked(Transaction::new(changes, before, before, EditKind::Other));
+            self.readonly = readonly;
         }
         self.selection = selection.clamped(self.text.end_pos());
 
@@ -1394,6 +1425,7 @@ impl Document {
     }
 
     fn finish_change(&mut self, first_offset: usize, line: usize) {
+        self.plugin_changed();
         self.sticky_memo.edited(self.revision, line);
         self.revision += 1;
         self.note_edit(line, first_offset);

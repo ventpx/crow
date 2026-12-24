@@ -14,10 +14,12 @@ use variables::plugin_files;
 
 mod arguments;
 pub mod authoring;
+mod categories;
 mod command;
 mod constraints;
 mod dialogs;
 mod discover;
+mod file_icons;
 mod git;
 mod icons;
 mod inputs;
@@ -26,6 +28,7 @@ pub(crate) mod issue;
 pub mod keys;
 mod languages;
 mod locales;
+mod main;
 mod permissions;
 mod platforms;
 mod problem_pattern;
@@ -37,6 +40,7 @@ mod variables;
 mod when;
 
 pub use arguments::{Flag, MAX_FLAG_ITEMS};
+pub use categories::Category;
 pub use command::{Command, CommandOutput, CommandSave, CommandStdin, MAX_CONFIRM_CHARS};
 pub use constraints::{Constraints, TextPattern, Violation, check_global_path};
 pub use dialogs::{
@@ -47,6 +51,7 @@ pub use discover::{
     Browse, Discover, MAX_CHOICE_CHARS, MAX_DISCOVER_PATTERNS, MAX_DISCOVERED, SystemList,
     SystemText, glob_matches, parse_discovered_line,
 };
+pub use file_icons::{FileIcon, MAX_FILE_ICON_NAMES, MAX_FILE_ICONS};
 pub use git::{PluginGitUrlError, valid_git_url, validate_git_url};
 pub use icons::BUILTIN_ICONS;
 pub use inputs::{
@@ -58,9 +63,13 @@ pub use locales::{
     LocaleTable, LocaleTables, MAX_LOCALE_BYTES, MAX_LOCALE_FILES, fallback_tags, locale_reference,
     locale_tag_from_file_name, parse_locale_table, parse_locale_tag,
 };
+pub use main::{
+    Arch, Binary, BinaryEntry, CompletionSpec, FormattingSpec, MAX_COMPLETION_TRIGGERS,
+    MAX_DOCUMENT_LANGUAGES, MAX_PAGE_OPENS, MAX_PAGES, MainEntry, MainProcess, Page, Preview,
+};
 pub use permissions::{
-    Permission, changes_program_lookup, permits, permits_direct, permits_tool, plain_program,
-    windows_program,
+    Permission, changes_program_lookup, changes_tool_setup, permits, permits_direct, permits_tool,
+    plain_program, windows_program,
 };
 pub use platforms::{Platform, Platforms};
 pub use problem_pattern::{ProblemMatch, ProblemPattern};
@@ -92,6 +101,8 @@ pub struct Plugin {
     pub crow: String,
     /// 插件说明。
     pub description: String,
+    /// 作者声明的分类，按界面显示的顺序排列且不重复，未声明时为空。
+    pub categories: Vec<Category>,
     /// 声明的权限。
     pub permissions: Vec<Permission>,
     /// 当前 Crow 版本是否满足要求。
@@ -108,6 +119,8 @@ pub struct Plugin {
     pub languages: Vec<FileTypes>,
     /// 新增语言的声明。
     pub definitions: Vec<PluginLanguage>,
+    /// 文件图标。
+    pub file_icons: Vec<FileIcon>,
     /// 相对于插件目录的共用语法片段文件。
     pub grammar_fragments: Vec<PathBuf>,
     /// 插件声明的设置。
@@ -134,6 +147,10 @@ pub struct Plugin {
     pub commands: Vec<Command>,
     /// 插件声明的模态对话框。
     pub dialogs: Vec<Dialog>,
+    /// 代码插件的主进程，未声明或无效时为 `None`。
+    pub main: Option<MainProcess>,
+    /// 由主进程绘制的页面，没有有效的 `main` 时为空。
+    pub pages: Vec<Page>,
     /// 被忽略的清单项及其原因。
     pub problems: Vec<String>,
 }
@@ -277,18 +294,8 @@ impl Plugin {
         if root.as_object().is_none() {
             return Err(fatal(Reason::RootNotObject.into()));
         }
-        for issue in unknown_keys(root, keys::ROOT_FIELDS) {
-            report.top(issue, false);
-        }
-        if let Some(version) = root.get("manifestVersion")
-            && version.as_number() != Some(1.0)
-        {
-            return Err(fatal(
-                Issue::from(Reason::NotOneOf(version.compact(), &["1"])).at("manifestVersion"),
-            ));
-        }
-        issue::optional_choice(root, "type", &["declarative"]).map_err(fatal)?;
-        issue::optional_text(root, "license").map_err(fatal)?;
+        // 先校验最小标识与 `crow` 兼容范围：面向新版 Crow 的清单即使包含新版字段或权限，
+        // 也应判定为不兼容而非损坏。
         let id = text_field(root, "id").map_err(fatal)?;
         if !valid_id(&id) {
             return Err(fatal(Issue::from(Reason::BadPluginId(id)).at("id")));
@@ -304,6 +311,70 @@ impl Plugin {
         let Some(compatible) = in_range(crow_version, &crow) else {
             return Err(fatal(Issue::from(Reason::BadRange(crow)).at("winc")));
         };
+        if !compatible {
+            let description = root
+                .get("description")
+                .and_then(Json::as_str)
+                .map(str::to_owned)
+                .unwrap_or_default();
+            return Ok(Self {
+                id,
+                name,
+                version,
+                crow,
+                description,
+                categories: Vec::new(),
+                permissions: Vec::new(),
+                compatible: false,
+                platforms: Platforms::ALL,
+                requires: Vec::new(),
+                themes: Vec::new(),
+                localizations: Vec::new(),
+                languages: Vec::new(),
+                definitions: Vec::new(),
+                file_icons: Vec::new(),
+                grammar_fragments: Vec::new(),
+                settings: Vec::new(),
+                inputs: Vec::new(),
+                language_servers: Vec::new(),
+                debuggers: Vec::new(),
+                formatters: Vec::new(),
+                fixers: Vec::new(),
+                snippets: Vec::new(),
+                keybindings: Vec::new(),
+                commands: Vec::new(),
+                menus: Vec::new(),
+                buttons: Vec::new(),
+                dialogs: Vec::new(),
+                main: None,
+                pages: Vec::new(),
+                problems: Vec::new(),
+            });
+        }
+        for issue in unknown_keys(root, keys::ROOT_FIELDS) {
+            report.top(issue, false);
+        }
+        if let Some(version) = root.get("manifestVersion")
+            && version.as_number() != Some(1.0)
+        {
+            return Err(fatal(
+                Issue::from(Reason::NotOneOf(version.compact(), &["1"])).at("manifestVersion"),
+            ));
+        }
+        let kind = issue::optional_choice(root, "type", &["declarative", "code"]).map_err(fatal)?;
+        let main_field = root.get("main");
+        match kind {
+            Some("declarative") if main_field.is_some() => {
+                return Err(fatal(
+                    Issue::from(Reason::NotForType("declarative".to_owned())).at("main"),
+                ));
+            }
+            Some("code") if !main_field.is_some_and(|v| !matches!(v, Json::Null)) => {
+                return Err(fatal(Issue::from(Reason::Requires("main")).at("type")));
+            }
+            _ => {}
+        }
+        issue::optional_text(root, "license").map_err(fatal)?;
         let platforms = Platforms::read(root, Platforms::ALL).map_err(fatal)?;
         let description = optional_string(root, "description").map_err(fatal)?;
         let mut permissions = Vec::new();
@@ -325,6 +396,7 @@ impl Plugin {
             version,
             crow,
             description,
+            categories: categories::read(root, report),
             permissions,
             compatible,
             platforms,
@@ -333,6 +405,7 @@ impl Plugin {
             localizations: Vec::new(),
             languages: Vec::new(),
             definitions: Vec::new(),
+            file_icons: Vec::new(),
             grammar_fragments: Vec::new(),
             settings: Vec::new(),
             inputs: Vec::new(),
@@ -346,7 +419,21 @@ impl Plugin {
             menus: Vec::new(),
             buttons: Vec::new(),
             dialogs: Vec::new(),
+            main: None,
+            pages: Vec::new(),
             problems: Vec::new(),
+        };
+        plugin.main = match main::read(root, &plugin, report) {
+            Ok(Some(main)) => Some(main),
+            Ok(None) if kind == Some("code") => {
+                return Err(fatal(Issue::from(Reason::Requires("main")).at("type")));
+            }
+            Ok(None) => None,
+            Err(issue) if kind == Some("code") => return Err(fatal(issue)),
+            Err(issue) => {
+                report.top(issue, true);
+                None
+            }
         };
         let named = problem_pattern::parse_named(root.get("problemPatterns"), report);
         if let Some(contributes) = root.get("contributes") {
@@ -376,6 +463,11 @@ impl Plugin {
                 }
             });
         }
+        if let Some(main) = &plugin.main {
+            plugin
+                .permissions
+                .push(main.activation_permission(&plugin.pages));
+        }
         Ok(plugin)
     }
 
@@ -404,6 +496,15 @@ impl Plugin {
                 languages::Entry::Definition(definition) => self.definitions.push(*definition),
             }
         }
+        let mut taken = file_icons::Taken::default();
+        let mut count = 0;
+        self.file_icons = items(contributes, "fileIcons", report, |item, notes| {
+            count += 1;
+            if count > MAX_FILE_ICONS {
+                return Err(Reason::Limit(MAX_FILE_ICONS).into());
+            }
+            FileIcon::parse(item, &mut taken, notes)
+        });
         let mut setting_keys = std::collections::BTreeSet::new();
         self.settings = items(contributes, "settings", report, |item, notes| {
             let setting = Setting::parse(item, notes)?;
@@ -500,11 +601,18 @@ impl Plugin {
         .collect();
         // 运行命令或打开对话框的条目在命令与对话框之后读取，以便识别指向无效条目的目标。
         let dialogs = dialogs::parse_all(contributes, (&scope, &self.id), report);
+        let pages = main::parse_pages(contributes, self.main.is_some(), report);
         let invalid = report.invalid_names();
         let plugin = self.id.as_str();
+        let own = main::Own {
+            plugin,
+            main: self.main.is_some(),
+            pages: &pages,
+        };
         let keybindings = items(contributes, "keybindings", report, |item, notes| {
             let binding = Keybinding::parse(item, &scope, notes)?;
             item_target(item, plugin, &invalid)?;
+            own.check(&binding.target)?;
             Ok(binding)
         });
         let mut entry = 0..;
@@ -512,6 +620,7 @@ impl Plugin {
             let at = entry.next().unwrap_or_default();
             let menu = Menu::parse(item, &scope, notes)?;
             item_target(item, plugin, &invalid)?;
+            own.check(&menu.target)?;
             Ok(Menu { entry: at, ..menu })
         });
         let mut entry = 0..;
@@ -519,6 +628,7 @@ impl Plugin {
             let at = entry.next().unwrap_or_default();
             let button = Button::parse(item, &scope, notes)?;
             item_target(item, plugin, &invalid)?;
+            own.check(&button.target)?;
             Ok(Button {
                 entry: at,
                 ..button
@@ -534,6 +644,7 @@ impl Plugin {
         self.menus = menus;
         self.buttons = buttons;
         self.dialogs = dialogs;
+        self.pages = pages;
         self.qualify_local_commands();
     }
 
@@ -587,12 +698,17 @@ impl Plugin {
         keys.chain(menus).chain(buttons).chain(commands).chain(rows)
     }
 
-    /// 返回命令、列出候选值的命令和进程权限以 `${plugin:dir}/` 引用的插件内路径，相对于插件
-    /// 目录，按路径排序且不重复。
+    /// 返回主进程的相对入口和各命令、进程权限以 `${plugin:dir}/` 引用的插件内路径。
+    /// 路径相对于插件目录，按路径排序且不重复。
     ///
     /// 路径含有其他变量、不是有效的相对路径或某一段以 `.` 开头时不返回。路径可能是文件，也可能是
     /// 目录。
     pub fn command_files(&self) -> Vec<PathBuf> {
+        self.command_files_with(|_, _| {})
+    }
+
+    /// 同 `Self::command_files`，并传出入口路径和类型，供调用方核对目录入口和未打包的候选文件。
+    pub fn command_files_with(&self, mut entry: impl FnMut(&str, MainEntry)) -> Vec<PathBuf> {
         let discovered = (self
             .settings
             .iter()
@@ -604,20 +720,33 @@ impl Plugin {
         )
         .flat_map(|discover| &discover.commands);
         let mut files = BTreeSet::new();
+        let mut collect = |line: &str, shell| {
+            files.extend(plugin_files(line, shell).into_iter().map(PathBuf::from));
+        };
         for command in self.commands.iter().chain(discovered) {
-            files.extend(plugin_files(&command.run.command, command.shell));
+            collect(&command.run.command, command.shell);
             for arg in &command.run.args {
-                files.extend(plugin_files(arg, false));
+                collect(arg, false);
             }
         }
         for permission in &self.permissions {
             if let Permission::Invocation { command, args } = permission {
                 for word in std::iter::once(command).chain(args) {
-                    files.extend(plugin_files(word, false));
+                    collect(word, false);
                 }
             }
         }
-        files.into_iter().map(PathBuf::from).collect()
+        if let Some(main) = &self.main {
+            let lines = main.commands.iter().map(|(_, line)| line);
+            for line in lines.chain(main.commands.is_empty().then_some(&main.command)) {
+                files.extend(
+                    main::command_files(line, &mut entry)
+                        .into_iter()
+                        .map(PathBuf::from),
+                );
+            }
+        }
+        files.into_iter().collect()
     }
 
     /// 按界面语言 `locale` 和翻译表集合解析清单中的全部可本地化字段。
@@ -819,17 +948,22 @@ pub(crate) fn invalid_target(
     invalid: &[(Declared, String, String)],
 ) -> Option<Reason> {
     let local = |id: &str| Some(id.strip_prefix(plugin)?.strip_prefix('.')?.to_owned());
-    let (kind, id) = match target.strip_prefix("dialog:") {
-        Some(id) => (Declared::Dialog, local(id)?),
-        None if target.starts_with("snippet:") => return None,
-        None => (
+    let (kind, id) = if let Some(id) = target.strip_prefix("dialog:") {
+        (Declared::Dialog, local(id)?)
+    } else if let Some(id) = target.strip_prefix("page:") {
+        (Declared::Page, local(id)?)
+    } else if target.starts_with("snippet:") || target.starts_with("main:") {
+        return None;
+    } else {
+        (
             Declared::Command,
             local(target).unwrap_or_else(|| target.to_owned()),
-        ),
+        )
     };
     let (_, _, entry) = (invalid.iter()).find(|(own, name, _)| *own == kind && *name == id)?;
     Some(match kind {
         Declared::Dialog => Reason::InvalidDialog(target.to_owned(), entry.clone()),
+        Declared::Page => Reason::InvalidPage(target.to_owned(), entry.clone()),
         _ => Reason::InvalidCommand(target.to_owned(), entry.clone()),
     })
 }

@@ -150,6 +150,8 @@ pub struct Workspace {
     alias: Option<String>,
     /// 这组目录所属的项目文件；见 [`Workspace::set_project`]。
     project: Option<PathBuf>,
+    /// 项目文件或会话列出而无法打开的文件夹，以及它们的序号，见 [`Workspace::listed_folders`]。
+    unavailable: Vec<(usize, PathBuf)>,
     /// 附加的文件夹（写法同 [`Self::root`]），按添加的顺序；见 [`Workspace::add_folder`]。
     extra: Vec<PathBuf>,
     /// 写法与真实路径不同的文件夹。
@@ -219,12 +221,6 @@ pub const EXPAND_DIRS: usize = 1000;
 /// 递归展开最多查看的目录项数（个，取自调参）：放着大量文件的目录不拖慢界面。
 const EXPAND_ENTRIES: usize = 50_000;
 
-/// 返回 WSL 发行版 `place` 中名为 `name` 的目录显示的名称：发行版的根目录显示为 `/`。
-fn in_distro(name: &str, place: &crate::wsl::Location) -> String {
-    let name = if place.path == "/" { "/" } else { name };
-    format!("{name} [WSL: {}]", place.distro)
-}
-
 impl Workspace {
     /// 打开目录作为工作区，只读取顶层，返回就绪的文件树。
     ///
@@ -259,15 +255,12 @@ impl Workspace {
             || root.display().to_string(),
             |n| n.to_string_lossy().into_owned(),
         );
-        // 远端主机上和 WSL 发行版中的目录在名称后标出所在的位置：标题栏和状态栏上可以看出
-        // 不是本机的目录。
+        // 远端主机（含 SSH、WSL、Docker）上的目录在名称后标出所在的位置：标题栏和状态栏上
+        // 可以看出不是本机的目录。
         let name = match crow_backend::locate(&root) {
-            None => match crate::wsl::locate_here(&root) {
-                Some(place) => in_distro(&name, &place),
-                None => name,
-            },
-            Some(at) if at.path == b"/" => format!("/ [SSH: {}]", at.target.as_str()),
-            Some(at) => format!("{name} [SSH: {}]", at.target.as_str()),
+            None => name,
+            Some(at) if at.path == b"/" => format!("/ [{}]", at.target.badge()),
+            Some(at) => format!("{name} [{}]", at.target.badge()),
         };
 
         let mut workspace = Workspace {
@@ -276,6 +269,7 @@ impl Workspace {
             name,
             alias: None,
             project: None,
+            unavailable: Vec::new(),
             extra: Vec::new(),
             links: FolderLinks(Vec::from_iter(real.map(|real| (real, root.clone())))),
             selected: None,
@@ -809,7 +803,7 @@ impl Workspace {
     /// 名称无效时返回 `InvalidInput`，目标已被其他项占用时返回 `AlreadyExists`。
     pub fn rename(&mut self, path: &Path, name: &str) -> io::Result<PathBuf> {
         self.refuse_folder(path)?;
-        let target = rename_at(self.folder_or_root(path), path, name)?;
+        let target = rename_at(self.folder_or_root(path), path, name)?.path;
         if target != path {
             self.relocated(path, &target);
         }
@@ -826,7 +820,7 @@ impl Workspace {
     /// `AlreadyExists`。
     pub fn move_into(&mut self, path: &Path, dir: &Path) -> io::Result<PathBuf> {
         self.refuse_folder(path)?;
-        let target = move_at(self.folder_or_root(dir), path, dir)?;
+        let target = move_at(self.folder_or_root(dir), path, dir)?.path;
         if target != path {
             self.relocated(path, &target);
         }
@@ -848,21 +842,30 @@ impl Workspace {
     /// 在 `from` 已于磁盘上移动到 `to` 之后更新文件树：展开状态随之迁移，重新读取树，
     /// 展开到新位置并选中它。
     pub fn relocated(&mut self, from: &Path, to: &Path) {
-        let moved: Vec<PathBuf> = self
-            .expanded
-            .iter()
-            .filter(|p| p.starts_with(from))
-            .cloned()
-            .collect();
-        for old in moved {
-            self.expanded.remove(&old);
-            if let Ok(rest) = old.strip_prefix(from) {
-                self.expanded.insert(to.join(rest));
+        self.relocated_all(&[(from.to_path_buf(), to.to_path_buf())]);
+    }
+
+    /// 同 [`Workspace::relocated`]，一次处理移到同一目录的多项 `(原路径, 新路径)`，只重新读取
+    /// 一次树，选中最后一项。
+    pub fn relocated_all(&mut self, pairs: &[(PathBuf, PathBuf)]) {
+        let Some((_, last)) = pairs.last() else {
+            return;
+        };
+        for (from, to) in pairs {
+            let moved: Vec<PathBuf> = (self.expanded.iter())
+                .filter(|p| p.starts_with(from))
+                .cloned()
+                .collect();
+            for old in moved {
+                self.expanded.remove(&old);
+                if let Ok(rest) = old.strip_prefix(from) {
+                    self.expanded.insert(to.join(rest));
+                }
             }
         }
 
         self.refresh();
-        self.reveal(to);
+        self.reveal(last);
     }
 
     /// 按展开状态重新拍平可见行。
@@ -1134,7 +1137,12 @@ pub fn create_at(
             if let Some(parent) = path.parent() {
                 crow_backend::fs::create_dir_all(parent)?;
             }
-            crow_backend::fs::create_new(&path, contents)?;
+            crow_backend::fs::create_new(&path, contents).map_err(|error| match error.kind() {
+                io::ErrorKind::InvalidInput => {
+                    io::Error::new(error.kind(), t!("workspace-tree-invalid-name"))
+                }
+                _ => error,
+            })?;
         }
     }
     Ok(path)
@@ -1165,7 +1173,12 @@ fn below(base: &Path, path: &Path) -> Option<usize> {
 /// # Errors
 ///
 /// 同 [`Workspace::rename`]。
-pub fn rename_at(root: &Path, path: &Path, name: &str) -> io::Result<PathBuf> {
+pub fn rename_at(
+    root: &Path,
+    path: &Path,
+    name: &str,
+) -> io::Result<crow_backend::fs::Destination> {
+    use crow_backend::fs::Destination;
     let name = name.trim();
     let invalid = name.is_empty() || name == "." || name == ".." || name.contains('/');
 
@@ -1192,7 +1205,7 @@ pub fn rename_at(root: &Path, path: &Path, name: &str) -> io::Result<PathBuf> {
         ));
     }
     if target == path {
-        return Ok(target);
+        return Ok(Destination::unchanged(target));
     }
 
     let case_only = occupied(&target) && same_entry(path, &target);
@@ -1203,12 +1216,12 @@ pub fn rename_at(root: &Path, path: &Path, name: &str) -> io::Result<PathBuf> {
         ));
     }
 
+    let resolve = crate::document::lsp::followed_under(path);
     if case_only {
-        rename_case(path, &target)?;
+        rename_case(path, target, resolve)
     } else {
-        crow_backend::fs::rename(path, &target)?;
+        Destination::rename(path, target, resolve)
     }
-    Ok(target)
 }
 
 /// 把 `path` 移动到工作区 `root` 里的目录 `dir` 中，名字不变，返回新路径；规则见
@@ -1220,7 +1233,7 @@ pub fn rename_at(root: &Path, path: &Path, name: &str) -> io::Result<PathBuf> {
 /// # Errors
 ///
 /// 同 [`Workspace::move_into`]。
-pub fn move_at(root: &Path, path: &Path, dir: &Path) -> io::Result<PathBuf> {
+pub fn move_at(root: &Path, path: &Path, dir: &Path) -> io::Result<crow_backend::fs::Destination> {
     let invalid = |reason| Err(io::Error::new(io::ErrorKind::InvalidInput, reason));
     if path == root || !dir.starts_with(root) {
         return invalid(t!("workspace-tree-cannot-move"));
@@ -1234,7 +1247,7 @@ pub fn move_at(root: &Path, path: &Path, dir: &Path) -> io::Result<PathBuf> {
 
     let target = dir.join(name);
     if target == path {
-        return Ok(target);
+        return Ok(crow_backend::fs::Destination::unchanged(target));
     }
     if occupied(&target) {
         let dir_name = dir.file_name().unwrap_or(dir.as_os_str()).to_string_lossy();
@@ -1242,26 +1255,38 @@ pub fn move_at(root: &Path, path: &Path, dir: &Path) -> io::Result<PathBuf> {
         return Err(io::Error::new(io::ErrorKind::AlreadyExists, message));
     }
 
-    crow_backend::fs::rename(path, &target)?;
-    Ok(target)
+    let resolve = crate::document::lsp::followed_under(path);
+    crow_backend::fs::Destination::rename(path, target, resolve)
 }
 
 /// 只改大小写的改名：先改成同一目录下的临时名字，再改成 `target`。
 ///
 /// 不区分大小写的文件系统上，有的环境（部分网络位置、Wine）把只改大小写的改名当作改成自己，
-/// 名字不变也不报错。临时名字换不成 `target` 时改回原来的名字。
-fn rename_case(path: &Path, target: &Path) -> io::Result<()> {
+/// 名字不变也不报错。临时名字换不成 `target` 时改回原来的名字。改成临时名字后 `target` 仍在，说明它
+/// 是另一项（区分大小写的目录中的另一个文件，或同一文件的另一个硬链接），按名字已被占用处理。
+fn rename_case(
+    path: &Path,
+    target: PathBuf,
+    resolve: bool,
+) -> io::Result<crow_backend::fs::Destination> {
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy())
         .unwrap_or_default();
     let temp = path.with_file_name(format!(".{name}.{}.rename", std::process::id()));
     crow_backend::fs::rename(path, &temp)?;
-    if let Err(e) = crow_backend::fs::rename(&temp, target) {
+    let renamed = if occupied(&target) {
+        Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            t!("workspace-tree-name-taken"),
+        ))
+    } else {
+        crow_backend::fs::Destination::rename(&temp, target, resolve)
+    };
+    if renamed.is_err() {
         let _ = crow_backend::fs::rename(&temp, path);
-        return Err(e);
     }
-    Ok(())
+    renamed
 }
 
 /// 是否 `path` 上已有任何条目。
@@ -1328,20 +1353,16 @@ fn free_name(dir: &Path, name: &Path) -> PathBuf {
 
 /// 是否两个路径指向磁盘上的同一项：不区分大小写的文件系统上，`a` 和 `A` 就是同一项。
 ///
-/// 区分大小写的文件系统上它们是两个文件，把其中一个改成另一个的名字会覆盖对方。
-#[cfg(unix)]
+/// 区分大小写的文件系统上它们是两个文件，把其中一个改成另一个的名字会覆盖对方。没有
+/// 设备号和文件号可比时只比较名字，只有大小写不同就返回 `true`，由 [`rename_case`] 再确认。
 fn same_entry(a: &Path, b: &Path) -> bool {
-    let identity = |path: &Path| {
-        let unix = crow_backend::fs::symlink_metadata(path).ok()?.unix?;
-        Some((unix.dev, unix.ino))
+    let metadata = crow_backend::fs::symlink_metadata;
+    let (Ok(x), Ok(y)) = (metadata(a), metadata(b)) else {
+        return false;
     };
-    identity(a).is_some_and(|a| Some(a) == identity(b))
-}
-
-/// 是否两个路径指向同一项：非 Unix 平台（即 Windows）按文件系统不区分大小写处理，
-/// 名字只有大小写不同的两个路径视为同一项。
-#[cfg(not(unix))]
-fn same_entry(a: &Path, b: &Path) -> bool {
+    if let (Some(x), Some(y)) = (x.unix, y.unix) {
+        return (x.dev, x.ino) == (y.dev, y.ino);
+    }
     let lower = |p: &Path| p.file_name().map(|n| n.to_string_lossy().to_lowercase());
     a.parent() == b.parent() && lower(a) == lower(b)
 }

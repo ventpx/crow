@@ -54,6 +54,7 @@ common-link-scheme-not-allowed = 僅支援 http、https 和 mailto 連結
 
 ## 新建工作樹、新建分支對話方塊
 
+common-link-invalid = 連結地址格式無效，無法開啟
 common-dialog-new-worktree = 新建工作樹
 common-dialog-new-branch = 新建分支
 common-dialog-branch = 分支

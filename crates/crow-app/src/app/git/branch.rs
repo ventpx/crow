@@ -193,8 +193,10 @@ pub(super) enum Then {
     Nothing,
     /// 工作树变了：重新取工作树列表。
     Refresh,
-    /// 新建了工作树或克隆了仓库：重新取列表，打开它；`true` 是在新窗口打开。
+    /// 克隆了仓库：重新取列表，打开它，`true` 是在新窗口打开。
     Open(PathBuf, bool),
+    /// 新建了工作树：通知插件，重新取列表，打开它。
+    Created(super::worktree::Created),
     /// 当前目录成为了仓库：重新查找仓库。
     Rescan,
     /// 读取好了交互式变基的范围：打开对话框，不说做完了。
@@ -204,7 +206,7 @@ pub(super) enum Then {
     /// 检查完要移除的工作树：确认以后移除（[`App::confirm_remove_worktree`]），不说做完了。
     ConfirmRemove(RemoveCheck),
     /// 同步需要强制推送：确认以后推送（[`App::confirm_force_push`]），不说做完了；内容是上游将被
-    /// 替换的提交数。
+    /// 替换的提交数。随结果交回的说明不为空时是没有推送成功的其他仓库。
     ConfirmForcePush(usize),
     /// 操作已完成，但有需要用户处理的情况：显示这条提示，不说做完了。
     Warn(String),
@@ -246,7 +248,7 @@ pub(crate) struct BranchState {
     /// 正在询问的登录请求的「记住密码」标记；该请求不提供此选项时为 `None`。
     pub(in crate::app) remember: Option<Arc<AtomicBool>>,
     /// 用户是否取消了当前操作的输入请求；为真时该操作的失败不按错误提示。
-    pub(in crate::app) declined: bool,
+    pub(in crate::app) declined: Arc<AtomicBool>,
     /// 可以取消的操作（克隆）的编号及其取消标记；操作结束时清除。
     pub(in crate::app) cancel: Option<(u64, crow_editor::format::Cancel)>,
     /// 登录对话框中填写的密码、提问的来源及其远程地址，用于答复同一来源随后的密码请求，
@@ -264,7 +266,7 @@ impl Default for BranchState {
             questions: channel(),
             asking: None,
             remember: None,
-            declined: false,
+            declined: Arc::default(),
             cancel: None,
             password: None,
         }
@@ -529,7 +531,10 @@ impl App {
     /// 若 `root` 为当前仓库则直接复用 [`Self::run_branch_command`]（含推送预览确认）；
     /// 若为子仓或其他仓库则在后台直接针对该目录执行，不强制切换当前仓库。
     pub(in crate::app) fn run_repo_sync_command(&mut self, root: PathBuf, command: MenuCommand) {
-        if self.git.root.as_deref() == Some(root.as_path()) {
+        // 多仓库工作区下，对单个仓库右键「获取」仅获取该仓库；全局「获取」则批量获取全部仓库。
+        if self.git.root.as_deref() == Some(root.as_path())
+            && !(command == MenuCommand::GitFetch && self.git.repositories.len() >= 2)
+        {
             self.run_branch_command(command);
             return;
         }
@@ -550,14 +555,7 @@ impl App {
                 });
             }
             GitPush => self.git_operate_in(root, t!("git-op-push").into(), |git, root| {
-                let upstream = [
-                    "rev-parse",
-                    "--abbrev-ref",
-                    "--symbolic-full-name",
-                    "@{upstream}",
-                ];
-                let tracked = git.operate(root, &upstream).is_ok();
-                git.push(root, tracked)
+                git.push(root, super::repo_has_upstream(git, root))
                     .map(|summary| (summary, Then::Nothing))
             }),
             _ => {}
@@ -568,6 +566,31 @@ impl App {
     pub(in crate::app) fn run_branch_command(&mut self, command: MenuCommand) {
         use MenuCommand::*;
         match command {
+            GitFetch if self.git.repositories.len() >= 2 => {
+                let mut roots = Vec::with_capacity(self.git.repositories.len() + 1);
+                if let Some(active) = self.git.root.clone() {
+                    roots.push(active);
+                }
+                for repo in &self.git.repositories {
+                    if !roots.contains(repo) {
+                        roots.push(repo.clone());
+                    }
+                }
+                self.git_operate(t!("git-op-fetch").into(), move |git, _| {
+                    let unique = super::fetch::deduplicate_fetch_roots(roots);
+                    let mut failed = Vec::new();
+                    for repo in &unique {
+                        if let Err(error) = git.operate(repo, &["fetch", "--all", "--prune"]) {
+                            failed.push(format!("{}: {error}", crow_editor::display_name(repo)));
+                        }
+                    }
+                    if !failed.is_empty() {
+                        let failed = failed.join(t!("common-list-separator"));
+                        return Err(t!("git-fetch-others-failed", failed = failed));
+                    }
+                    Ok(String::new())
+                });
+            }
             GitFetch => self.git_operate(t!("git-op-fetch").into(), |git, root| {
                 git.operate(root, &["fetch", "--all", "--prune"])
             }),
@@ -641,10 +664,10 @@ impl App {
 
     /// 把分支 `name` 合并到当前分支。
     pub(in crate::app) fn git_merge_branch(&mut self, name: String) {
-        self.git_operate(
-            t!("git-op-merge", name = name.as_str()),
-            move |git, root| git.operate(root, &["merge", "--no-edit", "--end-of-options", &name]),
-        );
+        let (what, rev) = (t!("git-op-merge", name = &name), self.git.branch_rev(name));
+        self.git_operate(what, move |git, root| {
+            git.operate(root, &["merge", "--no-edit", "--end-of-options", &rev])
+        });
     }
 
     /// 对分支 `branch` 执行操作菜单中的 `op`。
@@ -667,13 +690,7 @@ impl App {
                 let local = local.to_owned();
                 self.git_operate(
                     t!("git-op-checkout", name = local.as_str()),
-                    move |git, root| {
-                        if exists {
-                            git.operate(root, &["switch", "--end-of-options", &local])
-                        } else {
-                            git.operate(root, &["switch", "--track", "--end-of-options", &name])
-                        }
-                    },
+                    move |git, root| run_switch(git, root, &name, &local, !exists),
                 );
             }
             BranchOp::Checkout => self.git_operate(
@@ -684,10 +701,13 @@ impl App {
                 self.open_branch_dialog(Some(name), None);
             }
             BranchOp::Merge => self.git_merge_branch(name),
-            BranchOp::Rebase => self.git_operate(
-                t!("git-op-rebase-onto", name = name.as_str()),
-                move |git, root| git.operate(root, &["rebase", "--end-of-options", &name]),
-            ),
+            BranchOp::Rebase => {
+                let what = t!("git-op-rebase-onto", name = name.as_str());
+                let rev = self.git.branch_rev(name);
+                self.git_operate(what, move |git, root| {
+                    git.operate(root, &["rebase", "--end-of-options", &rev])
+                });
+            }
             BranchOp::ToggleFavorite => {
                 self.toggle_favorite_branch_key(branch.remote, branch.name);
             }
@@ -761,7 +781,7 @@ impl App {
             }
             run_switch(git, root, &branch.name, &local, track)
                 .map_err(|error| restored_error(git, root, &error))?;
-            let Err(error) = git.operate(root, &["stash", "pop"]) else {
+            let Err(error) = git.restore_stash(root) else {
                 return Ok((String::new(), Then::Nothing));
             };
             // 恢复失败不一定有冲突：未跟踪的文件在新分支上已存在时，git 不写冲突标记。
@@ -1031,6 +1051,7 @@ impl App {
         if name.is_empty() {
             return;
         }
+        let from = from.map(|from| self.git.branch_rev(from));
         self.git_operate(
             t!("git-op-new-branch", name = name.as_str()),
             move |git, root| {
@@ -1087,115 +1108,6 @@ impl App {
         );
     }
 
-    /// 返回当前仓库收藏的分支列表 `(是否远程, 分支名)`。
-    pub(crate) fn favorite_branches_for_current(&self) -> &[(bool, String)] {
-        self.git
-            .root
-            .as_ref()
-            .and_then(|root| self.state.favorite_branches.get(root))
-            .map_or(&[], Vec::as_slice)
-    }
-
-    /// 分支 `branch` 是否在当前仓库的收藏列表中。
-    pub(crate) fn is_favorite_branch(&self, branch: &Branch) -> bool {
-        self.favorite_branches_for_current()
-            .iter()
-            .any(|(remote, name)| *remote == branch.remote && name == &branch.name)
-    }
-
-    /// 切换 `self.git.branches[index]` 的收藏状态。
-    pub(in crate::app) fn toggle_favorite_branch(&mut self, index: usize) {
-        let Some(branch) = self.git.branches.get(index) else {
-            return;
-        };
-        self.toggle_favorite_branch_key(branch.remote, branch.name.clone());
-    }
-
-    /// 切换当前仓库下 `(remote, name)` 的收藏状态并持久化保存。
-    fn toggle_favorite_branch_key(&mut self, remote: bool, name: String) {
-        let Some(root) = self.git.root.clone() else {
-            return;
-        };
-        let key = (remote, name);
-        self.update_state(move |state| {
-            let list = state.favorite_branches.entry(root.clone()).or_default();
-            if let Some(pos) = list.iter().position(|item| *item == key) {
-                list.remove(pos);
-                if list.is_empty() {
-                    state.favorite_branches.remove(&root);
-                }
-            } else {
-                list.push(key);
-            }
-        });
-        self.git.refs_version += 1;
-        if self.picker_lists_branches() {
-            self.branch_picker_refresh();
-        }
-        self.request_redraw();
-    }
-
-    /// 清理当前仓库中已被删除的失效收藏分支（仅在分支列表已成功加载非空时调用）。
-    pub(super) fn prune_favorite_branches(&mut self) {
-        let Some(root) = self.git.root.clone() else {
-            return;
-        };
-        if self.git.branches.is_empty() {
-            return;
-        }
-        let Some(existing) = self.state.favorite_branches.get(&root) else {
-            return;
-        };
-        let keep: Vec<(bool, String)> = existing
-            .iter()
-            .filter(|(remote, name)| {
-                self.git
-                    .branches
-                    .iter()
-                    .any(|b| b.remote == *remote && b.name == *name)
-            })
-            .cloned()
-            .collect();
-        if keep.len() == existing.len() {
-            return;
-        }
-        self.update_state(move |state| {
-            if keep.is_empty() {
-                state.favorite_branches.remove(&root);
-            } else {
-                state.favorite_branches.insert(root, keep);
-            }
-        });
-    }
-
-    /// 重命名本地分支后，把对应的收藏记录同步迁移到新名字。
-    fn rename_favorite_branch(&mut self, old: &str, new: &str) {
-        let Some(root) = self.git.root.clone() else {
-            return;
-        };
-        let has_old = self
-            .state
-            .favorite_branches
-            .get(&root)
-            .is_some_and(|list| list.iter().any(|(r, n)| !*r && n == old));
-        if !has_old {
-            return;
-        }
-        let (old, new) = (old.to_owned(), new.to_owned());
-        self.update_state(move |state| {
-            if let Some(list) = state.favorite_branches.get_mut(&root) {
-                for (remote, name) in list.iter_mut() {
-                    if !*remote && *name == old {
-                        *name = new.clone();
-                    }
-                }
-                let mut seen = std::collections::HashSet::new();
-                list.retain(|item| seen.insert(item.clone()));
-            }
-        });
-        self.git.refs_version += 1;
-    }
-
     /// 把本地分支 `old` 重命名为 `name`；名字不合法或已被占用时由 `git` 说明原因。
     pub(in crate::app) fn git_rename_branch(&mut self, old: String, name: &str) {
         let name = name.trim().to_owned();
@@ -1239,6 +1151,16 @@ impl App {
         what: String,
         work: impl FnOnce(&Git, &Path) -> Result<(String, Then), String> + Send + 'static,
     ) {
+        self.git_operate_declinable(dir, what, |git, dir, _| work(git, dir));
+    }
+
+    /// 和 [`App::git_operate_in`] 一样，`work` 另外收到用户是否取消了这个操作的输入请求。
+    pub(super) fn git_operate_declinable(
+        &mut self,
+        dir: PathBuf,
+        what: String,
+        work: impl FnOnce(&Git, &Path, &AtomicBool) -> Result<(String, Then), String> + Send + 'static,
+    ) {
         if self.git.branch.running.is_some() {
             self.flash(t!("git-op-busy"));
             return;
@@ -1247,7 +1169,9 @@ impl App {
         let sender = self.git.branch.results.0.clone();
         self.git.branch.running = Some(what.clone());
         self.git.branch.finished = None;
-        self.git.branch.declined = false;
+        // 每个操作各用一个标记：换仓库前的操作可能仍在进行。
+        let declined = Arc::<AtomicBool>::default();
+        self.git.branch.declined = Arc::clone(&declined);
         self.git.branch.started += 1;
         let id = self.git.branch.started;
         let wake = self.link.proxy.clone();
@@ -1263,12 +1187,19 @@ impl App {
                     let listener =
                         wake.and_then(|proxy| question::listen(proxy, questions, id, remember));
                     let askpass = listener.as_ref().and_then(Listener::askpass);
-                    let result = work(&git.with_askpass(askpass).with_push_reports(reports), &dir);
+                    let result = work(
+                        &git.with_askpass(askpass).with_push_reports(reports),
+                        &dir,
+                        &declined,
+                    );
                     if let Some(listener) = &listener {
                         // 部分失败以提醒返回，其中带有失败原因，按失败处理。
                         listener.finish(match &result {
                             Err(error) => Some(error.as_str()),
                             Ok((_, Then::Warn(warning))) => Some(warning.as_str()),
+                            Ok((warning, Then::ConfirmForcePush(_))) if !warning.is_empty() => {
+                                Some(warning.as_str())
+                            }
                             Ok(_) => None,
                         });
                     }
@@ -1319,10 +1250,10 @@ impl App {
                 let root = done.root.unwrap_or_default();
                 let name = crow_editor::display_name(&root);
                 match done.result {
+                    Ok((warning, Then::ConfirmForcePush(_))) => self.warn_unpushed(warning),
                     Ok((
                         _,
                         Then::ConfirmRemove(_)
-                        | Then::ConfirmForcePush(_)
                         | Then::ConfirmForceDelete(..)
                         | Then::RebasePlan(_)
                         | Then::History(_),
@@ -1331,22 +1262,28 @@ impl App {
                     Ok((_, then)) => {
                         self.flash(t!("git-op-done-in", name = name, what = done.what));
                         // 已经换了目录：当前窗口不再换过去，在新窗口打开。
-                        if let Then::Open(path, _) = then {
-                            self.open_in_new_window(&path);
+                        match then {
+                            Then::Open(path, _) => self.open_in_new_window(&path),
+                            Then::Created(created) => {
+                                self.code_worktree_created(Some(&root), &created);
+                                self.open_in_new_window(&created.dir);
+                            }
+                            _ => {}
                         }
                     }
                     Err(e) => {
                         let what = done.what;
                         let message = t!("git-op-failed-in", name = name, what = &what, error = e);
-                        self.report_git_failure(Some(&root), &what, message);
+                        self.report_git_failure(done.id, Some(&root), &what, message);
                     }
                 }
                 continue;
             }
             self.git.branch.running = None;
             // 只读出范围、要推送的提交时仓库没有变化，日志不必重读。
+            let ok = done.result.is_ok();
             let read = matches!(done.result, Ok((_, Then::RebasePlan(_) | Then::History(_))));
-            self.git.logs_outdated |= done.result.is_ok() && !read;
+            self.git.logs_outdated |= ok && !read;
             // 操作由表单对话框发起时：成功则关闭对话框，失败则在对话框中显示原因。
             let error = done.result.as_ref().err().map(String::as_str);
             if self.form_operation_done(done.id, error) && error.is_some() {
@@ -1354,7 +1291,7 @@ impl App {
             }
             match done.result {
                 Ok((_, Then::ConfirmRemove(check))) => self.confirm_remove_worktree(check),
-                Ok((_, Then::ConfirmForcePush(count))) => self.confirm_force_push(count),
+                Ok((warning, Then::ConfirmForcePush(n))) => self.confirm_force_push(n, warning),
                 Ok((_, Then::Warn(warning))) => self.notify(NoticeKind::Warning, warning),
                 Ok((_, Then::RebasePlan(plan))) => self.open_rebase_dialog(*plan),
                 Ok((_, Then::History(loaded))) => self.history_loaded(*loaded),
@@ -1379,11 +1316,17 @@ impl App {
                 Err(e) => {
                     let what = done.what;
                     let message = t!("git-op-failed", what = &what, error = e);
-                    self.report_git_failure(done.root.as_deref(), &what, message);
+                    self.report_git_failure(done.id, done.root.as_deref(), &what, message);
                 }
             }
             // 切换分支、拉取、合并都会改工作区里的文件。
+            self.git.summaries_stale |= !read;
             self.check_disk();
+            // 核对本机的仓库时已经重读。
+            let stale = self.git.summaries_stale;
+            if ok && !read && stale && self.git.repositories.len() >= 2 {
+                self.git_read_summaries();
+            }
         }
         self.request_redraw();
     }
@@ -1404,8 +1347,9 @@ fn stash_changes(git: &Git, root: &Path, message: &str) -> Result<bool, String> 
     Ok(git.stash_tip(root) != before)
 }
 
-/// 切换到本地分支 `local`；`track` 时新建跟踪远程分支 `name` 的本地分支。
-fn run_switch(
+/// 切换到本地分支 `local`；`track` 时新建跟踪远程分支 `name` 的本地分支。远程分支写作
+/// `remotes/<名称>`，与标签同名时也能识别。
+pub(super) fn run_switch(
     git: &Git,
     root: &Path,
     name: &str,
@@ -1413,15 +1357,16 @@ fn run_switch(
     track: bool,
 ) -> Result<String, String> {
     if track {
-        git.operate(root, &["switch", "--track", "--end-of-options", name])
+        let remote = format!("remotes/{name}");
+        git.operate(root, &["switch", "--track", "--end-of-options", &remote])
     } else {
         git.operate(root, &["switch", "--end-of-options", local])
     }
 }
 
 /// 执行包含拉取的操作 `pull`（拉取、同步），完成后检查未提交的更改是否已恢复（见
-/// [`Git::carried`]），返回操作的结果和后续动作：未能完整恢复时提示更改所在的位置。`what` 是
-/// 操作的名称。
+/// [`Git::carried`]），返回操作的结果和后续动作：未能完整恢复时提示更改所在的位置，拉取之后的
+/// 推送失败时在原因里写明。`what` 是操作的名称。
 pub(super) fn keep_changes<T>(
     git: &Git,
     root: &Path,
@@ -1429,7 +1374,10 @@ pub(super) fn keep_changes<T>(
     pull: impl FnOnce(&Git) -> Result<T, String>,
 ) -> Result<(T, Then), String> {
     let before = git.stash_tip(root);
-    let summary = pull(git)?;
+    let summary = pull(git).map_err(|error| match git.stash_tip(root) == before {
+        true => error,
+        false => t!("git-switch-failed-stashed", error = error),
+    })?;
     let then = match git.carried(root, before.as_deref()) {
         Carried::Restored => Then::Nothing,
         Carried::Conflicted => Then::Warn(t!("git-carry-conflict", what = what)),
@@ -1440,7 +1388,7 @@ pub(super) fn keep_changes<T>(
 
 /// 切换失败后恢复储藏，返回写明更改位置的错误。
 fn restored_error(git: &Git, root: &Path, error: &str) -> String {
-    match git.operate(root, &["stash", "pop"]) {
+    match git.restore_stash(root) {
         Ok(_) => t!("git-switch-failed-restored", error = error),
         Err(_) => t!("git-switch-failed-stashed", error = error),
     }
@@ -1466,6 +1414,7 @@ fn abort_what(operation: Operation) -> &'static str {
     }
 }
 
+mod favorites;
 pub(crate) mod picker;
 
 #[cfg(test)]

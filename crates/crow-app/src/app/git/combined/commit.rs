@@ -84,7 +84,9 @@ impl App {
         let Some(root) = self.git.root.clone() else {
             return;
         };
-        if self.combined_commit().is_some_and(|c| c.oid == oid) {
+        // 上次读取失败、没有任何文件的标签重新读取。
+        let filled = self.combined_tab().is_some_and(|t| !t.sections.is_empty());
+        if (self.combined_commit()).is_some_and(|c| c.oid == oid && (c.loading || filled)) {
             if let Some(index) = self.combined_index() {
                 self.activate_tab(index);
             }
@@ -309,8 +311,9 @@ impl App {
     fn commit_section_opened(&mut self, title: &str, view: Result<DiffView, String>) {
         match view {
             Ok(view) => {
-                self.editor.show_diff_in(None, title, view, None);
+                let index = self.editor.show_diff_in(None, title, view, None);
                 self.relayout();
+                self.show_first_hunk(index);
                 self.request_redraw();
             }
             Err(e) => self.flash(e),

@@ -19,8 +19,8 @@ pub use lsp::{
     validate_lsp_command,
 };
 pub use process::{
-    BackgroundExit, BackgroundOutput, Cancel, Feed, Kept, LISTING_LIMIT, PLUGIN_TEXT_LIMIT,
-    capture_background, capture_listing,
+    BackgroundExit, BackgroundOutput, Cancel, Feed, Head, HeadOutput, Kept, LISTING_LIMIT,
+    PLUGIN_TEXT_LIMIT, capture_background, capture_head, capture_listing,
 };
 
 use std::ffi::{OsStr, OsString};
@@ -159,7 +159,7 @@ impl Shell {
     }
 
     /// 仅按给出的完整文件名查找 Windows 插件程序。
-    pub(crate) fn find_exact(&self, name: &str) -> Option<PathBuf> {
+    pub fn find_exact(&self, name: &str) -> Option<PathBuf> {
         let vars = self.vars();
         let path = path_value(&vars, true)?;
         exact_in_dirs(name, std::env::split_paths(path), is_executable)
@@ -178,6 +178,11 @@ impl Shell {
     pub fn path_now(&self) -> Option<OsString> {
         let vars = self.0.fixed.clone().or_else(|| self.current())?;
         path_value(&vars, cfg!(windows)).map(OsStr::to_os_string)
+    }
+
+    /// 返回取到的环境变量，不等待：尚未取到环境时返回 `None`。
+    pub fn vars_now(&self) -> Option<Arc<Vec<(OsString, OsString)>>> {
+        self.0.fixed.clone().or_else(|| self.current())
     }
 
     /// 重新列出 `PATH` 各目录的文件，返回清单是否有变化。

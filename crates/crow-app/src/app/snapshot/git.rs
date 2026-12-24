@@ -34,6 +34,7 @@ mod rebase;
 mod repo_list;
 mod repository;
 mod rewrite;
+mod submodule;
 mod trust;
 
 /// 推进到单击判定结束，测试无需实际等待双击间隔。

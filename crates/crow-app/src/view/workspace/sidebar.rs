@@ -40,8 +40,9 @@ use crow_theme::SCROLLBAR_HIT;
 ///   [`panel::draw_view_tabs`]；
 /// - 第二行：左边是项目和分支的上下文栏（[`draw_context_bar`]，三个视图都一样），
 ///   右端是当前视图的工具按钮；
-/// - 下面是当前视图：文件树（底部是可以展开的大纲，见 [`outline::draw_outline`]）、全局搜索
-///   面板或提交视图。
+/// - 下面是当前视图：文件树（底部是可以展开的大纲和插件的收缩栏，见 [`outline::draw_outline`]、
+///   [`outline::draw_sections`]）、全局搜索
+///   面板、提交视图或插件的侧栏页面。
 pub(in crate::view) fn draw_sidebar(app: &mut App, frame: &mut Frame<'_>) {
     panel::draw_view_tabs(app, frame);
     if app.panels.sidebar.view != SidebarView::Files {
@@ -68,11 +69,23 @@ pub(in crate::view) fn draw_sidebar(app: &mut App, frame: &mut Frame<'_>) {
         return;
     }
 
+    if let SidebarView::Plugin(_) = app.panels.sidebar.view {
+        let (bar, right) = (
+            ContextBar::new(app, frame),
+            app.layout.sidebar_header.right() - 8.0,
+        );
+        draw_context_bar(app, frame, &bar, right);
+        crate::view::plugin_page::draw_sidebar(app, frame);
+        return;
+    }
+
     draw_project_header(app, frame);
+    open_editors::draw_open_editors(app, frame);
     draw_tree(app, frame);
     if !app.outline_docked() {
         outline::draw_outline(app, frame);
     }
+    outline::draw_sections(app, frame);
 }
 
 /// 绘制提交视图：标题行左边是上下文栏，右端是工具按钮，下面是工作区的改动。
@@ -555,8 +568,10 @@ fn draw_tree(app: &mut App, frame: &mut Frame<'_>) {
     if removed.is_empty()
         && let Some((_, slot)) = app.tree_dragging().and_then(|d| d.folder_insert)
     {
-        let line_y =
-            (tree.y - scroll + slot as f32 * TREE_ROW).clamp(tree.y + 1.0, tree.bottom() - 1.0);
+        // 文件树的高度可能为 0，此时上界小于下界，不能用 `clamp`。
+        let line_y = (tree.y - scroll + slot as f32 * TREE_ROW)
+            .min(tree.bottom() - 1.0)
+            .max(tree.y + 1.0);
         let bar = Rect::new(tree.x + 8.0, (line_y - 1.0).round(), tree.w - 16.0, 2.0);
         frame.rect_clipped(bar, 1.0, p.accent, tree);
     }
@@ -587,7 +602,7 @@ fn draw_tree(app: &mut App, frame: &mut Frame<'_>) {
 /// 返回名称可以画到的横坐标：有 Git 状态时停在状态之前。
 fn name_limit(app: &App, entry: &Entry) -> f32 {
     let right = app.layout.tree.right();
-    match app.git.change_of(&entry.path) {
+    match app.file_change(&entry.path) {
         Some(_) => right - 16.0 - GIT_DOT - 6.0,
         None => right - 12.0,
     }
@@ -727,7 +742,7 @@ fn draw_tree_entry(
         let top = (cy - 6.0).round();
         icons::folder(frame, (x, top), entry.expanded, p.folder, clip);
     } else {
-        draw_file_icon(frame, p, (x + 1.5, cy), &entry.name, clip);
+        draw_file_icon(frame, app, (x + 1.5, cy), &entry.name, clip);
     }
     if entry.symlink {
         let backdrop = (p.sidebar_bg, background);
@@ -737,7 +752,7 @@ fn draw_tree_entry(
     // 右端的 Git 状态与诊断计数：文件最右是带颜色的 Git 字母（M、U、A……），目录有改动时显示圆点；
     // 含 Error / Warning 诊断的文件在 Git 状态左侧显示紧凑圆角计数徽标。名称会被右端标记截断的行在
     // 悬停时隐藏这些标记，以完整显示名称；放不下的部分继续绘制在编辑区上方。
-    let change = app.git.change_of(&entry.path);
+    let change = app.file_change(&entry.path);
     let letter = change
         .filter(|_| entry.kind != EntryKind::Dir)
         .map(|c| c.letter().to_string());
@@ -947,7 +962,7 @@ fn draw_name_input(
     if kind == EntryKind::Dir {
         icons::folder(frame, (x, (cy - 6.0).round()), open, p.folder, row_clip);
     } else {
-        draw_file_icon(frame, p, (x + 1.5, cy), entry.field.text(), row_clip);
+        draw_file_icon(frame, app, (x + 1.5, cy), entry.field.text(), row_clip);
     }
 
     // 出错时底色里右侧留出显示原因的位置，文字只使用剩余宽度。
@@ -1030,11 +1045,11 @@ fn shows_current(app: &App, entry: &Entry) -> bool {
 /// 文件树中的行与放不下时在编辑区上方继续绘制的部分共用该颜色，使两段颜色连续。
 fn tree_entry_color(app: &App, entry: &Entry) -> Color {
     let p = &app.palette;
-    let color = match app.git.change_of(&entry.path) {
+    let color = match app.file_change(&entry.path) {
         Some(change) => git_color(p, change),
-        // 被 Git 忽略的条目（`target/`、`node_modules/` 及其中的项）用淡色绘制，
-        // 表示其不受版本控制。
-        None if app.git.is_ignored(&entry.path) => p.text_dim,
+        // 被 Git 忽略或插件标为不受版本管理的条目（`target/`、`node_modules/` 及其中的项）
+        // 用淡色绘制，表示其不受版本控制。
+        None if app.file_ignored(&entry.path) => p.text_dim,
         None => p.text,
     };
     // 剪切了、还没粘贴的项绘制得更淡；合并显示的目录逐级判断（见 `draw_chain`）。

@@ -7,7 +7,10 @@ use super::*;
 /// 返回菜单项的标题；带数据的项（最近的目录、工作树）由调用方给出标题，这里返回空串。
 pub(super) fn command_label(command: MenuCommand) -> &'static str {
     match command {
-        MenuCommand::PluginContribution(_) | MenuCommand::PluginButton(_) => "",
+        MenuCommand::PluginContribution(_)
+        | MenuCommand::PageOption(_)
+        | MenuCommand::PluginButton(_)
+        | MenuCommand::OpenWith(_) => "",
         MenuCommand::CustomizeSnippet(false) => t!("menu-customize-snippet"),
         MenuCommand::CustomizeSnippet(true) => t!("menu-customize-snippet-project"),
         MenuCommand::GitAction(action) => {
@@ -81,9 +84,11 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         | MenuCommand::PluginPick(_) => "",
         MenuCommand::PickPluginFolder => t!("settings-plugin-pick-folder"),
         MenuCommand::PickPluginArchive => t!("settings-plugin-pick-archive"),
+        MenuCommand::PluginCategory(category) => crow_layout::plugin_category_label(category),
         MenuCommand::InstallPluginGit => t!("settings-plugin-install-git"),
         MenuCommand::PickDevelopmentPluginFolder => t!("settings-plugin-install-development"),
         MenuCommand::NewPlugin => t!("settings-plugin-new"),
+        MenuCommand::NewCodePlugin => t!("settings-plugin-new-code"),
         MenuCommand::OpenPluginsFolder => t!("settings-plugins-open-folder"),
         MenuCommand::InstallCommunityPlugin => t!("settings-plugin-community-install"),
         MenuCommand::OpenCommunityPluginUrl => t!("settings-plugin-community-open-url"),
@@ -94,6 +99,8 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::ViewPluginReadme => crow_layout::PluginDoc::Readme.label(),
         MenuCommand::ViewPluginChangelog => crow_layout::PluginDoc::Changelog.label(),
         MenuCommand::OpenPluginFolder => t!("settings-plugin-open-folder"),
+        MenuCommand::RestartPluginProcess => t!("settings-plugin-restart-process"),
+        MenuCommand::ShowPluginProcessLog => t!("settings-plugin-show-log"),
         MenuCommand::RemovePlugin => t!("settings-plugin-remove"),
         MenuCommand::ImportThemeFile => t!("theme-import-file"),
         MenuCommand::ImportTheme(_) => "",
@@ -150,6 +157,7 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
             crow_layout::notification_position_label(position)
         }
         MenuCommand::MoveOutline(position) => crow_layout::outline_move_label(position),
+        MenuCommand::ToggleOutline => t!("workspace-outline-show"),
         MenuCommand::MoveAuxTabs(true) => t!("workspace-aux-move-right"),
         MenuCommand::MoveAuxTabs(false) => t!("workspace-aux-move-bottom"),
         MenuCommand::TerminalPosition(false) => t!("settings-terminal-position-bottom"),
@@ -187,7 +195,10 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::GitContinue => t!("menu-git-continue"),
         MenuCommand::GitSkip => t!("menu-git-skip"),
         MenuCommand::GitShowDiff => t!("menu-git-show-diff"),
+        MenuCommand::BlameShowCommit => t!("git-blame-open-commit"),
         MenuCommand::GitOpenFile => t!("menu-git-open-file"),
+        MenuCommand::GitAddFile => t!("menu-git-add"),
+        MenuCommand::GitCommitFile => t!("menu-git-commit-file"),
         MenuCommand::GitRollbackFile => t!("menu-git-roll-back"),
         MenuCommand::GitStashFiles => t!("menu-git-stash-files"),
         MenuCommand::CommitChangelistNew => t!("git-changelist-new"),
@@ -272,6 +283,8 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::CommitNoVerify => t!("menu-commit-no-verify"),
         MenuCommand::TreeRefresh => t!("workspace-tree-tool-refresh"),
         MenuCommand::TreeCollapseAll => t!("menu-tree-collapse-all"),
+        MenuCommand::ToggleOpenEditors => t!("workspace-open-editors"),
+        MenuCommand::ToggleOutlineSection => t!("workspace-outline-title"),
         MenuCommand::TreeLocate => t!("menu-tree-locate"),
         MenuCommand::TreeFilter => t!("menu-tree-filter"),
         MenuCommand::SelectAll => t!("cmd-select-all"),

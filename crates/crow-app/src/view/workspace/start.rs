@@ -233,7 +233,7 @@ fn draw_start(app: &mut App, frame: &mut Frame<'_>, rise: f32) {
             }
             Recent::File(file) => {
                 let name = crow_editor::display_name(file).into_owned();
-                draw_file_icon(frame, p, (row.x + 12.0, cy), &name, editor);
+                draw_file_icon(frame, app, (row.x + 12.0, cy), &name, editor);
                 (name, None)
             }
         };
@@ -346,7 +346,7 @@ pub(super) fn recent_tooltip(app: &App) -> Option<(Rect, String)> {
             let rect = app.hits.start.iter().find(|(_, hit)| *hit == action)?.0;
             Some((rect, crow_editor::display_path(path, None)))
         }
-        Hover::PickerRow(row) if app.overlays.picker.folders => {
+        Hover::PickerRow(row) if app.overlays.picker.folders() => {
             let index = *app.overlays.picker.hits.get(row)?;
             let path = match app.recent_entry(index)? {
                 crate::app::Recent::Folder(path) | crate::app::Recent::File(path) => path,

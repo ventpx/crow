@@ -337,10 +337,15 @@ impl Parser {
                         primes.push('′');
                     }
                     let base = nodes.pop().unwrap_or_else(Node::empty);
-                    nodes.push(Node::Row(vec![
-                        base,
-                        Node::Sym(primes, Class::Ord, Font::Roman),
-                    ]));
+                    let sym = Node::Sym(primes, Class::Ord, Font::Roman);
+                    let merged = match base {
+                        Node::Row(mut items) => {
+                            items.push(sym);
+                            Node::Row(items)
+                        }
+                        other => Node::Row(vec![other, sym]),
+                    };
+                    nodes.push(merged);
                 }
                 '\\' => {
                     let name = self.command();
@@ -430,7 +435,8 @@ impl Parser {
         while let Some(c) = self.peek() {
             self.at += 1;
             match c {
-                '\\' => self.at += 1,
+                // 末尾的反斜杠之后没有字，位置不超过原文的长度。
+                '\\' => self.at = (self.at + 1).min(self.chars.len()),
                 '{' => depth += 1,
                 '}' => {
                     depth -= 1;
@@ -792,10 +798,17 @@ fn attach(nodes: &mut Vec<Node>, sup: bool, arg: Node) {
 }
 
 fn merge(old: Option<Box<Node>>, new: Node) -> Box<Node> {
-    Box::new(match old {
-        Some(old) => Node::Row(vec![*old, new]),
-        None => new,
-    })
+    match old {
+        Some(mut old) => {
+            if let Node::Row(items) = &mut *old {
+                items.push(new);
+                old
+            } else {
+                Box::new(Node::Row(vec![*old, new]))
+            }
+        }
+        None => Box::new(new),
+    }
 }
 
 /// 把一个字转成符号节点。

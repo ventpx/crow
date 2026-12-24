@@ -41,7 +41,7 @@ pub(super) fn optional_worktree_text(
 }
 
 /// 提交视图打开的差异比较哪两份内容。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub(crate) enum DiffKind {
     /// 上次提交 ↔ 工作区：勾选式，以及暂存区视图中未跟踪、有冲突的文件。
     #[default]
@@ -75,6 +75,8 @@ pub(super) struct Prepared {
     /// 比较的两份内容。
     kind: DiffKind,
     target: Target,
+    /// 比较的是子模块（gitlink）；刷新时状态条目可能已经消失，仍按子模块读取。
+    submodule: bool,
     /// 比较结果；无法比较时为原因（二进制、过大、无法读取）。
     view: Result<DiffView, String>,
 }
@@ -106,6 +108,8 @@ pub(super) struct DiffTab {
     oid: Option<String>,
     /// 比较的两份内容。
     pub(super) kind: DiffKind,
+    /// 比较的是子模块；刷新时状态条目可能已经消失，仍按子模块读取。
+    pub(super) submodule: bool,
     /// 打开或上次刷新时该文件在 `git status` 中的状态；用于跳过无关刷新。
     entry: Option<EntryStatus>,
     /// 本地磁盘文件的轻量指纹（未在编辑器打开时用于检测磁盘变化）。
@@ -116,12 +120,18 @@ pub(super) struct DiffTab {
 
 impl DiffTab {
     /// 文件 `path` 的差异标签：左侧取自提交 `oid`，比较 `kind`。
-    pub(super) fn new(path: PathBuf, oid: Option<String>, kind: DiffKind) -> DiffTab {
+    pub(super) fn new(
+        path: PathBuf,
+        oid: Option<String>,
+        kind: DiffKind,
+        submodule: bool,
+    ) -> DiffTab {
         let disk_stamp = file_stamp(&path);
         DiffTab {
             path,
             oid,
             kind,
+            submodule,
             entry: None,
             disk_stamp,
             index_stamp: None,
@@ -137,7 +147,8 @@ impl DiffTab {
 pub(super) fn prepare(
     git: &Git,
     root: &Path,
-    (path, rename): (&Path, Option<&Entry>),
+    (path, entry): (&Path, Option<&Entry>),
+    submodule: bool,
     snapshot: Option<Snapshot>,
     oid: Option<&str>,
     kind: DiffKind,
@@ -145,8 +156,14 @@ pub(super) fn prepare(
     indent_heuristic: bool,
 ) -> Result<DiffView, String> {
     let name = crow_editor::display_name(path).into_owned();
+    if submodule {
+        return prepare_submodule(git, root, path, oid, kind);
+    }
+    if entry.is_some_and(|entry| entry.is_dir) || crow_backend::fs::is_dir(path) {
+        return Err(t!("git-diff-directory", name = name));
+    }
     // 改名的文件左侧取改名前的路径。
-    let from = rename.and_then(|entry| {
+    let from = entry.and_then(|entry| {
         if kind == DiffKind::Unstaged {
             entry.unstaged_from()
         } else {
@@ -154,9 +171,6 @@ pub(super) fn prepare(
         }
     });
     let old_path = from.map_or(path, PathBuf::as_path);
-    if crow_backend::fs::is_dir(path) {
-        return Err(t!("git-diff-submodule", name = name));
-    }
     if crow_preview::image::is_image(path) || crow_preview::image::is_image(old_path) {
         return Ok(prepare_image(git, root, (path, old_path), oid, kind));
     }
@@ -243,6 +257,44 @@ fn left_title(kind: DiffKind, oid: Option<&str>, present: bool) -> String {
     }
 }
 
+/// 子模块差异：比较父仓库中两侧的 gitlink 提交号，各显示一行 `Subproject commit <提交号>`。
+///
+/// 两侧都不是磁盘文件，右侧只读，不读取快照、逐行追溯或图片。
+fn prepare_submodule(
+    git: &Git,
+    root: &Path,
+    path: &Path,
+    oid: Option<&str>,
+    kind: DiffKind,
+) -> Result<DiffView, String> {
+    let name = crow_editor::display_name(path).into_owned();
+    let commits = git
+        .submodule_commits(root, path, &Cancel::default())
+        .map_err(|e| t!("git-read-file-failed", name = name.as_str(), error = e))?;
+    let (old, new) = match kind {
+        DiffKind::Whole => (commits.head, commits.worktree),
+        DiffKind::Unstaged => (commits.index, commits.worktree),
+        DiffKind::Staged => (commits.head, commits.index),
+    };
+    let line = |oid: Option<&String>| oid.map(|oid| format!("Subproject commit {oid}\n"));
+    let (old, new) = (line(old.as_ref()), line(new.as_ref()));
+    let left_title = left_title(kind, oid, old.is_some());
+    let right_title = match (kind, new.is_some()) {
+        (DiffKind::Staged, present) => index_title(present).to_owned(),
+        (_, true) => worktree_title(false).to_owned(),
+        (_, false) => t!("git-diff-side-worktree-missing").to_owned(),
+    };
+    // 两侧内容固定为 `Subproject commit <oid>` 纯文本，不按子模块目录名猜测语法高亮。
+    let language = crow_syntax::detect("");
+    let left = DiffSide::new(left_title, old.as_deref().unwrap_or(""), None, language)
+        .with_missing(old.is_none());
+    let right = DiffSide::new(right_title, new.as_deref().unwrap_or(""), None, language)
+        .with_missing(new.is_none());
+    let mut view = DiffView::new(left, right);
+    view.repo_path = Some(path.to_path_buf());
+    Ok(view)
+}
+
 /// 图片使用与文本差异相同的版本来源；重命名时左侧沿用该版本中的路径。
 fn prepare_image(
     git: &Git,
@@ -288,6 +340,13 @@ pub(super) fn diff_title(path: &Path, kind: DiffKind) -> String {
 impl App {
     /// 以工作区路径找到持有文件正文的文档，跳过同路径的差异等视图。
     pub(super) fn worktree_document(&self, path: &Path) -> Option<&crow_editor::Document> {
+        // 换成文档路径要访问磁盘：没有同名的文档时不换。
+        if !(self.editor.documents.iter())
+            .filter_map(|d| d.path.as_deref())
+            .any(|at| may_share_name(path, at))
+        {
+            return None;
+        }
         let canonical = self.editor.document_path(path);
         self.editor
             .documents
@@ -315,13 +374,13 @@ impl App {
         }))
     }
 
-    /// 读取状态中该文件的重命名路径，供后台比较时选择正确的版本。
-    pub(super) fn diff_rename(&self, root: &Path, path: &Path) -> Option<Entry> {
+    /// 读取状态中该文件的条目，供后台比较时选择正确的版本、判断子模块差异。
+    pub(super) fn status_entry(&self, root: &Path, path: &Path) -> Option<Entry> {
         self.status_in(root, |status| {
             status
                 .entries
                 .iter()
-                .find(|entry| entry.path == path && entry.from.is_some())
+                .find(|entry| entry.path == path)
                 .cloned()
         })
         .flatten()
@@ -359,6 +418,32 @@ impl App {
         self.fetch_diff(path, Target::Preview(self.git.preview_seq), kind);
     }
 
+    /// 提交视图选中的 `path` 是未跟踪的文件时，在预览标签中打开文件本身，焦点留在列表里。返回
+    /// 是否已打开。
+    ///
+    /// 目录、已不存在的文件和上次提交中有旧版本的文件不在这里打开，由调用方打开差异。
+    pub(super) fn preview_untracked(&mut self, path: &Path) -> bool {
+        // 仅取消了跟踪的文件有两项，已暂存的删除在前。
+        let untracked = self
+            .commit_selection_root()
+            .and_then(|root| {
+                self.status_in(root, |status| {
+                    let entry = status.entries.iter().find(|e| e.path == path);
+                    entry.is_some_and(|e| e.untracked() && !e.is_dir)
+                })
+            })
+            .unwrap_or(false);
+        if !untracked || !self.may_be_file(path) {
+            return false;
+        }
+        // 尚未完成的比较作废，其结果不再换下这个文件。
+        self.git.preview_seq += 1;
+        let focus = self.focus;
+        self.preview_path(path);
+        self.set_focus(focus);
+        true
+    }
+
     /// 状态刷新后重新比较已过时的 Git 差异标签，并原地更新内容。
     ///
     /// `HEAD` 变化（提交、切换分支）时重新读取左侧。右侧为磁盘内容（文件未在编辑器中打开）时，
@@ -375,6 +460,7 @@ impl App {
         if version != self.git.diffs_seen {
             self.git.diffs_seen = version;
             self.refresh_diff_tabs(true);
+            self.refresh_git_blame();
         }
     }
 
@@ -489,7 +575,12 @@ impl App {
             return;
         };
 
-        let rename = self.diff_rename(&root, &path);
+        let entry = self.status_entry(&root, &path);
+        let submodule = entry.as_ref().is_some_and(|entry| entry.is_submodule)
+            || match target {
+                Target::Refresh(id) => self.git.diff_tabs.get(&id).is_some_and(|tab| tab.submodule),
+                _ => false,
+            };
         let oid = self.status_in(&root, |s| s.oid.clone()).flatten();
         let sender = self.git.prepared.0.clone();
         let links = self.editor.folder_links();
@@ -499,7 +590,8 @@ impl App {
                 Ok(git) => prepare(
                     git,
                     &root,
-                    (&path, rename.as_ref()),
+                    (&path, entry.as_ref()),
+                    submodule,
                     snapshot,
                     oid.as_deref(),
                     kind,
@@ -514,6 +606,7 @@ impl App {
                 oid,
                 kind,
                 target,
+                submodule,
                 view,
             });
         });
@@ -543,6 +636,7 @@ impl App {
                 path: prepared.path,
                 oid: prepared.oid,
                 kind: prepared.kind,
+                submodule: prepared.submodule,
                 entry,
                 disk_stamp,
                 index_stamp,
@@ -563,6 +657,12 @@ impl App {
             let combined = self.combined_tab().map(|tab| tab.doc);
             let index = match prepared.target {
                 Target::Refresh(id) => {
+                    // 标签在读取期间换成了别的差异：结果不再属于它。
+                    if (self.git.diff_tabs.get(&id))
+                        .is_none_or(|shown| shown.path != tab.path || shown.kind != tab.kind)
+                    {
+                        continue;
+                    }
                     // 替换内容，保留滚动位置。
                     if let Some(index) = self.editor.replace_diff(id, &title, view) {
                         self.git.diff_tabs.insert(id, tab);
@@ -601,16 +701,19 @@ impl App {
             let id = self.editor.documents[index].id;
             self.git.diff_tabs.insert(id, tab);
             self.relayout();
-            // 打开时定位到第一处改动；固定在顶部的行按刚排好的版面计算。
-            if let Some(top) = self.diff_hunk_scroll(index, 0) {
-                set_scroll_line(&mut self.editor.documents[index], top);
-            }
-            self.clamp_scroll();
+            self.show_first_hunk(index);
             self.land_diff_file();
             self.sync_index_texts();
             self.request_redraw();
         }
     }
+}
+
+/// 两个路径的文件名是否可能指同一个文件。不区分大小写的文件系统上写法可以不同，非 ASCII 的
+/// 名字还可能是另一种规范化形式，后者不按名字排除。
+pub(super) fn may_share_name(a: &Path, b: &Path) -> bool {
+    (a.file_name().zip(b.file_name()))
+        .is_some_and(|(a, b)| a.eq_ignore_ascii_case(b) || !(a.is_ascii() || b.is_ascii()))
 }
 
 // 仅在 Unix 上编译测试：Git 的测试只在该平台上运行。

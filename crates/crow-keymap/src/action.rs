@@ -5,6 +5,7 @@ use super::*;
 mod english;
 mod group;
 mod list;
+mod pinyin;
 mod title;
 
 pub use list::ACTIONS;
@@ -51,6 +52,8 @@ pub enum Action {
     RecordKeys,
     /// 新建插件：填写标识、名称和位置后生成插件目录，并登记为开发插件。
     NewPlugin,
+    /// 新建代码插件：同新建插件，生成带页面和 Python 主进程的插件目录。
+    NewCodePlugin,
     /// 打开当前语言的用户片段文件，文件不存在时新建。
     EditSnippets,
     /// 打开当前语言的项目片段文件，文件不存在时新建。
@@ -106,6 +109,8 @@ pub enum Action {
     FocusTab7,
     FocusTab8,
     FocusTab9,
+    /// 切到当前窗格的最后一个标签页。
+    SelectLastTab,
     /// 按最近使用的顺序切换标签页（见 `App::switch_tab`）。
     SwitchTab,
     /// 按最近使用的顺序反向切换标签页。
@@ -231,12 +236,18 @@ pub enum Action {
     InsertLineAbove,
     /// 把光标所在行滚到编辑区中间。
     ScrollToCenter,
+    /// 编辑区向上滚动一行，光标不动。
+    ScrollLineUp,
+    /// 编辑区向下滚动一行，光标不动。
+    ScrollLineDown,
     IndentLines,
     OutdentLines,
     MoveLinesUp,
     MoveLinesDown,
     CopyLinesUp,
     CopyLinesDown,
+    /// 重复选中的文字，没有选区时向下复制整行。
+    DuplicateLineOrSelection,
     JoinLines,
     ExpandSelection,
     ShrinkSelection,
@@ -377,6 +388,12 @@ pub enum Action {
     ShowPreviewSource,
     ShowPreviewSplit,
     ShowPreviewOnly,
+    /// 选择当前文档的预览提供者。
+    PreviewWith,
+    /// 在预览中定位源文档的插入点。
+    RevealInPreview,
+    /// 返回预览位置对应的源代码。
+    GoToSource,
     /// 把当前标签设为只读或恢复为可以编辑。
     ToggleReadOnly,
     /// 把窗口里的全部标签设为只读或恢复。
@@ -451,6 +468,8 @@ pub enum Action {
     GitSwitchBranch,
     /// 打开新建分支的对话框（从当前分支）。
     GitNewBranch,
+    /// 选择一个分支合并到当前分支。
+    GitMergeBranch,
     /// 获取远程仓库的更新。
     GitFetch,
     /// 拉取当前分支的上游。
@@ -660,9 +679,11 @@ impl Action {
             Self::DiffCopyToLeft
             | Self::DiffCopyToRight
             | Self::DiffOpenSource
+            | Self::GoToDefinitionBeside
             | Self::GoToSupertypes
             | Self::GoToDeclaration
             | Self::GoToTypeDefinition
+            | Self::OpenLink
             | Self::SwitchHeaderSource
             | Self::SendToTerminal => super::When::Editor,
             Self::RenameTerminal
