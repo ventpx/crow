@@ -13,7 +13,7 @@
 
 module.exports = async ({ github, context, core }) => {
   if (!process.env.DRAFTS_TOKEN) {
-    core.setFailed("The secret DRAFTS_TOKEN is not set; see the drafts job in pull-requests.yml.");
+    core.notice("Skipping draft management because DRAFTS_TOKEN is not configured.");
     return;
   }
   // Makes a pull request a draft, or marks it ready, as the owner of DRAFTS_TOKEN.
