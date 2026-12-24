@@ -331,6 +331,7 @@ fn repository_rows_offer_the_folder_menu_for_their_own_root() {
         (MenuCommand::GitPush, true),
         (MenuCommand::GitAction(Action::GitShowLog), true),
         (MenuCommand::CompareWithBranch, true),
+        (MenuCommand::OpenInNewWindow, true),
         (MenuCommand::Reveal, true),
         (MenuCommand::OpenInTerminal, true),
         (MenuCommand::CopyPath, true),

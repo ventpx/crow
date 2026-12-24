@@ -142,7 +142,7 @@ fn submodule_diff_and_rollback_in_parent_repository() {
         .iter()
         .position(|entry| entry.path == repo.sub)
         .unwrap();
-    app.press_commit(CommitTarget::File(index));
+    click_commit_target(&mut app, CommitTarget::File(index));
     let view = app
         .editor
         .documents

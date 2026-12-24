@@ -271,8 +271,9 @@ fn ime_commit_stays_with_its_combined_diff_section() {
     };
     select(&mut app, "src/big_0.rs");
     app.on_ime(Ime::Preedit("X".into(), None));
-    app.on_ime(Ime::Preedit(String::new(), None));
     select(&mut app, "src/big_1.rs");
+    // 切换分区时的离屏绘制可能超过空预编辑宽限期，清空和提交应紧邻。
+    app.on_ime(Ime::Preedit(String::new(), None));
     app.on_ime(Ime::Commit("X".into()));
     let second = crow_editor::canonical_path(&root.join("src/big_1.rs"));
     let edited = |app: &App| {

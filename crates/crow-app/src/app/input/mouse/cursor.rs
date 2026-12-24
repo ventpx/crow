@@ -32,6 +32,7 @@ impl App {
                 CursorIcon::NotAllowed
             };
             self.set_cursor_icon(icon);
+            return;
         }
         if matches!(self.pointer.drag, Drag::PageText { .. })
             || matches!(self.pointer.drag, Drag::Field) && self.focus == Focus::PageField
