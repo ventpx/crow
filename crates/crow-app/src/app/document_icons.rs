@@ -130,7 +130,7 @@ mod tests {
             for edge in [15, 30] {
                 if !builtin(index)
                     .map(|icon| icon.mask(edge))
-                    .is_some_and(|p| p.rgba.chunks_exact(4).any(|c| c[3] > 64))
+                    .is_some_and(|p| p.rgba.as_chunks::<4>().0.iter().any(|c| c[3] > 64))
                 {
                     failed.push((entry.names.first(), entry.extensions.first(), edge));
                 }
