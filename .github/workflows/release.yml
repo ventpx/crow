@@ -75,7 +75,7 @@ jobs:
     runs-on: >-
       ${{ (inputs.macos_runner == 'avrea'
       || (inputs.macos_runner != 'github' && vars.RELEASE_MACOS_RUNNER == 'avrea'))
-      && 'avrea-macos-26-8-vcpu' || 'macos-15' }}
+      && 'avrea-macos-26-8-vcpu' || 'macos-26-intel' }}
     timeout-minutes: 30
     env:
       CARGO_INCREMENTAL: 0
@@ -104,7 +104,7 @@ jobs:
           file -b "$darwin-arm64" | grep -q 'Mach-O 64-bit executable arm64'
           file -b "$darwin-x86_64" | grep -q 'Mach-O 64-bit executable x86_64'
           # An empty input ends the server at once; a killed or failed process would not exit 0.
-          "$darwin-arm64" </dev/null
+          "$darwin-$(uname -m)" </dev/null
       - uses: actions/upload-artifact@v7
         with:
           name: remote-servers
@@ -194,7 +194,7 @@ jobs:
       runner: >-
         ${{ (inputs.macos_runner == 'avrea'
         || (inputs.macos_runner != 'github' && vars.RELEASE_MACOS_RUNNER == 'avrea'))
-        && 'avrea-macos-26-8-vcpu' || 'macos-15' }}
+        && 'avrea-macos-26-8-vcpu' || 'macos-26-intel' }}
     secrets: inherit
 
   macos-x64:
@@ -207,7 +207,7 @@ jobs:
       runner: >-
         ${{ (inputs.macos_runner == 'avrea'
         || (inputs.macos_runner != 'github' && vars.RELEASE_MACOS_RUNNER == 'avrea'))
-        && 'avrea-macos-26-8-vcpu' || 'macos-15' }}
+        && 'avrea-macos-26-8-vcpu' || 'macos-26-intel' }}
     secrets: inherit
 
   linux-x64:
