@@ -2,6 +2,29 @@
 
 use super::*;
 
+#[cfg(windows)]
+#[test]
+#[ignore = "CROW_TEST_WSL_DIR 指向已安装发行版中的 UNC 目录"]
+fn saved_wsl_folder_stays_deferred_until_the_remote_connection() {
+    use crate::cli::{Args, Target};
+
+    let folder = PathBuf::from(std::env::var_os("CROW_TEST_WSL_DIR").unwrap());
+    let args = Args {
+        targets: vec![Target::path(folder.clone())],
+        ..Default::default()
+    };
+    let mut state = crow_config::State::default();
+    state.set_session(crow_config::Session {
+        folder: crow_editor::given_path(&folder),
+        ..Default::default()
+    });
+    let mut editor = Editor::default();
+    let opened = crate::open_targets(&mut editor, &args);
+    assert_eq!(opened.project, Some(folder));
+    assert!(editor.root().is_none());
+    assert!(crate::launch_home(&state, &args).is_none());
+}
+
 /// 回归：不带参数启动时恢复上次打开的目录，现场中附加的目录同样加回来；退出时记下的现场仍有这些
 /// 目录，不会在下一次启动后丢失。
 #[test]

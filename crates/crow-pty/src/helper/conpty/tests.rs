@@ -13,6 +13,17 @@ fn arguments_are_quoted_like_command_line_to_argv() {
     assert_eq!(quote(r#"a\"b c"#), r#""a\\\"b c""#);
 }
 
+#[test]
+fn embedded_nul_cannot_split_an_environment_entry() {
+    let env = vec![
+        (b"Path".to_vec(), b"C:\\bin\0stale;D:\\tools".to_vec()),
+        (b"Bad\0Key".to_vec(), b"value".to_vec()),
+        (b"TERM".to_vec(), b"xterm".to_vec()),
+    ];
+    let block = String::from_utf16(&environment_block(&env)).unwrap();
+    assert_eq!(block, "Path=C:\\bin\0TERM=xterm\0\0");
+}
+
 /// 环境块按名字（不分大小写）排序，`=` 开头的名字被丢弃，结尾有两个 NUL，空表也有两个 NUL。
 #[test]
 fn environment_blocks_are_sorted_and_double_terminated() {

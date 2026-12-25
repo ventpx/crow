@@ -777,10 +777,13 @@ fn environment_block(env: &[(Vec<u8>, Vec<u8>)]) -> Vec<u16> {
         .map(|(k, v)| {
             (
                 String::from_utf8_lossy(k).into_owned(),
-                String::from_utf8_lossy(v).into_owned(),
+                // 旧版主程序合并 PATH 时可能带入注册表字符串结束后的残留内容。
+                // NUL 在环境块里分隔变量，不能把残留内容解释成下一个变量。
+                String::from_utf8_lossy(v.split(|&b| b == 0).next().unwrap_or_default())
+                    .into_owned(),
             )
         })
-        .filter(|(k, _)| !k.is_empty() && !k.contains('='))
+        .filter(|(k, _)| !k.is_empty() && !k.contains(['=', '\0']))
         .collect();
     pairs.sort_by_key(|(k, _)| k.to_uppercase());
     let mut block: Vec<u16> = Vec::new();

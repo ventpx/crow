@@ -508,6 +508,8 @@ fn merge_windows_path(process: &str, system: Option<&str>, user: Option<&str>) -
     let mut seen = std::collections::HashSet::new();
     let mut merged = Vec::new();
     for source in [Some(process), system, user].into_iter().flatten() {
+        // 注册表展开后的字符串可能在返回的缓冲区末尾之前就已结束。
+        let source = source.split_once('\0').map_or(source, |(path, _)| path);
         for entry in source.split(';').map(str::trim).filter(|s| !s.is_empty()) {
             if seen.insert(normalize(entry)) {
                 merged.push(entry);
@@ -653,6 +655,18 @@ pub(in crate::app::terminal) fn bytes_path(bytes: &[u8]) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::merge_windows_path;
+
+    #[test]
+    fn windows_path_stops_at_each_registry_strings_first_nul() {
+        assert_eq!(
+            merge_windows_path(
+                "C:\\bin",
+                Some("D:\\tools\0ools;X:\\stale"),
+                Some("E:\\user\0")
+            ),
+            r"C:\bin;D:\tools;E:\user"
+        );
+    }
 
     #[test]
     fn merge_windows_path_appends_new_registry_entries_deduplicated() {

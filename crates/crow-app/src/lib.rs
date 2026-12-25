@@ -847,7 +847,11 @@ pub(crate) fn launch_home(state: &State, args: &cli::Args) -> Option<PathBuf> {
         && !crow_backend::is_remote(&target.path)
         && crow_backend::fs::is_dir(&target.path)
     {
-        if !args.diffs.is_empty() || !args.merges.is_empty() {
+        // WSL 目录由 open_folder_now 建立远端连接，旧的 UNC 现场不能让它按本机目录打开。
+        if crow_editor::wsl::locate_here(&target.path).is_some()
+            || !args.diffs.is_empty()
+            || !args.merges.is_empty()
+        {
             return None;
         }
         let folder = crow_editor::given_path(&target.path);
