@@ -144,6 +144,21 @@ impl DialogLayout {
     ///
     /// 列表的高度以卡片不超出窗口为限，其余内容滚动查看：`scroll` 是滚动量，超出范围时收紧。
     pub fn multi_push(window: Rect, commit_lines: &[usize], scroll: f32) -> Self {
+        Self::check_list(
+            window,
+            commit_lines,
+            scroll,
+            &[DialogPart::Copy, DialogPart::Track],
+        )
+    }
+
+    /// 可滚动的勾选列表。每项可带说明行，底部选项固定。
+    pub fn check_list(
+        window: Rect,
+        commit_lines: &[usize],
+        scroll: f32,
+        footer: &[DialogPart],
+    ) -> Self {
         let w = REBASE_W.min(window.w - SETTINGS_MARGIN * 2.0).max(0.0);
         let inner = (w - SETTINGS_PAD * 2.0).max(0.0);
         let x = SETTINGS_PAD;
@@ -160,7 +175,7 @@ impl DialogLayout {
         let mut y = list_top + list_pad;
         let row_x = x + list_pad;
         let row_w = (inner - list_pad * 2.0).max(0.0);
-        let mut options = Vec::with_capacity(commit_lines.len() + 2);
+        let mut options = Vec::with_capacity(commit_lines.len() + footer.len());
         let mut values = Vec::with_capacity(commit_lines.len());
         for (i, &lines) in commit_lines.iter().enumerate() {
             if i > 0 {
@@ -179,9 +194,13 @@ impl DialogLayout {
         }
         let min_h = DIALOG_FIELD_H + list_pad * 2.0;
         let content = (y + list_pad - list_top).max(min_h);
-        // 列表以外的部分：标题行，下方的两个勾选项、按钮和各处间距。
-        let fixed =
-            list_top + 10.0 + DIALOG_FIELD_H * 2.0 + 14.0 + SETTINGS_CONTROL_H + SETTINGS_PAD;
+        // 列表以外的部分：标题行，下方的勾选项、按钮和各处间距。
+        let fixed = list_top
+            + 10.0
+            + DIALOG_FIELD_H * footer.len() as f32
+            + 14.0
+            + SETTINGS_CONTROL_H
+            + SETTINGS_PAD;
         let list_h = content.min((window.h - SETTINGS_MARGIN * 2.0 - fixed).max(min_h));
         let list = Rect::new(x, list_top, inner, list_h);
         let list_overflow = content - list_h;
@@ -193,7 +212,7 @@ impl DialogLayout {
 
         // 下方勾选项与列表内仓库复选框共用同一条左对齐竖线，避免上下视觉错位。
         let mut opt_y = list.bottom() + 10.0;
-        for part in [DialogPart::Copy, DialogPart::Track] {
+        for &part in footer {
             let row = Rect::new(row_x, opt_y, row_w, DIALOG_FIELD_H);
             options.push((part, row));
             opt_y += row.h;

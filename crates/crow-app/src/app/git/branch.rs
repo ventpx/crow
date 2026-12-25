@@ -203,6 +203,8 @@ pub(super) enum Then {
     RebasePlan(Box<crow_editor::git::RebasePlan>),
     /// 读取好了改写历史要用的内容：打开对话框或确认（[`App::history_loaded`]），不说做完了。
     History(Box<super::rewrite::Loaded>),
+    /// 只给发起操作的仓库展示清理预览。
+    Cleanup(crow_editor::git::CleanupPlan),
     /// 检查完要移除的工作树：确认以后移除（[`App::confirm_remove_worktree`]），不说做完了。
     ConfirmRemove(RemoveCheck),
     /// 同步需要强制推送：确认以后推送（[`App::confirm_force_push`]），不说做完了；内容是上游将被
@@ -1167,6 +1169,7 @@ impl App {
         }
         let root = self.git.root.clone();
         let sender = self.git.branch.results.0.clone();
+        self.git.auto_fetch.cancel_cleanup();
         self.git.branch.running = Some(what.clone());
         self.git.branch.finished = None;
         // 每个操作各用一个标记：换仓库前的操作可能仍在进行。
@@ -1256,6 +1259,7 @@ impl App {
                         Then::ConfirmRemove(_)
                         | Then::ConfirmForceDelete(..)
                         | Then::RebasePlan(_)
+                        | Then::Cleanup(_)
                         | Then::History(_),
                     )) => {}
                     Ok((_, Then::Warn(warning))) => self.notify(NoticeKind::Warning, warning),
@@ -1295,6 +1299,7 @@ impl App {
                 Ok((_, Then::Warn(warning))) => self.notify(NoticeKind::Warning, warning),
                 Ok((_, Then::RebasePlan(plan))) => self.open_rebase_dialog(*plan),
                 Ok((_, Then::History(loaded))) => self.history_loaded(*loaded),
+                Ok((_, Then::Cleanup(plan))) => self.open_cleanup_preview(plan),
                 Ok((_, Then::ConfirmForceDelete(name, also_remote))) => {
                     self.confirm_force_delete_branch(name, also_remote)
                 }

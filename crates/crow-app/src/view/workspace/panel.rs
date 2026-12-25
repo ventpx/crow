@@ -861,6 +861,25 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
         Hover::Start(_) | Hover::PickerRow(_) => super::start::recent_tooltip(app),
         // 状态栏中被截短的消息：提示全文。
         Hover::StatusMessage => Some((app.hits.status_message?, app.status_text()?.into_owned())),
+        Hover::Status(item @ crate::app::StatusItem::Run(button)) => {
+            use crate::app::terminal::run::RunButton;
+            let rect = app.hits.status.iter().find(|(_, i)| *i == item)?.0;
+            let label = match button {
+                RunButton::Menu => t!("terminal-run-select").to_owned(),
+                RunButton::Start if app.run.list.is_empty() => t!("terminal-run-add").to_owned(),
+                RunButton::Start if app.run_config_running() => {
+                    with_key(t!("terminal-run-again"), Some(Action::RunConfiguration))
+                }
+                RunButton::Start => {
+                    with_key(t!("cmd-run-configuration"), Some(Action::RunConfiguration))
+                }
+                RunButton::Stop => with_key(
+                    t!("cmd-stop-configuration"),
+                    Some(Action::StopConfiguration),
+                ),
+            };
+            Some((rect, label))
+        }
         Hover::Status(item @ crate::app::StatusItem::Debug) => {
             let rect = app.hits.status.iter().find(|(_, i)| *i == item)?.0;
             let label = app.debug_name().map_or_else(

@@ -545,7 +545,7 @@ fn selecting_a_log_range_across_branches_merges_its_changes() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// Git 日志左侧竖栏渲染全部 10 个按钮，支持一键定位 HEAD 及全部展开/折叠分支树。
+/// Git 日志左侧竖栏渲染全部 11 个按钮，支持一键定位 HEAD 及全部展开/折叠分支树。
 #[test]
 fn log_left_rail_locates_head_and_folds_branch_tree() {
     use crate::app::git::log::LogTarget;
@@ -561,6 +561,7 @@ fn log_left_rail_locates_head_and_folds_branch_tree() {
     for target in [
         LogTarget::Refresh,
         LogTarget::Fetch,
+        LogTarget::Cleanup,
         LogTarget::CompareWorktree,
         LogTarget::CherryPick,
         LogTarget::Columns,

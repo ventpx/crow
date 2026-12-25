@@ -1,4 +1,4 @@
-//! 运行配置的测试：终端面板标签栏的按钮、运行和替换标签、重新运行、停止、菜单、确认、快捷键，
+//! 运行配置的测试：状态栏的按钮、运行和替换标签、重新运行、停止、菜单、确认、快捷键，
 //! 以及现场不恢复其标签。
 
 use super::*;
@@ -221,53 +221,5 @@ fn typing_in_a_maximized_debug_panel_leaves_the_document_alone() {
     let text = app.editor.active().unwrap().text();
     assert_eq!(text.rope().unwrap().to_string(), "a = 1\n");
 
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-/// 竖向终端标签模式下，顶栏左侧的辅助标签（搜索、调试等）不得与运行配置按钮重叠。
-#[test]
-fn vertical_terminal_run_buttons_do_not_overlap_aux_tabs() {
-    use crate::app::terminal::HeaderHit;
-
-    let (mut app, dir) = app_with_configs("run-vertical-aux-no-overlap");
-    app.config.terminal_vertical_tabs = Some(true);
-    app.config.debug_enabled = Some(true);
-    let _term = show_terminal(&mut app, "$ ");
-    app.show_debug_tab();
-    app.debug.panel.in_panel = false;
-    app.activate_terminal_tab(0);
-    app.relayout();
-    paint(&mut app);
-
-    let hit_x = |pred: fn(HeaderHit) -> bool, right: bool| {
-        app.hits
-            .terminal
-            .iter()
-            .filter_map(|&(rect, hit)| {
-                pred(hit).then_some(if right { rect.right() } else { rect.x })
-            })
-            .reduce(if right { f32::max } else { f32::min })
-    };
-    let aux_right = hit_x(|h| matches!(h, HeaderHit::AuxTab(_)), true).expect("aux tab hit");
-    let run_left = hit_x(|h| matches!(h, HeaderHit::Run(_)), false).expect("run button hit");
-    let run_right = hit_x(|h| matches!(h, HeaderHit::Run(_)), true).expect("run button hit");
-    let tools_left = hit_x(
-        |h| {
-            matches!(
-                h,
-                HeaderHit::Split(_)
-                    | HeaderHit::Editor
-                    | HeaderHit::Maximize
-                    | HeaderHit::Position
-                    | HeaderHit::Hide
-            )
-        },
-        false,
-    )
-    .expect("right tool hit");
-    assert!(
-        run_left >= aux_right && run_right <= tools_left,
-        "run controls ({run_left}..{run_right}) overlap aux ({aux_right}) or tools ({tools_left})"
-    );
     std::fs::remove_dir_all(dir).unwrap();
 }

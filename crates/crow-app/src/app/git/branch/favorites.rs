@@ -34,6 +34,7 @@ impl App {
         let Some(root) = self.git.root.clone() else {
             return;
         };
+        self.git.auto_fetch.cancel_cleanup();
         let key = (remote, name);
         self.update_state(move |state| {
             let list = state.favorite_branches.entry(root.clone()).or_default();

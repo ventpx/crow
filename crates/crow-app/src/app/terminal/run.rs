@@ -1,4 +1,4 @@
-//! 项目的运行配置（`.crow/run.json`）：在终端面板的标签栏上选择、运行、重新运行和停止，输出显示在
+//! 项目的运行配置（`.crow/run.json`）：在状态栏上选择、运行、重新运行和停止，输出显示在
 //! 终端标签中。
 //!
 //! 每个配置最多对应一个标签：再次运行时新标签替换旧标签。程序退出后标签保留，便于查看输出；运行
@@ -19,11 +19,11 @@ use crow_config::{
 use crow_i18n::t;
 use crow_pty::protocol::ToHelper;
 
+use super::TermTab;
 use super::helper::{Integration, Launch, default_shell_applies, environment, launch, os_bytes};
-use super::{HeaderHit, TermTab};
 use crate::app::NoticeKind;
+use crate::app::StatusItem;
 use crate::app::debug::DebugEntry;
-use crate::app::input::context_menu::menu_below;
 use crate::app::input::context_menu::{MenuButton, MenuTarget};
 use crate::app::lifecycle::alert::AlertButton;
 use crate::app::{App, UserEvent};
@@ -39,7 +39,7 @@ pub(in crate::app) use plugin::{PluginCommandContext, background_process};
 /// 传给辅助进程的环境变量，每项是（键，值）。
 type Env = Vec<(Vec<u8>, Vec<u8>)>;
 
-/// 终端面板标签栏上运行配置的三个按钮。
+/// 状态栏上运行配置的三个按钮。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RunButton {
     /// 配置名和下拉箭头。
@@ -1109,13 +1109,13 @@ impl App {
     pub(crate) fn press_run_button(&mut self, button: RunButton) {
         match button {
             RunButton::Menu => self.reload_run_configs_then(|app| {
-                let hit = HeaderHit::Run(RunButton::Menu);
-                let menu = app.hits.terminal.iter().find(|(_, h)| *h == hit);
+                let hit = StatusItem::Run(RunButton::Menu);
+                let menu = app.hits.status.iter().find(|(_, h)| *h == hit);
                 let Some(&(menu, _)) = menu else {
                     return;
                 };
-                let at = menu_below(menu);
-                app.open_button_menu(MenuButton::RunConfigs, MenuTarget::RunConfigs, at);
+                let at = (menu.x, menu.y);
+                app.open_button_menu(MenuButton::Status(hit), MenuTarget::RunConfigs, at);
             }),
             RunButton::Start => self.run_current_config(),
             RunButton::Stop => self.stop_current_config(),

@@ -333,6 +333,8 @@ impl Action {
             GitNewWorktree => t!("cmd-git-new-worktree"),
             GitSwitchBranch => t!("cmd-git-switch-branch"),
             GitNewBranch => t!("cmd-git-new-branch"),
+            GitCleanupBranches => t!("cmd-git-cleanup-branches"),
+            GitCleanupRules => t!("cmd-git-cleanup-rules"),
             GitMergeBranch => t!("cmd-git-merge-branch"),
             GitFetch => t!("cmd-git-fetch"),
             GitPull => t!("cmd-git-pull"),

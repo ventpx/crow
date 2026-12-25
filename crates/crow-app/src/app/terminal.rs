@@ -168,8 +168,6 @@ pub(crate) enum HeaderHit {
     Panel,
     /// 拆分当前的终端（见 `App::split_terminal`）。
     Split(Axis),
-    /// 运行配置的按钮。
-    Run(run::RunButton),
     /// 查找条的一部分。
     Find(FindPart),
 }

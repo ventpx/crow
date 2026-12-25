@@ -191,11 +191,11 @@ impl Hover {
                         | terminal::HeaderHit::Split(_)
                         | terminal::HeaderHit::ShellMenu
                         | terminal::HeaderHit::Find(_)
-                        | terminal::HeaderHit::Hide
-                        | terminal::HeaderHit::Run(_),
+                        | terminal::HeaderHit::Hide,
                 )
                 | Hover::Status(
                     StatusItem::Position
+                        | StatusItem::Run(_)
                         | StatusItem::Debug
                         | StatusItem::Lsp
                         | StatusItem::PluginPanel(_)
@@ -286,6 +286,7 @@ impl Hover {
                         | git::log::LogTarget::ToggleMessage
                         | git::log::LogTarget::Refresh
                         | git::log::LogTarget::Fetch
+                        | git::log::LogTarget::Cleanup
                         | git::log::LogTarget::CompareWorktree
                         | git::log::LogTarget::CherryPick
                         | git::log::LogTarget::LocateHead

@@ -1109,3 +1109,22 @@ git-generate-prompt-failed = Cannot access the commit message prompt: { $error }
 
 git-log-repositories-all = All repositories
 git-log-repositories-count = { $count } repositories
+
+git-cleanup-changed = Branch or worktree state changed. Review again.
+git-cleanup-mapping = Cleanup requires a standard remote branch mapping.
+git-cleanup-missing = Missing target { $name }. Check cleanup rules.
+git-cleanup-scan = Review branches and worktrees
+git-cleanup-empty = No eligible local branches or worktrees.
+git-cleanup-preview = { $repo } · Suggested branches and worktrees to remove
+git-cleanup-rules = { $repo } · Select mainlines (none uses remote HEAD)
+git-cleanup-all = Require all selected mainlines instead of any one
+git-cleanup-auto = Auto Fetch: delete merged local branches with deleted upstreams
+git-cleanup-select = Select all ({ $count } selected)
+git-cleanup-local = Selected directories will be deleted. Keeping a worktree also keeps its branch.
+git-cleanup-delete = Clean up
+git-cleanup-done = { $repo } · Removed { $count } items
+git-cleanup-auto-trees = Auto Fetch: remove clean worktree directories under the same rules
+git-cleanup-tree = Worktree directory · { $name }
+git-cleanup-branch = Local branch · { $name }
+git-cleanup-saving = Checking…
+git-cleanup-no-refs = Fetch remote branches before selecting mainlines.

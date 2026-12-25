@@ -16,6 +16,66 @@ fn picker_repo(name: &str, dark: bool) -> Option<(App, PathBuf)> {
     Some((app, root))
 }
 
+#[test]
+fn cleanup_rules_preview_cancel_and_confirm() {
+    use crow_layout::DialogPart;
+    let Some((mut app, root)) = picker_repo("git-cleanup-preview", false) else {
+        return;
+    };
+    let remote = root.join(".git/remote.git");
+    git_in(
+        &root,
+        &["init", "--bare", "-b", "main", remote.to_str().unwrap()],
+    );
+    git_in(
+        &root,
+        &["remote", "add", "origin", remote.to_str().unwrap()],
+    );
+    git_in(&root, &["push", "-u", "origin", "main", "feature/login"]);
+    git_in(&root, &["push", "origin", "--delete", "feature/login"]);
+    app.git_refresh();
+    app.run_action(Action::GitCleanupRules);
+    paint(&mut app);
+    let press = |app: &mut App, part| {
+        app.overlays.form_dialog.as_mut().unwrap().focus = part;
+        app.form_activate();
+    };
+    let dialog = app.overlays.form_dialog.as_ref().unwrap();
+    assert!(!dialog.track && !dialog.new_window);
+    press(&mut app, DialogPart::PushRepo(0));
+    press(&mut app, DialogPart::NewWindow);
+    press(&mut app, DialogPart::Confirm);
+    let rule = app.state.branch_cleanup.get(&root).unwrap();
+    assert_eq!(rule.targets, ["origin/main"]);
+    assert!(rule.automatic_worktrees && !rule.automatic);
+    app.run_action(Action::GitCleanupBranches);
+    paint(&mut app);
+    press(&mut app, DialogPart::Copy);
+    assert!(
+        !app.form_plan(app.overlays.form_dialog.as_ref().unwrap())
+            .enabled
+    );
+    press(&mut app, DialogPart::Cancel);
+    assert!(app.git.branches.iter().any(|b| b.name == "feature/login"));
+    app.run_action(Action::GitCleanupBranches);
+    press(&mut app, DialogPart::Confirm);
+    app.git_refresh();
+    assert!(app.overlays.form_dialog.is_none());
+    assert!(!app.git.branches.iter().any(|b| b.name == "feature/login"));
+
+    git_in(&root, &["push", "-u", "origin", "fix/one"]);
+    git_in(&remote, &["branch", "-d", "fix/one"]);
+    app.run_action(Action::GitCleanupRules);
+    press(&mut app, DialogPart::Track);
+    press(&mut app, DialogPart::Confirm);
+    app.config.git_auto_fetch = Some(true);
+    app.auto_fetch_tick(std::time::Instant::now() + std::time::Duration::from_secs(360));
+    app.git_refresh();
+    assert!(!app.git.branches.iter().any(|b| b.name == "fix/one"));
+    assert!(app.git.branches.iter().any(|b| b.name == "feature/search"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// 只有未跟踪的文件阻止切换：选分支时不询问，切换后文件内容在储藏里，并提示无法应用。
 #[test]
 fn an_untracked_file_in_the_way_is_stashed_and_reported() {

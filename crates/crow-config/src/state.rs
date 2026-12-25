@@ -99,6 +99,51 @@ impl LspState {
     }
 }
 
+/// 用户为单个仓库保存的本地分支清理规则。空主线列表跟随远端 HEAD。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BranchCleanup {
+    /// 带远端名的主线，例如 origin/main、origin/refeact/pad。
+    pub targets: Vec<String>,
+    /// 要求每条主线都包含该分支的提交。
+    pub require_all: bool,
+    /// 在本仓库成功自动获取后执行。
+    pub automatic: bool,
+    /// 自动移除已完成且干净的附属工作树。
+    pub automatic_worktrees: bool,
+}
+
+impl BranchCleanup {
+    fn parse(value: &Json) -> Option<Self> {
+        let targets = value
+            .get("targets")?
+            .as_array()?
+            .iter()
+            .map(|v| v.as_str().filter(|s| !s.is_empty()).map(str::to_owned))
+            .collect::<Option<Vec<_>>>()?;
+        Some(Self {
+            targets,
+            require_all: value.get("requireAll")?.as_bool()?,
+            automatic: value.get("automatic")?.as_bool()?,
+            automatic_worktrees: value.get("automaticWorktrees")?.as_bool()?,
+        })
+    }
+
+    fn json(&self) -> Json {
+        Json::Object(BTreeMap::from([
+            (
+                "targets".into(),
+                Json::Array(self.targets.iter().cloned().map(Json::String).collect()),
+            ),
+            ("requireAll".into(), Json::Bool(self.require_all)),
+            ("automatic".into(), Json::Bool(self.automatic)),
+            (
+                "automaticWorktrees".into(),
+                Json::Bool(self.automatic_worktrees),
+            ),
+        ]))
+    }
+}
+
 /// 由程序维护的运行状态：最近目录、各目录的现场和项目工具选择。
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct State {
@@ -171,6 +216,8 @@ pub struct State {
     /// 各仓库收藏的 Git 分支：键为仓库根目录，值为 `(是否远程, 分支名)` 列表；所有窗口共用，
     /// 下次启动沿用。
     pub favorite_branches: BTreeMap<PathBuf, Vec<(bool, String)>>,
+    /// 按仓库根目录记录，只由用户在本机开启。
+    pub branch_cleanup: BTreeMap<PathBuf, BranchCleanup>,
     /// 各仓库的自定义本地变更列表与勾选式提交下的勾选状态；键为仓库根目录，仅保存在本机。
     pub changelists: BTreeMap<PathBuf, RepoChangelists>,
     /// PDF 预览是否隐藏页面缩略图栏；默认显示。所有窗口共用，下次启动沿用。
@@ -700,6 +747,15 @@ impl State {
             }
         }
         state.favorite_branches = favorite_branches(root.get("favoriteBranches"));
+        if let Some(repos) = root.get("branchCleanup").and_then(Json::as_object) {
+            for (repo, value) in repos {
+                if !repo.is_empty()
+                    && let Some(rule) = BranchCleanup::parse(value)
+                {
+                    state.branch_cleanup.insert(PathBuf::from(repo), rule);
+                }
+            }
+        }
         state.changelists = changelists::read_changelists(root.get("changelists"));
 
         // 旧格式只记单个 `session`，即上次退出时的目录。
@@ -832,6 +888,14 @@ impl State {
                 "signOffRepos",
                 Json::Array(self.sign_off_repos.iter().map(path).collect()),
             ));
+        }
+        if !self.branch_cleanup.is_empty() {
+            let rules = self
+                .branch_cleanup
+                .iter()
+                .map(|(root, rule)| (root.to_string_lossy().into_owned(), rule.json()))
+                .collect();
+            fields.push(("branchCleanup", Json::Object(rules)));
         }
         if !self.favorite_branches.is_empty() {
             let repos: BTreeMap<String, Json> = (self.favorite_branches.iter())

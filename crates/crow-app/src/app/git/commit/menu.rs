@@ -95,6 +95,8 @@ impl App {
         let branches = vec![
             item(Action::GitSwitchBranch),
             item(Action::GitNewBranch),
+            item(Action::GitCleanupBranches),
+            item(Action::GitCleanupRules),
             item(Action::GitGoToRevision),
         ];
         let mut worktrees = vec![item(Action::GitNewWorktree)];

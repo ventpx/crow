@@ -470,6 +470,10 @@ pub enum Action {
     GitNewBranch,
     /// 选择一个分支合并到当前分支。
     GitMergeBranch,
+    /// 预览并清理已合并的本地分支和工作树。
+    GitCleanupBranches,
+    /// 为当前仓库选择清理主线和自动执行方式。
+    GitCleanupRules,
     /// 获取远程仓库的更新。
     GitFetch,
     /// 拉取当前分支的上游。

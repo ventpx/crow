@@ -133,6 +133,8 @@ pub enum LogTarget {
     Refresh,
     /// 左侧竖栏：「获取」。
     Fetch,
+    /// 预览可清理的本地分支和工作树。
+    Cleanup,
     /// 左侧竖栏：「与本地工作区比较」（选中提交时可用）。
     CompareWorktree,
     /// 左侧竖栏：「拣选」（选中提交且空闲时可用）。
@@ -877,6 +879,11 @@ impl App {
                 let rows = self.log_file_layout();
                 if let Some(LogFileRow::Dir { dir, .. }) = rows.get(row) {
                     self.toggle_log_details_dir(row, dir);
+                }
+            }
+            LogTarget::Cleanup => {
+                if !self.git.remotes.is_empty() && self.git.branch.running.is_none() {
+                    self.preview_branch_cleanup();
                 }
             }
             LogTarget::Fetch => {

@@ -498,6 +498,7 @@ fn draw_rail(
         &[
             LogTarget::Refresh,
             LogTarget::Fetch,
+            LogTarget::Cleanup,
             LogTarget::CompareWorktree,
             LogTarget::CherryPick,
             LogTarget::Columns,
@@ -525,7 +526,7 @@ fn draw_rail(
             let visible = rect.intersect(clip);
             if visible.h > 0.0 {
                 let enabled = match target {
-                    LogTarget::Fetch => can_fetch,
+                    LogTarget::Fetch | LogTarget::Cleanup => can_fetch,
                     LogTarget::CompareWorktree => can_compare,
                     LogTarget::CherryPick => can_cherry_pick,
                     LogTarget::BranchesExpandAll | LogTarget::BranchesCollapseAll => branches_on,
@@ -553,6 +554,7 @@ fn draw_rail(
                     }
                     LogTarget::Refresh => icons::refresh(frame, c, ink, clip),
                     LogTarget::Fetch => icons::download(frame, c, ink, clip),
+                    LogTarget::Cleanup => icons::trash(frame, c, ink, clip),
                     LogTarget::CompareWorktree => icons::compare(frame, c, ink, clip),
                     LogTarget::CherryPick => {
                         icons::framed(frame, icons::Icon::Cherry, c, ink, clip)

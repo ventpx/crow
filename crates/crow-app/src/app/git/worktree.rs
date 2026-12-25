@@ -491,6 +491,7 @@ impl App {
             | Then::ConfirmForcePush(_)
             | Then::ConfirmForceDelete(..)
             | Then::RebasePlan(_)
+            | Then::Cleanup(_)
             | Then::History(_)
             | Then::Warn(_)
             | Then::RenamedBranch(..) => return,

@@ -118,8 +118,6 @@ pub enum MenuButton {
     NewTab,
     /// 查找条或全局搜索的搜索历史下拉按钮（`true` 为全局搜索）。
     SearchHistory(bool),
-    /// 终端面板标签栏上的运行配置名。
-    RunConfigs,
     /// 调试面板工具栏上的调试配置名。
     DebugConfigs,
     /// 终端面板标签栏上「+」右边选 shell 的按钮。

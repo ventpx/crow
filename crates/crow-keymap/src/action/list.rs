@@ -315,6 +315,8 @@ pub const ACTIONS: &[Action] = {
         GitSwitchBranch,
         GitNewBranch,
         GitMergeBranch,
+        GitCleanupBranches,
+        GitCleanupRules,
         GitFetch,
         GitPull,
         GitPullRebase,

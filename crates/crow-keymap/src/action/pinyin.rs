@@ -362,6 +362,10 @@ impl Action {
             GitNewWorktree => "gitxinjiangongzuoshu gitxjgzs xinjiangongzuoshu xjgzs",
             GitSwitchBranch => "gitqiehuanfenzhi gitqhfz qiehuanfenzhi qhfz",
             GitNewBranch => "gitxinjianfenzhi gitxjfz xinjianfenzhi xjfz",
+            GitCleanupBranches => {
+                "gitqingliyihebingfenzhi gitqlfz qinglifenzhi qlfz qingligongzuoshu qlgzs"
+            }
+            GitCleanupRules => "gitfenzhiqingliguize gitfzqlgz qingliguize qlgz",
             GitMergeBranch => "githebingfenzhi githbfz hebingfenzhi hbfz",
             GitFetch => "githuoqu githq huoqu hq",
             GitPull => "gitlaqu gitlq laqu lq",

@@ -306,6 +306,8 @@ impl Action {
             | GitSwitchBranch
             | GitNewBranch
             | GitMergeBranch
+            | GitCleanupBranches
+            | GitCleanupRules
             | GitFetch
             | GitPull
             | GitPullRebase
@@ -423,6 +425,8 @@ impl Action {
             | Action::GitSwitchBranch
             | Action::GitNewBranch
             | Action::GitMergeBranch
+            | Action::GitCleanupBranches
+            | Action::GitCleanupRules
             | Action::GitFetch
             | Action::GitPull
             | Action::GitPullRebase

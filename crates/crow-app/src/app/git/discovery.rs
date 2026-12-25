@@ -576,6 +576,7 @@ impl App {
         if root == self.git.root {
             return;
         }
+        self.git.auto_fetch.cancel_cleanup();
         self.close_git_repository_overlays();
         // 未完成的提交信息按位置保存，切换回来时恢复。多仓库时列表里的各个仓库共用一条提交信息、
         // 各文件的勾选也仍然留着：在列表里点另一个仓库只换当前仓库，不换要提交的内容。

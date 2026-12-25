@@ -140,25 +140,6 @@ pub(super) fn header_tip(app: &App, hit: HeaderHit) -> Option<(Rect, String)> {
                 ),
             ))
         }
-        hit @ HeaderHit::Run(button) => {
-            use crate::app::terminal::run::RunButton;
-            let rect = app.terminal_hovered_hit(hit)?;
-            let label = match button {
-                RunButton::Menu => t!("terminal-run-select").to_owned(),
-                RunButton::Start if app.run.list.is_empty() => t!("terminal-run-add").to_owned(),
-                RunButton::Start if app.run_config_running() => {
-                    with_key(t!("terminal-run-again"), Some(Action::RunConfiguration))
-                }
-                RunButton::Start => {
-                    with_key(t!("cmd-run-configuration"), Some(Action::RunConfiguration))
-                }
-                RunButton::Stop => with_key(
-                    t!("cmd-stop-configuration"),
-                    Some(Action::StopConfiguration),
-                ),
-            };
-            Some((rect, label))
-        }
         _ => None,
     }
 }

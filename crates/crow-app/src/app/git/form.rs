@@ -65,6 +65,8 @@ pub(crate) enum FormKind {
     ForwardPort(crow_backend::Target),
     /// 推送或拉取：远程、分支、会送出或带来的提交；推送可一并推送标签，拉取可选变基。
     Transfer(Box<TransferForm>),
+    /// 预览清理范围或修改仓库的清理规则。
+    Cleanup(Box<super::cleanup::CleanupForm>),
 }
 
 impl FormKind {
@@ -80,6 +82,7 @@ impl FormKind {
                 | Self::CompareRevision { .. }
                 | Self::Rebase(..)
                 | Self::Transfer(..)
+                | Self::Cleanup(_)
         )
     }
 }
@@ -177,6 +180,7 @@ impl FormKind {
             | FormKind::PluginGit(_)
             | FormKind::NewPlugin { .. }
             | FormKind::Transfer(_)
+            | FormKind::Cleanup(_)
             | FormKind::Rebase(_) => None,
         }
     }
@@ -566,6 +570,23 @@ impl App {
                     };
                 DialogLayout::compute(window, false, options)
             }
+            Some(FormKind::Cleanup(form)) => {
+                let lines = vec![usize::from(form.plan.is_some()); form.rows.len()];
+                if form.plan.is_some() {
+                    let mut layout = DialogLayout::multi_push(window, &lines, form.scroll);
+                    layout
+                        .options
+                        .retain(|(part, _)| *part != DialogPart::Track);
+                    layout
+                } else {
+                    DialogLayout::check_list(
+                        window,
+                        &lines,
+                        form.scroll,
+                        &[DialogPart::Copy, DialogPart::Track, DialogPart::NewWindow],
+                    )
+                }
+            }
             // 勾选项借用已有的部件：推送时 `Copy` 是「推送标签」，`Track` 是「强制推送」，
             // `NewWindow` 是「不再询问」，拉取时 `Copy` 是「变基」。推送到某个提交为止总要确认，
             // 没有「不再询问」。
@@ -640,6 +661,16 @@ impl App {
             FormKind::Tag { .. } => self.tag_plan(dialog.name.text()),
             FormKind::Connect => self.connect_plan(dialog),
             FormKind::ForwardPort(_) => self.forward_port_plan(dialog),
+            FormKind::Cleanup(form) => FormPlan {
+                confirm: if form.plan.is_some() {
+                    t!("git-cleanup-delete")
+                } else {
+                    t!("common-save")
+                },
+                enabled: self.git.branch.running.is_none()
+                    && (form.plan.is_none() || form.selected() > 0),
+                ..Default::default()
+            },
             FormKind::Transfer(form) => self.transfer_plan(dialog, form),
             FormKind::GoToRevision | FormKind::CompareRevision { .. } => {
                 let revision = dialog.name.text().trim();
@@ -991,6 +1022,9 @@ impl App {
             | FormKind::RenameGroup(_)
             | FormKind::AddRepository => {}
             FormKind::Clone(_) => self.submit_clone(),
+            FormKind::Cleanup(form) => {
+                self.submit_cleanup(*form, dialog.copy, dialog.track, dialog.new_window)
+            }
             FormKind::Transfer(form) if form.is_multi_push() => {
                 let checked: Vec<PushRepoEntry> =
                     form.repos.into_iter().filter(|repo| repo.checked).collect();
@@ -1050,7 +1084,8 @@ impl App {
         match error {
             Some(e) => {
                 dialog.error = Some(e.to_owned());
-                dialog.focus = if matches!(&dialog.kind, FormKind::Transfer(f) if f.is_multi_push())
+                dialog.focus = if matches!(dialog.kind, FormKind::Cleanup(_))
+                    || matches!(&dialog.kind, FormKind::Transfer(f) if f.is_multi_push())
                 {
                     DialogPart::Confirm
                 } else {
@@ -1162,11 +1197,13 @@ impl App {
     /// 多仓库推送的列表滚动 `dy`（逻辑像素，向下为正），其他对话框不处理。
     pub(in crate::app) fn scroll_push_list(&mut self, dy: f32) {
         let max = self.dialog_layout().list_overflow;
-        if let Some(dialog) = &mut self.overlays.form_dialog
-            && let FormKind::Transfer(form) = &mut dialog.kind
-            && form.is_multi_push()
-        {
-            form.scroll = (form.scroll.min(max) + dy).clamp(0.0, max);
+        if let Some(dialog) = &mut self.overlays.form_dialog {
+            let scroll = match &mut dialog.kind {
+                FormKind::Transfer(form) if form.is_multi_push() => &mut form.scroll,
+                FormKind::Cleanup(form) => &mut form.scroll,
+                _ => return,
+            };
+            *scroll = (scroll.min(max) + dy).clamp(0.0, max);
             let (x, y) = self.mouse();
             self.hover_form_dialog(x, y);
             self.request_redraw();
@@ -1291,6 +1328,16 @@ impl App {
 
     /// 执行点击（或以键盘激活）对话框中 `part` 的操作。
     fn press_form_part(&mut self, part: DialogPart) {
+        if let Some(dialog) = &mut self.overlays.form_dialog
+            && let FormKind::Cleanup(form) = &mut dialog.kind
+            && (matches!(part, DialogPart::PushRepo(_))
+                || (part == DialogPart::Copy && form.plan.is_some()))
+        {
+            form.toggle(part);
+            dialog.error = None;
+            self.request_redraw();
+            return;
+        }
         let shown = self
             .overlays
             .form_dialog

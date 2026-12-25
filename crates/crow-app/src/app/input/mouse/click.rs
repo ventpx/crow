@@ -925,10 +925,6 @@ impl App {
             Target::TerminalHeader(crate::app::terminal::HeaderHit::Find(part)) => {
                 self.press_terminal_find(part);
             }
-            // 运行配置的按钮不移动焦点，不打断正在进行的编辑。
-            Target::TerminalHeader(crate::app::terminal::HeaderHit::Run(button)) => {
-                self.press_run_button(button);
-            }
             Target::TerminalHeader(hit) => {
                 use crate::app::terminal::HeaderHit;
                 let terminal_focus = !matches!(
@@ -996,7 +992,7 @@ impl App {
                     HeaderHit::Hide => self.collapse_terminal_dock(),
                     HeaderHit::Editor => self.move_terminal_to_editor(),
                     HeaderHit::Panel => self.move_terminal_to_panel(),
-                    HeaderHit::Run(_) | HeaderHit::Find(_) => {}
+                    HeaderHit::Find(_) => {}
                 }
             }
             Target::TerminalGroupSplit(index) if self.click_count(x, y) >= 2 => {

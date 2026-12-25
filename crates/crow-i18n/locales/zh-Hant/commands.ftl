@@ -539,3 +539,6 @@ cmd-edit-project-snippets = 編輯專案程式碼片段
 completion-kind-snippet = 程式碼片段
 cmd-split-terminal-right = 向右拆分終端機
 cmd-split-terminal-down = 向下拆分終端機
+
+cmd-git-cleanup-branches = Git：清理已合併的本機分支和工作樹…
+cmd-git-cleanup-rules = Git：設定分支和工作樹清理規則…

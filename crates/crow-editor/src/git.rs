@@ -11,6 +11,7 @@ pub mod recent;
 
 mod blame;
 mod branch;
+mod cleanup;
 mod commit;
 mod contents;
 mod ignore_rules;
@@ -27,6 +28,7 @@ pub use blame::{
     Blame, BlameCommit, BlameFile, BlameOrigin, BlamePatch, BlamePreview, BlameSource, BlameVersion,
 };
 pub use branch::BranchDeleted;
+pub use cleanup::{CleanupCandidate, CleanupPlan, CleanupProtection};
 pub use commit::RecentHistory;
 pub use contents::{SubmoduleCommits, VersionContent};
 pub use ignore_rules::{IgnoreFile, add_ignore_rule};

@@ -474,6 +474,7 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
     let animate = app.animate_status();
     let mut motion = std::mem::take(&mut app.status.motion);
 
+    app.note_stop_button();
     let doc = app.editor.active();
     // 无法显示文本的文件没有光标、编码等信息；仍在读取中的文件这些信息也尚不可用。
     // 「未提交的更改」标签下面是一个空文档，没有光标、编码和语言可说。
@@ -654,6 +655,17 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
 
     // 窄窗口下先收起插件项，为 Crow 自身的状态项保留空间。
     let mut builtin_reserve = CRUMB_PAD;
+    let show_run = app.terminal_enabled() && app.editor.root().is_some();
+    if show_run {
+        let slots = if app.run.current().is_none() {
+            1.0
+        } else if app.run_config_running() {
+            3.0
+        } else {
+            2.0
+        };
+        builtin_reserve += slots * (ICON_BUTTON_W + ITEM_GAP);
+    }
     if let Some((label, ..)) = super::terminal::debug_status_badge(app) {
         builtin_reserve +=
             frame.measure(Font::ui(small), &label) + super::terminal::STATUS_CHROME + 6.0;
@@ -754,6 +766,10 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
             &mut status_hits,
         );
         right = start - (start - right) * share;
+    }
+
+    if show_run {
+        draw_run_buttons(app, frame, bar, &mut right, &mut status_hits);
     }
 
     // 图片、SVG 预览：依次显示图片大小（像素）、文件大小、格式，以及 SVG 中未能绘制的特性。
@@ -1028,6 +1044,82 @@ fn icon_slot_min(bar: Rect, right: &mut f32, share: f32, min_x: f32) -> Option<(
     }
     *right -= (w + ITEM_GAP) * share;
     Some((pill, (x + w / 2.0, bar.y + bar.h / 2.0)))
+}
+
+/// 运行配置紧靠工作树左侧。宽度不足时只显示菜单箭头。
+fn draw_run_buttons(
+    app: &App,
+    frame: &mut Frame<'_>,
+    bar: Rect,
+    right: &mut f32,
+    hits: &mut Vec<(Rect, StatusItem)>,
+) {
+    use crate::app::terminal::run::RunButton;
+    let p = &*app.palette;
+    let hovered = |button| app.pointer.hover == Hover::Status(StatusItem::Run(button));
+    let config = app.run.current();
+    let running = app.run_config_running();
+    let share = app.terminal.strip.stop_share(running);
+    let mut end = *right + CRUMB_PAD;
+    let stop = (running || share > 0.0)
+        .then(|| icon_slot(bar, &mut end, 1.0))
+        .flatten();
+    let Some((start, center)) = icon_slot(bar, &mut end, 1.0) else {
+        return;
+    };
+    if config.is_some() && end - ICON_BUTTON_W < bar.x + MIN_RIGHT_X {
+        return;
+    }
+    if let Some((stop, center)) = stop {
+        frame.with_opacity(share, |frame| {
+            Button::new(stop, running && hovered(RunButton::Stop)).tool(frame, p, bar);
+            icons::stop(frame, center, p.error, bar);
+        });
+        if running {
+            hits.push((stop, StatusItem::Run(RunButton::Stop)));
+        }
+    }
+    let color = Button::new(start, hovered(RunButton::Start)).tool(frame, p, bar);
+    if running {
+        icons::refresh(frame, center, p.git_added, bar);
+    } else {
+        icons::play(
+            frame,
+            center,
+            if config.is_some() { p.git_added } else { color },
+            bar,
+        );
+    }
+    hits.push((start, StatusItem::Run(RunButton::Start)));
+
+    if let Some(config) = config {
+        let label = app.run.label(config);
+        let size = app.fonts.ui_small;
+        let width = frame.measure(Font::ui(size), &label).ceil().min(104.0);
+        let available = end - bar.x - MIN_RIGHT_X;
+        let w = if width + 24.0 <= available {
+            width + 24.0
+        } else {
+            ICON_BUTTON_W
+        };
+        let menu = Rect::new(end - w, start.y, w, start.h);
+        let item = StatusItem::Run(RunButton::Menu);
+        let open = app.overlays.menu_button == Some(MenuButton::Status(item));
+        let color = Button::new(menu, hovered(RunButton::Menu))
+            .selected(open)
+            .tool(frame, p, bar);
+        let arrow_x = if w > ICON_BUTTON_W {
+            let name = ellipsize(frame, &label, size, width);
+            ui_text_small(frame, app, menu.x + CRUMB_PAD, menu, &name, color, menu);
+            end - 10.0
+        } else {
+            end - w / 2.0
+        };
+        icons::chevron(frame, (arrow_x, center.1), 7.0, Direction::Up, color, menu);
+        hits.push((menu, item));
+        end = menu.x - ITEM_GAP;
+    }
+    *right = end - CRUMB_PAD;
 }
 
 /// 调试会话进行中或正在构建时，在状态栏绘制紧凑的状态胶囊；点击重新呼出调试面板。

@@ -898,3 +898,22 @@ git-generate-prompt-failed = 无法访问提交信息提示词：{ $error }
 
 git-log-repositories-all = 全部仓库
 git-log-repositories-count = { $count } 个仓库
+
+git-cleanup-changed = 分支或工作树状态变化，请重新预览。
+git-cleanup-mapping = 清理仅支持标准的远端分支映射。
+git-cleanup-missing = 主线「{ $name }」不存在，请检查清理规则。
+git-cleanup-scan = 检查分支和工作树
+git-cleanup-empty = 没有符合清理规则的本地分支或工作树。
+git-cleanup-preview = { $repo } · 建议清理的本地分支和工作树
+git-cleanup-rules = { $repo } · 选择主线，留空使用远端默认分支
+git-cleanup-all = 必须合入全部所选主线，取消勾选则合入任一即可
+git-cleanup-auto = 定时获取成功后自动删除已合并且上游已删除的本地分支
+git-cleanup-select = 全选（已选 { $count } 项）
+git-cleanup-local = 勾选的工作树目录将被删除。取消勾选目录会同时保留对应分支。
+git-cleanup-delete = 确认清理
+git-cleanup-done = { $repo } · 已清理 { $count } 项
+git-cleanup-auto-trees = 定时获取成功后自动移除符合上述条件的干净工作树目录
+git-cleanup-tree = 工作树目录 · { $name }
+git-cleanup-branch = 本地分支 · { $name }
+git-cleanup-saving = 正在复核…
+git-cleanup-no-refs = 请先获取远端分支，或留空使用默认主线。

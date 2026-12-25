@@ -351,6 +351,29 @@ fn plugin_inputs_round_trip_and_limit_to_fifty_projects() {
 }
 
 #[test]
+fn branch_cleanup_round_trip_and_invalid_rules_stay_off() {
+    let mut state = State::default();
+    let rule = BranchCleanup {
+        targets: vec![
+            "origin/main".into(),
+            "origin/refeact/pad".into(),
+            "origin/release/1".into(),
+        ],
+        require_all: true,
+        automatic: true,
+        automatic_worktrees: true,
+    };
+    state.branch_cleanup.insert("/project".into(), rule);
+    assert_eq!(
+        State::parse(&state.to_json()).branch_cleanup,
+        state.branch_cleanup
+    );
+    let broken = r#"{"branchCleanup":{"repo":{"targets":["origin/main",0],"automatic":true,"automaticWorktrees":true,"requireAll":true}}}"#;
+    assert!(State::parse(broken).branch_cleanup.is_empty());
+    assert!(!BranchCleanup::default().automatic);
+}
+
+#[test]
 fn favorite_branches_round_trip_per_repository() {
     let mut state = State::default();
     state.favorite_branches.insert(

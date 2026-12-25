@@ -119,8 +119,9 @@ fn draw_card(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
     let transfer = matches!(dialog.kind, FormKind::Transfer(_));
     let pull = matches!(&dialog.kind, FormKind::Transfer(f) if f.direction == Direction::Pull);
     let (title, labels, placeholder) = match &dialog.kind {
+        FormKind::Cleanup(_) => return draw_branch_list(app, frame, layout),
         FormKind::Transfer(form) if form.is_multi_push() => {
-            return draw_multi_push(app, frame, layout);
+            return draw_branch_list(app, frame, layout);
         }
         FormKind::Transfer(form) => {
             let branch = form.branch.as_str();
@@ -337,16 +338,24 @@ fn draw_card(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
     draw_focus_ring(frame, keyboard, ring, p.accent, card);
 }
 
-/// 绘制多仓库「推送提交」对话框：统一的仓库与提交树列表（参考 IDEA Push Commits），
-/// 底部左侧为「推送标签 / 强制推送」，右侧为「取消 / 推送 (N)」。
-fn draw_multi_push(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
+/// 多仓库推送和分支清理共用带复选框的滚动列表、选项和操作按钮。
+fn draw_branch_list(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
     let palette = std::sync::Arc::clone(&app.palette);
     let p = &*palette;
     let Some(dialog) = &app.overlays.form_dialog else {
         return;
     };
-    let FormKind::Transfer(form) = &dialog.kind else {
-        return;
+    let title = match &dialog.kind {
+        FormKind::Transfer(_) => t!("git-push-multi-title").to_owned(),
+        FormKind::Cleanup(form) => {
+            let repo = crow_editor::display_name(&form.root);
+            if form.plan.is_some() {
+                t!("git-cleanup-preview", repo = repo)
+            } else {
+                t!("git-cleanup-rules", repo = repo)
+            }
+        }
+        _ => return,
     };
     let plan = app.form_plan(dialog);
     let (hover, focus, keyboard, running, copy, track) = (
@@ -361,12 +370,18 @@ fn draw_multi_push(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) 
     frame.rounded(card, RADIUS_CARD, p.editor_bg);
 
     let header = layout.header;
+    let title = ellipsize(
+        frame,
+        &title,
+        app.fonts.ui,
+        layout.close.x - header.x - SETTINGS_PAD,
+    );
     ui_text(
         frame,
         app,
         header.x + SETTINGS_PAD,
         header,
-        t!("git-push-multi-title"),
+        &title,
         p.text,
         card,
     );
@@ -381,11 +396,105 @@ fn draw_multi_push(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) 
     );
     icons::close(frame, center(close), 7.0, p.text_muted, close);
 
-    // 统一的仓库与待推提交树容器：浅底 + 细描边，各仓库平权展示。
     let list = layout.list;
     field_box(app, frame, list, p.sidebar_bg, false, false);
-
+    if matches!(&dialog.kind, FormKind::Cleanup(f) if f.rows.is_empty()) {
+        ui_text(
+            frame,
+            app,
+            list.x + 10.0,
+            list,
+            t!("git-cleanup-no-refs"),
+            p.text_muted,
+            list,
+        );
+    }
     for &(part, row) in &layout.options {
+        if let FormKind::Cleanup(form) = &dialog.kind {
+            match part {
+                DialogPart::PushRepo(i) => {
+                    let (name, checked) = &form.rows[i];
+                    let sub = layout.values[i];
+                    if row.y >= list.bottom() || row.bottom() + sub.h <= list.y {
+                        continue;
+                    }
+                    if hover == Some(part) {
+                        frame.rect_clipped(row.inset(-4.0, 0.0), RADIUS_ROW, p.hover, list);
+                    }
+                    icons::checkbox(
+                        frame,
+                        (row.x + 6.0, row.y + row.h / 2.0),
+                        checked.then_some(true),
+                        p.accent,
+                        p.text_dim,
+                        p.text_on_accent,
+                        row.intersect(list),
+                    );
+                    let label = match &form.plan {
+                        Some(plan) if plan.candidates[i].worktree.is_some() => {
+                            t!("git-cleanup-tree", name = name.as_str())
+                        }
+                        Some(_) => t!("git-cleanup-branch", name = name.as_str()),
+                        None => name.clone(),
+                    };
+                    let text = ellipsize(frame, &label, app.fonts.ui, row.w - 20.0);
+                    ui_text(frame, app, row.x + 20.0, row, &text, p.text, list);
+                    if let Some(plan) = &form.plan {
+                        let entry = &plan.candidates[i];
+                        let detail = match &entry.worktree {
+                            Some(path) => crow_editor::display_path(path, None),
+                            None => format!(
+                                "{} → {}",
+                                crate::app::git::log::short(&entry.oid),
+                                entry.merged_into.join(", ")
+                            ),
+                        };
+                        let text = ellipsize(frame, &detail, app.fonts.ui_small, sub.w);
+                        ui_text_small(frame, app, sub.x, sub, &text, p.text_muted, list);
+                    }
+                }
+                DialogPart::Copy if form.plan.is_some() => {
+                    let count = form.selected();
+                    draw_check_option(
+                        app,
+                        frame,
+                        row,
+                        &t!("git-cleanup-select", count = count),
+                        count == form.rows.len(),
+                    );
+                    let hint = Rect::new(row.x, row.bottom(), row.w, row.h);
+                    ui_text_small(
+                        frame,
+                        app,
+                        hint.x,
+                        hint,
+                        t!("git-cleanup-local"),
+                        p.text_muted,
+                        hint,
+                    );
+                }
+                DialogPart::Copy => {
+                    draw_check_option(app, frame, row, t!("git-cleanup-all"), copy);
+                }
+                DialogPart::Track => {
+                    draw_check_option(app, frame, row, t!("git-cleanup-auto"), track);
+                }
+                DialogPart::NewWindow => {
+                    draw_check_option(
+                        app,
+                        frame,
+                        row,
+                        t!("git-cleanup-auto-trees"),
+                        dialog.new_window,
+                    );
+                }
+                _ => {}
+            }
+            continue;
+        }
+        let FormKind::Transfer(form) = &dialog.kind else {
+            return;
+        };
         if let DialogPart::PushRepo(i) = part {
             let Some(repo) = form.repos.get(i) else {
                 continue;
@@ -526,16 +635,24 @@ fn draw_multi_push(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) 
         true,
         hover,
     );
-    let checked = form.checked_repo_count();
-    let (confirm, enabled): (Cow<'_, str>, bool) = match running {
-        true => (Cow::Borrowed(t!("git-push-form-pushing")), false),
-        false if checked > 0 => (
-            Cow::Owned(t!("git-push-form-push-count", count = checked)),
-            plan.enabled,
-        ),
-        false => (Cow::Borrowed(plan.confirm), plan.enabled),
+    let confirm = match &dialog.kind {
+        FormKind::Cleanup(_) if running => Cow::Borrowed(t!("git-cleanup-saving")),
+        FormKind::Transfer(_) if running => Cow::Borrowed(t!("git-push-form-pushing")),
+        FormKind::Transfer(form) if form.checked_repo_count() > 0 => Cow::Owned(t!(
+            "git-push-form-push-count",
+            count = form.checked_repo_count()
+        )),
+        _ => Cow::Borrowed(plan.confirm),
     };
-    draw_action(app, frame, layout.confirm, &confirm, true, enabled, hover);
+    draw_action(
+        app,
+        frame,
+        layout.confirm,
+        &confirm,
+        true,
+        plan.enabled && !running,
+        hover,
+    );
 
     let ring = match focus {
         DialogPart::Cancel => Some(layout.cancel),

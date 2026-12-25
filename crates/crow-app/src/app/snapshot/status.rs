@@ -84,3 +84,64 @@ fn an_open_menu_remeasures_on_scale_or_font_change_and_reuses_geometry_on_hover(
     assert_ne!(metrics(&app).revision, initial.revision);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn run_buttons_use_status_bar_with_or_without_terminal() {
+    use crate::app::StatusItem;
+    use crate::app::terminal::run::RunButton;
+
+    let dir = sample_folder("run-status");
+    std::fs::create_dir_all(dir.join(".crow")).unwrap();
+    std::fs::write(
+        dir.join(".crow/run.json"),
+        r#"{"configurations":[{"name":"api","command":"cargo run"},{"name":"web","command":"npm run dev"}]}"#,
+    ).unwrap();
+    let mut app = app_with(&dir.join("short.rs"), false);
+    app.config.terminal_enabled = Some(true);
+    app.reload_run_configs();
+    app.relayout();
+    let check = |app: &mut App| {
+        paint(app);
+        let bar = app.layout.status;
+        let button = |button| {
+            app.hits
+                .status
+                .iter()
+                .find(|(_, item)| *item == StatusItem::Run(button))
+                .unwrap()
+                .0
+        };
+        let menu = button(RunButton::Menu);
+        let start = button(RunButton::Start);
+        assert!(menu.y >= bar.y && menu.bottom() <= bar.bottom());
+        assert!(menu.right() <= start.x && start.right() <= bar.right());
+        assert!(start.y >= bar.y && start.bottom() <= bar.bottom());
+        for &(rect, item) in &app.hits.status {
+            if !matches!(item, StatusItem::Run(_)) {
+                assert!(rect.right() <= menu.x || rect.x >= start.right());
+            }
+        }
+    };
+    check(&mut app);
+    app.terminal.primary.open = true;
+    app.terminal.height = crate::app::terminal::DEFAULT_HEIGHT;
+    for vertical in [false, true] {
+        app.config.terminal_vertical_tabs = Some(vertical);
+        app.relayout();
+        check(&mut app);
+    }
+    app.frame.renderer = Some(offscreen(&app, (420.0, 360.0), SCALE));
+    app.relayout();
+    check(&mut app);
+    let menu = app
+        .hits
+        .status
+        .iter()
+        .find(|(_, i)| *i == StatusItem::Run(RunButton::Menu))
+        .unwrap()
+        .0;
+    click(&mut app, (menu.x + menu.w / 2.0, menu.y + menu.h / 2.0));
+    assert!(menu_commands(&app).contains(&(MenuCommand::RunSelect(1), true)));
+    shoot_if_asked(&mut app, "run-status-menu");
+    std::fs::remove_dir_all(dir).unwrap();
+}

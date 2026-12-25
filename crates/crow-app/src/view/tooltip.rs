@@ -578,6 +578,7 @@ fn git_tip(app: &App) -> Option<(Rect, String)> {
         Hover::Log(
             target @ (crate::app::git::log::LogTarget::Refresh
             | crate::app::git::log::LogTarget::Fetch
+            | crate::app::git::log::LogTarget::Cleanup
             | crate::app::git::log::LogTarget::CompareWorktree
             | crate::app::git::log::LogTarget::CherryPick
             | crate::app::git::log::LogTarget::LocateHead
@@ -592,6 +593,7 @@ fn git_tip(app: &App) -> Option<(Rect, String)> {
             let label = match target {
                 LogTarget::Refresh => t!("git-log-refresh"),
                 LogTarget::Fetch => t!("menu-git-fetch"),
+                LogTarget::Cleanup => t!("cmd-git-cleanup-branches"),
                 LogTarget::CompareWorktree => t!("menu-log-compare-worktree"),
                 LogTarget::CherryPick => t!("menu-log-cherry-pick"),
                 LogTarget::LocateHead => t!("git-log-locate-head"),

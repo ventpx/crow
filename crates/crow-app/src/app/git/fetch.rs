@@ -28,6 +28,14 @@ pub(crate) struct AutoFetch {
     running: bool,
     /// 后台的获取结束时置位，界面线程据此重新读取分支（见 [`App::take_auto_fetch`]）。
     done: Arc<AtomicBool>,
+    cancel_cleanup: Arc<AtomicBool>,
+    cleaned: Arc<Mutex<Vec<String>>>,
+}
+
+impl AutoFetch {
+    pub(super) fn cancel_cleanup(&self) {
+        self.cancel_cleanup.store(true, Ordering::Release);
+    }
 }
 
 /// 按公共 Git 目录对仓库列表去重（保留首次出现的顺序，避免同一仓库的多个 worktree 重复 fetch）。
@@ -68,6 +76,9 @@ impl App {
     /// 开启后的第一个周期立即获取一次：打开仓库时分支行上的差异就是新的。
     pub(in crate::app) fn auto_fetch_tick(&mut self, now: Instant) -> Option<Instant> {
         let on = self.config.git_auto_fetch == Some(true) && self.git_enabled();
+        if !on {
+            self.git.auto_fetch.cancel_cleanup();
+        }
         let roots = if on {
             self.auto_fetch_roots()
         } else {
@@ -88,6 +99,20 @@ impl App {
         }
         self.git.auto_fetch.running = true;
         let done = Arc::clone(&self.git.auto_fetch.done);
+        self.git.auto_fetch.cancel_cleanup = Arc::default();
+        let cleaned = Arc::clone(&self.git.auto_fetch.cleaned);
+        let mut cleanup = std::collections::HashMap::new();
+        if self.overlays.form_dialog.is_none() {
+            for root in &roots {
+                if let Some(rule) = self.state.branch_cleanup.get(root)
+                    && (rule.automatic || rule.automatic_worktrees)
+                {
+                    let mut protection = self.cleanup_protection(root);
+                    protection.cancelled = Arc::clone(&self.git.auto_fetch.cancel_cleanup);
+                    cleanup.insert(root.clone(), (rule.clone(), protection));
+                }
+            }
+        }
         let remember = self.config.git_remember_credentials != Some(false);
         self.spawn_git(UserEvent::GitStatus, move |tool| {
             if let Ok(git) = tool {
@@ -98,7 +123,14 @@ impl App {
                         remember && crow_editor::git::runs_here(root),
                     );
                     let askpass = listener.as_ref().and_then(Listener::askpass);
-                    let _ = git.clone().with_askpass(askpass).fetch_unattended(root);
+                    let git = git.clone().with_askpass(askpass);
+                    if git.fetch_unattended(root).is_ok()
+                        && let Some((rule, protection)) = cleanup.get(root)
+                        && let Ok(count @ 1..) = git.cleanup_after_fetch(root, rule, protection)
+                        && let Ok(mut messages) = cleaned.lock()
+                    {
+                        messages.push(super::cleanup::summary(root, count));
+                    }
                 };
                 if unique.len() <= 1 {
                     if let Some(root) = unique.first() {
@@ -133,6 +165,16 @@ impl App {
             return;
         }
         self.git.auto_fetch.running = false;
+        let cleaned = self
+            .git
+            .auto_fetch
+            .cleaned
+            .lock()
+            .map(|mut list| std::mem::take(&mut *list))
+            .unwrap_or_default();
+        if !cleaned.is_empty() {
+            self.flash(cleaned.join(" · "));
+        }
         self.git_refresh();
     }
 }

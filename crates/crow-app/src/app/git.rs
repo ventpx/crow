@@ -8,6 +8,7 @@
 pub(crate) mod blame;
 pub(crate) mod branch;
 pub(super) mod changes;
+pub(crate) mod cleanup;
 pub(crate) mod clone;
 pub(crate) mod combined;
 pub(super) mod commit;
