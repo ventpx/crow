@@ -621,6 +621,7 @@ impl App {
                 | b"\x1b[118;3u"
                 | b"\x1b[118;5u"
                 | b"\x1b[118;7u"
+                | b"\x1b[27;5;118~"
                 | b"\x1b[200~\x1b[201~"
         ) {
             if self.terminal.client.is_some() {
@@ -642,8 +643,7 @@ impl App {
         let Some(tab) = self.terminal.tab().filter(|tab| {
             tab.ended.is_none()
                 && tab.attachments.captures.len() < MAX_CAPTURE_JOBS
-                && tab.remote_target.is_none()
-                && super::paste::local_destination(&tab.cwd)
+                && super::paste::can_preview_native_paste(tab)
         }) else {
             return;
         };

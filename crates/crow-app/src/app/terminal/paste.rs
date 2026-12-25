@@ -51,8 +51,15 @@ impl Destination {
     }
 }
 
-pub(super) fn local_destination(cwd: &[u8]) -> bool {
-    matches!(Destination::of(cwd, None), Destination::Local)
+/// WSL 工作区使用远端文件系统，但其中的程序也能直接读取 Windows 剪贴板。
+pub(super) fn can_preview_native_paste(tab: &TermTab) -> bool {
+    if let Some(target) = &tab.remote_target {
+        return target.distro().is_some();
+    }
+    matches!(
+        Destination::of(&tab.cwd, tab.wsl_distro.as_deref()),
+        Destination::Local | Destination::Wsl(_)
+    )
 }
 
 impl App {

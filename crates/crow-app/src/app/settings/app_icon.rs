@@ -7,26 +7,34 @@ use super::*;
 /// 款式 `icon` 的 SVG 源码。
 pub(crate) fn svg(icon: AppIcon) -> String {
     let source = crate::app::setup::ICON;
+    let white = ("#FFFFFF", "#F0F4FA", "#C9D1DF");
     let (tile, wing, crown) = match icon {
         AppIcon::GraphiteBlue => return source.to_owned(),
-        AppIcon::Blue => ("#2365DC", "#FFFFFF", "#FFFFFF"),
-        AppIcon::GraphiteOrange => ("#202124", "#FF973F", "#FFFFFF"),
-        AppIcon::WhiteOrange => ("#FFFFFF", "#F07823", "#151619"),
-        AppIcon::WhiteBlueDot => ("#FFFFFF", "#2365DC", "#151619"),
-        AppIcon::BlueTeal => ("#1647A4", "#3FEBCE", "#FFFFFF"),
-        AppIcon::WhiteBlue => ("#FFFFFF", "#2365DC", "#2365DC"),
-        AppIcon::WhiteTeal => ("#FFFFFF", "#009784", "#009784"),
+        AppIcon::Blue => (("#459CFF", "#1346CB", "#377DE9"), "#FFFFFF", "#FFFFFF"),
+        AppIcon::GraphiteOrange => (("#393C44", "#121318", "#50535D"), "#FF993F", "#FFFFFF"),
+        AppIcon::WhiteOrange => (white, "#F47721", "#202431"),
+        AppIcon::WhiteBlueDot => (white, "#2365DC", "#202431"),
+        AppIcon::BlueTeal => (("#2167CD", "#0A236B", "#2963B6"), "#45F6D6", "#FFFFFF"),
+        AppIcon::WhiteBlue => (white, "#165AE3", "#165AE3"),
+        AppIcon::WhiteTeal => (white, "#008F7F", "#008F7F"),
     };
-    source
-        .replace(
-            r##"id="wing" fill="#FFFFFF""##,
-            &format!(r##"id="wing" fill="{wing}""##),
-        )
-        .replace(
-            r##"id="crown" fill="#FFFFFF""##,
-            &format!(r##"id="crown" fill="{crown}""##),
-        )
-        .replace("#000000", tile)
+    // 按图层覆盖样式，避免依赖默认图标的颜色和渐变色标。
+    let (top, bottom, rim) = tile;
+    source.replace(
+        "</defs>",
+        &format!(
+            r#"<linearGradient id="surface" x2="30%" y2="100%">
+      <stop stop-color="{top}"/>
+      <stop offset="1" stop-color="{bottom}"/>
+    </linearGradient>
+    <style>
+      #tile {{ fill: url(#surface); stroke: {rim}; }}
+      #wing {{ fill: {wing}; }}
+      #crown {{ fill: {crown}; }}
+    </style>
+  </defs>"#
+        ),
+    )
 }
 
 /// 把 SVG 源码渲染成边长 `size`（物理像素）的 RGBA 像素（不预乘）；渲染失败时为空。
@@ -206,6 +214,23 @@ impl App {
 mod tests {
     use super::*;
     use crate::app::setup::logo_frame;
+
+    #[test]
+    fn icon_styles_have_distinct_tiles_and_bird_colors() {
+        for size in [16, 32, 64] {
+            let mut seen = std::collections::HashSet::new();
+            for icon in AppIcon::ALL {
+                let rgba = render(icon, size);
+                assert_eq!(rgba[3], 0, "{icon:?}");
+                assert!(seen.insert(rgba), "{icon:?} at {size}px");
+            }
+        }
+        let orange = render(AppIcon::WhiteOrange, 128);
+        let pixel = |x: usize, y: usize| &orange[(y * 128 + x) * 4..][..3];
+        assert!(pixel(64, 32).iter().all(|&c| c > 235));
+        assert_eq!(pixel(60, 68), [244, 119, 33]);
+        assert_eq!(pixel(88, 43), [32, 36, 49]);
+    }
 
     #[test]
     fn every_style_renders_and_builds_up_layer_by_layer() {

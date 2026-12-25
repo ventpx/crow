@@ -46,6 +46,38 @@ fn marker(tab: &TermTab, line: u64, col: usize) -> Option<(u8, Range<usize>)> {
 
 #[test]
 fn native_image_without_bracketed_paste_matches_the_new_marker() {
+    assert_native_preview(|_| {});
+}
+
+#[cfg(windows)]
+#[test]
+fn wsl_codex_native_paste_previews_the_new_marker() {
+    assert_native_preview(|tab| {
+        let target = crow_backend::Target::wsl("Ubuntu").unwrap();
+        let root = crow_backend::virtual_path(&target, b"/home/me/project");
+        tab.cwd = root.to_string_lossy().into_owned().into_bytes();
+        tab.wsl_distro = Some("Ubuntu".into());
+        tab.set_remote_target(Some(target));
+    });
+}
+
+#[cfg(windows)]
+#[test]
+fn native_preview_distinguishes_wsl_from_unknown_unix_and_ssh_sessions() {
+    use super::super::paste::can_preview_native_paste;
+
+    let mut tab = tab();
+    tab.cwd = br"\\wsl.localhost\Ubuntu\home\me".to_vec();
+    assert!(can_preview_native_paste(&tab));
+    tab.cwd = b"/home/me".to_vec();
+    assert!(!can_preview_native_paste(&tab));
+    tab.wsl_distro = Some("Ubuntu".into());
+    assert!(can_preview_native_paste(&tab));
+    tab.set_remote_target(Some(crow_backend::Target::new("host").unwrap()));
+    assert!(!can_preview_native_paste(&tab));
+}
+
+fn assert_native_preview(configure: impl FnOnce(&mut TermTab)) {
     use crate::app::snapshot::{blank_app, paint};
     let mut app = blank_app(false);
     app.config.terminal_enabled = Some(true);
@@ -56,6 +88,7 @@ fn native_image_without_bracketed_paste_matches_the_new_marker() {
     let mut term = crow_pty::Terminal::new(size.cols.into(), size.rows.into(), 100);
     let mut tab = TermTab::new(1, size);
     tab.process = "codex".into();
+    configure(&mut tab);
     app.terminal.tabs.push(tab);
     app.focus = crate::app::Focus::Terminal;
     app.clipboard.copied_image =
