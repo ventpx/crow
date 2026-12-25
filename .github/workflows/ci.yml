@@ -68,7 +68,7 @@ jobs:
       # The runner for the macOS lint and tests; see the top of this file.
       macos: >-
         ${{ contains(github.event.pull_request.labels.*.name, 'ci: macOS runner')
-        && 'avrea-macos-26-8-vcpu' || 'macos-26' }}
+        && 'avrea-macos-26-8-vcpu' || 'macos-15' }}
     steps:
       - uses: actions/checkout@v7
         with:

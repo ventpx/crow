@@ -14,10 +14,15 @@ impl MarkdownPreview {
             })
     }
 
-    /// 测试用：等一个后台结果，最多等 10 秒。
+    /// Windows CI 并行绘制设置页快照时，软件渲染可能占用工作线程超过一分钟。
     fn wait(&self) -> Option<Done> {
+        let seconds = if cfg!(windows) && std::env::var_os("GITHUB_ACTIONS").is_some() {
+            90
+        } else {
+            10
+        };
         self.receiver
-            .recv_timeout(std::time::Duration::from_secs(10))
+            .recv_timeout(std::time::Duration::from_secs(seconds))
             .ok()
     }
 }
