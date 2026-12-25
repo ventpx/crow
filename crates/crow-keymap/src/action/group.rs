@@ -364,6 +364,10 @@ impl Action {
             | MoveTerminalToPanel
             | NextTerminalPane
             | PreviousTerminalPane
+            | FocusTerminalLeft
+            | FocusTerminalRight
+            | FocusTerminalUp
+            | FocusTerminalDown
             | FocusTerminal1
             | FocusTerminal2
             | FocusTerminal3
@@ -472,6 +476,10 @@ impl Action {
             | Action::MoveTerminalToPanel
             | Action::NextTerminalPane
             | Action::PreviousTerminalPane
+            | Action::FocusTerminalLeft
+            | Action::FocusTerminalRight
+            | Action::FocusTerminalUp
+            | Action::FocusTerminalDown
             | Action::FocusTerminal1
             | Action::FocusTerminal2
             | Action::FocusTerminal3

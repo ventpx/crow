@@ -65,6 +65,79 @@ fn terminal_app(name: &str) -> (App, PathBuf, DocumentId) {
 }
 
 #[test]
+fn terminal_arrows_follow_nested_splits_without_wrapping() {
+    let (mut app, dir, _) = terminal_app("terminal-directions");
+    let left = app.terminal.tab().unwrap().id;
+    let size = app.terminal_size();
+    app.terminal.tabs[0].insert_pane(TermTab::new(98, size), Some(Axis::Row));
+    app.terminal.tabs[0].insert_pane(TermTab::new(99, size), Some(Axis::Column));
+    app.relayout();
+    for (key, id) in [
+        ("ctrl+shift+right", 99),
+        ("ctrl+shift+up", 98),
+        ("ctrl+shift+down", 99),
+        ("ctrl+shift+left", left),
+        ("ctrl+shift+left", left),
+    ] {
+        assert!(app.on_shortcut(crow_keymap::parse_spec(key).unwrap().0));
+        assert_eq!(app.terminal.tab().unwrap().id, id, "{key}");
+    }
+    // 右边两格的高度可能因取整相差一个像素。
+    assert!(app.on_shortcut(crow_keymap::parse_spec("ctrl+shift+right").unwrap().0));
+    assert!(matches!(app.terminal.tab().unwrap().id, 98 | 99));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn terminal_arrows_cross_visible_groups() {
+    let (mut app, dir, _) = terminal_app("terminal-group-directions");
+    let size = app.terminal_size();
+    app.terminal.tabs.push(TermTab::new(2, size));
+    app.terminal.active = 1;
+    app.move_terminal_to_new_group();
+    paint(&mut app);
+    for (key, id) in [("ctrl+shift+left", 1), ("ctrl+shift+right", 2)] {
+        assert!(app.on_shortcut(crow_keymap::parse_spec(key).unwrap().0));
+        assert_eq!(app.terminal.tab().unwrap().id, id);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+fn ctrl_wheel_text_zoom_is_opt_in() {
+    use winit::keyboard::ModifiersState;
+    let (mut app, dir, _) = terminal_app("ctrl-wheel-text");
+    app.pointer.modifiers = ModifiersState::CONTROL;
+    let wheel = MouseScrollDelta::LineDelta(0.0, 1.0);
+    for on in [false, true] {
+        if on {
+            app.config.wheel_zoom = Some(true);
+        }
+        assert_eq!(app.switch_on(Setting::WheelZoom), on);
+        for terminal in [true, false] {
+            let card = if terminal {
+                app.terminal_whole_card()
+            } else {
+                app.layout.editor
+            };
+            app.pointer.mouse = (card.x + card.w / 2.0, card.y + card.h / 2.0);
+            let size = |app: &App| {
+                if terminal {
+                    app.config.terminal_size
+                } else {
+                    app.config.editor_size
+                }
+            };
+            let before = size(&app);
+            app.on_wheel_event(wheel, winit::event::TouchPhase::Started);
+            assert_eq!(size(&app) != before, on, "terminal={terminal}");
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn fast_scroll_only_accelerates_terminal_history() {
     use crow_pty::protocol::Modes;
     use winit::event::TouchPhase;

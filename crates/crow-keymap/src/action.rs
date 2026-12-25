@@ -571,6 +571,10 @@ pub enum Action {
     MoveTerminalToPanel,
     NextTerminalPane,
     PreviousTerminalPane,
+    FocusTerminalLeft,
+    FocusTerminalRight,
+    FocusTerminalUp,
+    FocusTerminalDown,
     FocusTerminal1,
     FocusTerminal2,
     FocusTerminal3,
@@ -700,6 +704,10 @@ impl Action {
             | Self::MoveTerminalToPanel
             | Self::NextTerminalPane
             | Self::PreviousTerminalPane
+            | Self::FocusTerminalLeft
+            | Self::FocusTerminalRight
+            | Self::FocusTerminalUp
+            | Self::FocusTerminalDown
             | Self::MaximizeTerminal
             | Self::ToggleTerminalPosition => super::When::Terminal,
             _ if self.group() == super::Group::Edit => super::When::Editor,

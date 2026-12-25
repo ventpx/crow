@@ -91,12 +91,7 @@ impl App {
         let Some(root) = self.git.root.clone() else {
             return;
         };
-        let rule = self
-            .state
-            .branch_cleanup
-            .get(&root)
-            .cloned()
-            .unwrap_or_default();
+        let rule = self.state.cleanup_form_rule(&root);
         let remote = self
             .git
             .remotes
@@ -196,7 +191,7 @@ impl App {
                 automatic_worktrees,
             };
             self.update_state(move |state| {
-                state.branch_cleanup.insert(root, rule);
+                state.save_cleanup_rule(root, rule);
             });
             self.close_form_dialog();
             return;

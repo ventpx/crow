@@ -75,7 +75,7 @@ pub struct Config {
     /// 代码注释是否使用斜体，默认为是。
     pub editor_italic_comments: Option<bool>,
     /// 按住 Ctrl（macOS 为 ⌘）滚动滚轮时是否缩放编辑区、终端、Markdown 预览、PDF 和图片，
-    /// 默认为是。关闭后按住修饰键滚动仍是滚动。
+    /// Windows 默认只缩放 PDF 和图片，其他系统默认全部开启。
     pub wheel_zoom: Option<bool>,
     /// 发送 `.http` 请求后是否把响应显示在请求文件旁边的窗格里（没有分屏时向右拆分），默认为否，
     /// 响应在当前窗格的标签中显示。
@@ -1103,6 +1103,11 @@ impl ThemeChoice {
 }
 
 impl Config {
+    /// Windows 默认保留 Ctrl+滚轮滚动文本，避免误改字号。
+    pub fn wheel_text_zoom(&self) -> bool {
+        self.wheel_zoom.unwrap_or(!cfg!(windows))
+    }
+
     /// 编辑区字号的合法范围（点）。
     ///
     /// 超出范围的值在读入时忽略并报告；上下限取自调参。

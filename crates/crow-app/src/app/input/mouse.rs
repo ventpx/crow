@@ -312,8 +312,7 @@ impl App {
     /// 松开修饰键后余下的滚动量丢弃。每个事件至多调整一档。`fresh` 表示触控板开始了新的手势。
     fn wheel_zoom(&mut self, delta: MouseScrollDelta, fresh: bool) -> bool {
         let keys = self.pointer.modifiers;
-        let held = self.config.wheel_zoom != Some(false)
-            && self.command_held()
+        let held = self.command_held()
             && keys.control_key() != keys.super_key()
             && !keys.shift_key()
             && !keys.alt_key();
@@ -325,6 +324,11 @@ impl App {
             Target::Terminal | Target::TerminalBlock(_) => Some(Zoomed::Terminal),
             _ => None,
         };
+        let held = held
+            && match zoomed {
+                Some(Zoomed::Pdf | Zoomed::Picture) => self.config.wheel_zoom != Some(false),
+                _ => self.config.wheel_text_zoom(),
+            };
         let amount = match delta {
             MouseScrollDelta::LineDelta(_, y) => {
                 if !held || zoomed.is_none() {

@@ -440,6 +440,10 @@ impl Action {
             NewSshTerminal => "zaisshzhujishangxinjianzhongduan zsshzjsxjzd",
             MoveTerminalToPanel => "zhongduanyidaomianban zdydmb yidaomianban ydmb",
             NextTerminalPane => "zhongduanzhongdexiayigechuangge zdzdxygcg",
+            FocusTerminalLeft => "jujiaozuocezhongduan jjzczd",
+            FocusTerminalRight => "jujiaoyoucezhongduan jjyczd",
+            FocusTerminalUp => "jujiaoshangfangzhongduan jjsfzd",
+            FocusTerminalDown => "jujiaoxiafangzhongduan jjxfzd",
             PreviousTerminalPane => "zhongduanzhongdeshangyigechuangge zdzdsygcg",
             FocusTerminal1 => {
                 "zhongduanjujiaodi1gebiaoqianye zdjjd1gbqy jujiaodi1gebiaoqianye jjd1gbqy"

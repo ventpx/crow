@@ -351,6 +351,39 @@ fn plugin_inputs_round_trip_and_limit_to_fifty_projects() {
 }
 
 #[test]
+fn branch_cleanup_defaults_only_prefill_unsaved_repositories() {
+    let mut state = State::default();
+    state.save_cleanup_rule("/off".into(), BranchCleanup::default());
+    let rule = BranchCleanup {
+        targets: vec!["origin/dev".into()],
+        require_all: true,
+        automatic: true,
+        automatic_worktrees: true,
+    };
+    state.save_cleanup_rule("/active".into(), rule.clone());
+    let mut restored = State::parse(&state.to_json());
+    assert_eq!(restored.cleanup_form_rule(Path::new("/active")), rule);
+    assert_eq!(
+        restored.cleanup_form_rule(Path::new("/off")),
+        BranchCleanup::default()
+    );
+    let new = Path::new("/new");
+    assert_eq!(
+        restored.cleanup_form_rule(new),
+        BranchCleanup {
+            targets: vec![],
+            ..rule
+        }
+    );
+    assert!(!restored.branch_cleanup.contains_key(new));
+    restored.save_cleanup_rule(new.into(), BranchCleanup::default());
+    assert_eq!(
+        State::parse(&restored.to_json()).cleanup_form_rule(Path::new("/next")),
+        BranchCleanup::default()
+    );
+}
+
+#[test]
 fn branch_cleanup_round_trip_and_invalid_rules_stay_off() {
     let mut state = State::default();
     let rule = BranchCleanup {

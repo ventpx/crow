@@ -112,6 +112,25 @@ pub struct BranchCleanup {
     pub automatic_worktrees: bool,
 }
 
+impl State {
+    /// 仅在打开设置时预填；自动获取只读已确认的 branch_cleanup。
+    pub fn cleanup_form_rule(&self, root: &Path) -> BranchCleanup {
+        self.branch_cleanup
+            .get(root)
+            .unwrap_or(&self.cleanup_defaults)
+            .clone()
+    }
+
+    /// 保存本仓库的完整规则，只将三个勾选项沿用到新仓库的表单。
+    pub fn save_cleanup_rule(&mut self, root: PathBuf, rule: BranchCleanup) {
+        self.cleanup_defaults = BranchCleanup {
+            targets: Vec::new(),
+            ..rule
+        };
+        self.branch_cleanup.insert(root, rule);
+    }
+}
+
 impl BranchCleanup {
     fn parse(value: &Json) -> Option<Self> {
         let targets = value
@@ -218,6 +237,8 @@ pub struct State {
     pub favorite_branches: BTreeMap<PathBuf, Vec<(bool, String)>>,
     /// 按仓库根目录记录，只由用户在本机开启。
     pub branch_cleanup: BTreeMap<PathBuf, BranchCleanup>,
+    /// 仅用于新仓库的表单预填，不能作为定时清理的授权。
+    cleanup_defaults: BranchCleanup,
     /// 各仓库的自定义本地变更列表与勾选式提交下的勾选状态；键为仓库根目录，仅保存在本机。
     pub changelists: BTreeMap<PathBuf, RepoChangelists>,
     /// PDF 预览是否隐藏页面缩略图栏；默认显示。所有窗口共用，下次启动沿用。
@@ -747,6 +768,13 @@ impl State {
             }
         }
         state.favorite_branches = favorite_branches(root.get("favoriteBranches"));
+        if let Some(mut defaults) = root
+            .get("branchCleanupDefaults")
+            .and_then(BranchCleanup::parse)
+        {
+            defaults.targets.clear();
+            state.cleanup_defaults = defaults;
+        }
         if let Some(repos) = root.get("branchCleanup").and_then(Json::as_object) {
             for (repo, value) in repos {
                 if !repo.is_empty()
@@ -888,6 +916,9 @@ impl State {
                 "signOffRepos",
                 Json::Array(self.sign_off_repos.iter().map(path).collect()),
             ));
+        }
+        if self.cleanup_defaults != BranchCleanup::default() {
+            fields.push(("branchCleanupDefaults", self.cleanup_defaults.json()));
         }
         if !self.branch_cleanup.is_empty() {
             let rules = self

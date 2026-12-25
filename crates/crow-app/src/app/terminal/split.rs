@@ -255,6 +255,56 @@ impl App {
         }
     }
 
+    /// 只在垂直于移动方向的投影重叠时跨栏，先选最近的边，再选中心更对齐的窗格。
+    pub(in crate::app) fn focus_terminal_direction(&mut self, axis: Axis, forward: bool) {
+        let Some(tab) = self.terminal.tab() else {
+            return;
+        };
+        let current = (self.terminal.group_at, tab.pane_at());
+        let project = |r: Rect| match axis {
+            Axis::Row => (r.x, r.right(), r.y, r.bottom()),
+            Axis::Column => (r.y, r.bottom(), r.x, r.right()),
+        };
+        let (start, end, low, high) = project(
+            self.terminal_pane_geometry()
+                .bodies
+                .get(current.1)
+                .copied()
+                .unwrap_or_else(|| self.terminal_whole_card()),
+        );
+        let mut best = None;
+        for group in 0..self.terminal.group_count() {
+            if !self.terminal_group_laid_out(group) || self.terminal.group_tabs(group).is_empty() {
+                continue;
+            }
+            let bodies = self.with_terminal_group(group, |app| {
+                let mut bodies = app.terminal_pane_geometry().bodies;
+                if bodies.is_empty() {
+                    bodies.push(app.terminal_whole_card());
+                }
+                bodies
+            });
+            for (pane, body) in bodies.into_iter().enumerate() {
+                if (group, pane) == current || body.w <= 0.0 || body.h <= 0.0 {
+                    continue;
+                }
+                let (a, b, c, d) = project(body);
+                let gap = if forward { a - end } else { start - b };
+                if gap < 0.0 || c >= high || d <= low {
+                    continue;
+                }
+                let rank = (gap, ((c + d) - (low + high)).abs());
+                if best.is_none_or(|(old, _, _)| rank < old) {
+                    best = Some((rank, group, pane));
+                }
+            }
+        }
+        if let Some((_, group, pane)) = best {
+            self.focus_terminal_group(group);
+            self.focus_terminal_pane(pane);
+        }
+    }
+
     /// 前台换成当前标签里的下一个（`forward`）或上一个终端；到了一端时分栏的进相邻一栏，没有分栏
     /// 的回到另一端。
     pub(in crate::app) fn cycle_terminal_pane(&mut self, forward: bool) {

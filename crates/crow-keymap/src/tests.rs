@@ -2,6 +2,29 @@
 
 use super::*;
 
+#[test]
+fn terminal_arrows_are_default_in_every_windows_preset() {
+    for preset in [Preset::Idea, Preset::VsCode, Preset::Eclipse] {
+        let table = Custom::default().apply(preset, Os::Windows);
+        for (spec, action) in [
+            ("ctrl+shift+left", Action::FocusTerminalLeft),
+            ("ctrl+shift+right", Action::FocusTerminalRight),
+            ("ctrl+shift+up", Action::FocusTerminalUp),
+            ("ctrl+shift+down", Action::FocusTerminalDown),
+        ] {
+            let key = parse_spec(spec).unwrap().0;
+            assert_eq!(
+                lookup(&table, key, None, Context::Terminal),
+                Lookup::Run(vec![action])
+            );
+            assert_ne!(
+                lookup(&table, key, None, Context::Editor),
+                Lookup::Run(vec![action])
+            );
+        }
+    }
+}
+
 /// `keyboard.shortcuts` 中插件目标的三种写法：插件命令、命名片段和对话框。写法不对的目标单独报告。
 /// 插件目标的条目不进入键位表，改动其他命令时原样写回，只在设置中改动它时才重写。
 #[test]

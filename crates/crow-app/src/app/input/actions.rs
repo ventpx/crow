@@ -228,6 +228,10 @@ impl App {
             MoveTerminalToPanel => self.move_terminal_to_panel(),
             NextTerminalPane => self.cycle_terminal_pane(true),
             PreviousTerminalPane => self.cycle_terminal_pane(false),
+            FocusTerminalLeft => self.focus_terminal_direction(Axis::Row, false),
+            FocusTerminalRight => self.focus_terminal_direction(Axis::Row, true),
+            FocusTerminalUp => self.focus_terminal_direction(Axis::Column, false),
+            FocusTerminalDown => self.focus_terminal_direction(Axis::Column, true),
             NextTab => self.cycle_tab(true),
             PreviousTab => self.cycle_tab(false),
             FocusTab1 | FocusTab2 | FocusTab3 | FocusTab4 | FocusTab5 | FocusTab6 | FocusTab7

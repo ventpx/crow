@@ -170,6 +170,10 @@ fn terminal_reserved(action: Action) -> bool {
             | Action::CloseTerminal
             | Action::NextTerminal
             | Action::PreviousTerminal
+            | Action::FocusTerminalLeft
+            | Action::FocusTerminalRight
+            | Action::FocusTerminalUp
+            | Action::FocusTerminalDown
             | Action::MoveTerminalToEditor
             | Action::MoveTerminalToPanel
             | Action::MaximizeTerminal

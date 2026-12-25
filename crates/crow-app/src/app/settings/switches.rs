@@ -49,7 +49,7 @@ impl App {
             Setting::CursorBlinking => self.config.cursor_blinking != Some(false),
             Setting::EditorLigatures => self.config.editor_font_ligatures == Some(true),
             Setting::ItalicComments => self.italic_comments(),
-            Setting::WheelZoom => self.config.wheel_zoom != Some(false),
+            Setting::WheelZoom => self.config.wheel_text_zoom(),
             Setting::HttpResponseBeside => self.config.http_split_response == Some(true),
             Setting::Outline => self.config.outline != Some(false),
             Setting::LineNumbers => self.line_numbers_shown(),
