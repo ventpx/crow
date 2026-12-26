@@ -5,10 +5,9 @@ use std::path::PathBuf;
 
 use super::aux_layout::{aux_json, read_aux};
 use super::chosen::{chosen_json, read_chosen};
-use super::file_pages::{page_tabs_json, read_page_tabs};
+
 use super::places::read_views;
 use super::repositories::read_repositories;
-use super::sections::{read_sections, sections_json};
 use super::terminal::read_terminal_groups;
 use super::{
     Json, Session, Tab, TerminalSession, panes_json, read_panes, repositories_json,
@@ -16,7 +15,10 @@ use super::{
 };
 
 /// 返回现场 `session` 在状态文件中的写法。
-pub(super) fn session_json(session: &Session) -> Json {
+pub(super) fn session_json(
+    session: &Session,
+    retained: Option<&BTreeMap<&'static str, Json>>,
+) -> Json {
     let path = |p: &PathBuf| Json::String(p.to_string_lossy().into_owned());
     let tab = |tab: &Tab| match tab {
         Tab::File(file) => path(file),
@@ -127,7 +129,7 @@ pub(super) fn session_json(session: &Session) -> Json {
     }
     items.extend(chosen_json(&session.languages).map(|json| ("languages", json)));
     items.extend(chosen_json(&session.encodings).map(|json| ("encodings", json)));
-    items.extend(page_tabs_json(&session.page_tabs).map(|json| ("pageTabs", json)));
+
     if !session.lsp_origins.is_empty() {
         let map: BTreeMap<String, Json> = session
             .lsp_origins
@@ -149,9 +151,6 @@ pub(super) fn session_json(session: &Session) -> Json {
     if session.outline_open {
         items.push(("outlineOpen", Json::Bool(true)));
     }
-    if !session.sections.is_empty() {
-        items.push(("sections", sections_json(&session.sections)));
-    }
     if session.open_editors {
         items.push(("openEditors", Json::Bool(true)));
     }
@@ -166,6 +165,9 @@ pub(super) fn session_json(session: &Session) -> Json {
     }
     if let Some(aux) = &session.aux {
         items.push(("aux", aux_json(aux)));
+    }
+    if let Some(fields) = retained {
+        items.extend(fields.iter().map(|(&key, value)| (key, value.clone())));
     }
     Json::object(items)
 }
@@ -348,13 +350,12 @@ pub(super) fn read_session(
         project: s.get("project").and_then(Json::as_str).map(PathBuf::from),
         sidebar_hidden: (s.get("sidebarHidden").and_then(Json::as_bool)).unwrap_or(false),
         outline_open: (s.get("outlineOpen").and_then(Json::as_bool)).unwrap_or(false),
-        sections: read_sections(s.get("sections")),
         open_editors: (s.get("openEditors").and_then(Json::as_bool)).unwrap_or(false),
         window: (s.get("window").and_then(Json::as_object)).and_then(window_frame),
         panes: s.get("panes").and_then(read_panes),
         repositories: read_repositories(s),
         aux: read_aux(s),
-        page_tabs: read_page_tabs(s, tabs.len()),
+
         tabs,
         lsp_origins: read_chosen(s, "lspOrigins")
             .into_iter()

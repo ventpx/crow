@@ -9,9 +9,6 @@ use crow_lsp::{InteractiveResponse, PositionEncoding, Request, RequestError, Req
 
 use super::*;
 
-mod plugin;
-pub(in crate::app) use plugin::Attached;
-
 /// 交互请求的时限（秒，2）。
 ///
 /// 给正在索引的服务器留出应答时间，同时限制等待回退操作的时长。
@@ -134,15 +131,6 @@ pub(super) enum Feature {
     },
     /// 切换 C/C++/Objective-C 头文件与源文件（`textDocument/switchSourceHeader`），无结果时回退到本地查找。
     SwitchSourceHeader,
-    /// 代码插件经 `crow/lspRequest` 发出的请求，应答交还给该插件。
-    Plugin {
-        /// 插件标识。
-        name: String,
-        /// 发出请求时插件进程的启动序号。
-        generation: u64,
-        /// 请求在该进程中的序号。
-        token: u64,
-    },
 }
 
 impl Feature {
@@ -154,7 +142,7 @@ impl Feature {
             Self::Hover => Lane::Hover,
             Self::Signature => Lane::Signature,
             Self::Completion => Lane::Completion,
-            Self::ResolveCompletion(_) | Self::PullDiagnostics | Self::Plugin { .. } => {
+            Self::ResolveCompletion(_) | Self::PullDiagnostics => {
                 return None;
             }
             Self::ResolveSnippet(_) => Lane::ResolveSnippet,
@@ -361,12 +349,10 @@ impl App {
         &mut self,
         now: std::time::Instant,
     ) -> Option<std::time::Instant> {
-        let manifest = (self.manifest_tick(now).into_iter())
-            .chain(self.lsp_workspace_symbols_tick(now))
-            .min();
+        let symbols_due = self.lsp_workspace_symbols_tick(now);
         // 就地重命名期间不查询悬停说明、补全等：临时修改不发给服务器。
         if self.lsp_renaming() {
-            return manifest;
+            return symbols_due;
         }
         let (mut hover, mut signature, mut completion) = (false, false, false);
         let (mut actions, mut semantic, mut symbols) = (false, false, false);
@@ -387,9 +373,10 @@ impl App {
             doc.clear_linked();
         }
         let completion_active = completion
-            || self.snippet_completion_available()
-            || self.manifest_active()
-            || self.completion_plugin_declared()
+            || self
+                .editor
+                .active()
+                .is_some_and(|doc| self.is_config_document(doc.id))
             || self.lsp.completion.active();
         let a = (hover || self.config.preview_images_on_hover == Some(true))
             .then(|| self.lsp_hover_tick(now, hover))
@@ -401,7 +388,6 @@ impl App {
         let g = completion_active
             .then(|| self.lsp_completion_doc_tick(now))
             .flatten();
-        let j = self.lsp_completion_plugin_tick(now);
         let d = (actions || self.lsp_enabled() && self.active_config_fix().is_some())
             .then(|| self.lsp_action_tick(now))
             .flatten();
@@ -420,12 +406,11 @@ impl App {
             .chain(e)
             .chain(f)
             .chain(g)
-            .chain(j)
             .chain(h)
             .chain(i)
             .chain(k)
             .chain(l)
-            .chain(manifest)
+            .chain(symbols_due)
             .min()
     }
 
@@ -759,14 +744,7 @@ impl App {
                 self.lsp_pulled(&key, wake, &pending, result);
                 return;
             }
-            Feature::Plugin {
-                name,
-                generation,
-                token,
-            } => {
-                self.code_language_answer(&name, (generation, token), result);
-                return;
-            }
+
             Feature::Symbols => {
                 if retryable(&result) {
                     self.lsp_symbols_failed(&pending);
@@ -908,7 +886,6 @@ impl App {
             | Feature::InlayHints(_)
             | Feature::ResolveInlay(_)
             | Feature::PullDiagnostics
-            | Feature::Plugin { .. }
             | Feature::Rename => unreachable!(),
             Feature::PrepareRename => {
                 let target = match result {

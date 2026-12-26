@@ -32,10 +32,7 @@ impl Action {
             RecentNotices => "Recent Notices",
             KeyboardShortcuts => "Keyboard Shortcuts",
             RecordKeys => "Record Keys",
-            NewPlugin => "Plugins: New Plugin…",
-            NewCodePlugin => "Plugins: New Code Plugin…",
-            EditSnippets => "Edit Snippets",
-            EditProjectSnippets => "Edit Project Snippets",
+
             NewFile => "New File",
             NewFileInCurrentFolder => "New File in Current Folder",
             NewFileInRoot => "New File in Root Folder",
@@ -204,7 +201,7 @@ impl Action {
             ConvertIndentationToTabs => "Convert Indentation to Tabs",
             DetectIndentation => "Detect Indentation from Content",
             ChangeEndOfLine => "Change End of Line Sequence",
-            InsertSnippet => "Insert Snippet…",
+
             ChangeLanguageMode => "Change Language Mode",
             Fold => "Fold",
             Unfold => "Unfold",
@@ -410,9 +407,6 @@ impl Action {
             ShowPreviewSource => "Show Source Only",
             ShowPreviewSplit => "Show Source and Preview",
             ShowPreviewOnly => "Show Preview Only",
-            PreviewWith => "Preview With…",
-            RevealInPreview => "Reveal in Preview",
-            GoToSource => "Go to Source",
             ToggleReadOnly => "Toggle Read-Only",
             ToggleReadOnlyAll => "Toggle Read-Only for All Files",
         }

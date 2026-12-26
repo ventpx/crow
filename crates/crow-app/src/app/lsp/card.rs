@@ -206,18 +206,6 @@ pub(super) struct CardState {
 }
 
 impl App {
-    pub(in crate::app) fn plugin_diagnostics_changed(&mut self) {
-        self.plugin_diagnostics_reported();
-        self.close_lsp_problems();
-    }
-
-    /// 代码插件报告了新的诊断：更新显示，打开着的问题菜单按打开时的内容保留。
-    pub(in crate::app) fn plugin_diagnostics_reported(&mut self) {
-        self.lsp.bump_diagnostics();
-        self.lsp.card.hovered.borrow_mut().take();
-        self.request_redraw();
-    }
-
     /// 返回指针所指第 `index` 个诊断命中范围的卡片。指针已离开该命中范围和卡片（且卡片中没有
     /// 选区）、或诊断不在当前文档（或当前差异视图对应的工作区源文档）中时返回 `None`。
     pub(crate) fn lsp_pointer_card(&self, index: usize) -> Option<Ref<'_, DiagnosticCard>> {
@@ -411,5 +399,14 @@ impl App {
             Some(found) => self.show_found_actions(found),
             None => self.show_lsp_actions(),
         }
+    }
+}
+
+impl App {
+    pub(in crate::app) fn config_diagnostics_changed(&mut self) {
+        self.lsp.bump_diagnostics();
+        self.lsp.card.hovered.borrow_mut().take();
+        self.request_redraw();
+        self.close_lsp_problems();
     }
 }

@@ -71,27 +71,6 @@ pub fn block_menu(app: &mut App, element: Element) -> Vec<MenuEntry> {
     menu
 }
 
-/// 返回插件设置页「添加插件」按钮的菜单项。
-pub(super) fn install_plugin_menu_entries() -> Vec<MenuEntry> {
-    use MenuCommand::{
-        InstallPluginGit, NewCodePlugin, NewPlugin, OpenPluginsFolder, PickDevelopmentPluginFolder,
-        PickPluginArchive, PickPluginFolder,
-    };
-    use MenuEntry::{Item, Separator};
-
-    vec![
-        Item(InstallPluginGit, true),
-        Item(PickPluginFolder, true),
-        Item(PickPluginArchive, true),
-        Separator,
-        Item(PickDevelopmentPluginFolder, true),
-        Item(NewPlugin, true),
-        Item(NewCodePlugin, true),
-        Separator,
-        Item(OpenPluginsFolder, true),
-    ]
-}
-
 /// 返回预览菜单顶部的链接复制项、本地文件快捷项及分隔线。
 pub(super) fn markdown_link_menu(
     link: Option<&MarkdownMenuLink>,
@@ -1110,11 +1089,6 @@ pub(in crate::app) fn menu_below(button: Rect) -> (f32, f32) {
     (button.x, button.bottom() + MENU_GAP + MENU_TOP_PADDING)
 }
 
-/// 返回在按钮上方弹出菜单时菜单外框的下沿纵坐标：与按钮上沿相距 [`MENU_GAP`]，与下方弹出的间距相同。
-pub(in crate::app) fn menu_above(button: Rect) -> f32 {
-    button.y - MENU_GAP
-}
-
 /// 「导入主题」菜单：先是选择文件，再按扩展分组列出找到的可导入主题。
 pub(super) fn import_theme_menu(sources: &[crow_theme::vscode::Source]) -> Vec<MenuEntry> {
     let mut entries = vec![MenuEntry::Item(MenuCommand::ImportThemeFile, true)];
@@ -1129,7 +1103,7 @@ pub(super) fn import_theme_menu(sources: &[crow_theme::vscode::Source]) -> Vec<M
     entries
 }
 
-/// 返回「语言」菜单的菜单项：跟随系统、内置语言和已启用插件提供的语言，当前的选择打勾。
+/// 返回「语言」菜单的菜单项：跟随系统、内置语言，当前的选择打勾。
 pub fn locale_menu(count: usize) -> Vec<MenuEntry> {
     (0..count)
         .map(|i| MenuEntry::Item(MenuCommand::Locale(i), true))

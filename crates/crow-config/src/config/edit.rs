@@ -9,7 +9,7 @@ use crow_i18n::t;
 
 use super::{Config, Json, fields::servers};
 use crate::LspCommand;
-use crate::plugin::authoring::tree::{self, Node};
+use crate::json_edit::tree::{self, Node};
 
 type Edit = (Range<usize>, String);
 

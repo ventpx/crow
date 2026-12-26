@@ -695,7 +695,6 @@ mod tests {
             user_options: None,
             env: Vec::new(),
             overrides: Vec::new(),
-            plugin_env: false,
             project: None,
         }
     }
@@ -712,8 +711,7 @@ mod tests {
             language: "rust",
             folder: None,
             configured: None,
-            plugin: false,
-            platform: None,
+
             epoch: 0,
             start: false,
             navigated: false,
@@ -726,7 +724,6 @@ mod tests {
                 reuse: None,
                 install: None,
             }],
-            missing: None,
         }
     }
 

@@ -364,12 +364,6 @@ fn finish_search(app: &mut App) {
 /// 几何数据来自 `settings_layout`，与绘制、点击使用同一份布局。
 fn settings_point(app: &App, part: SettingsPart) -> (f32, f32) {
     let layout = app.settings_layout();
-    let split_action = |target| {
-        layout
-            .plugin_split
-            .as_ref()
-            .and_then(|split| split.action_rect(target))
-    };
     let rect = match part {
         SettingsPart::Close => layout.close,
         SettingsPart::SearchField => layout.search,
@@ -380,71 +374,13 @@ fn settings_point(app: &App, part: SettingsPart) -> (f32, f32) {
             links.rfind(|(setting, _)| *setting == s).unwrap().1
         }
         SettingsPart::Field(s) | SettingsPart::Switch(s) | SettingsPart::Action(s) => {
-            split_action(part).unwrap_or_else(|| {
-                let row = layout.row(s).unwrap();
-                if matches!(part, SettingsPart::Action(Setting::Plugin(_))) {
-                    row.row
-                } else {
-                    row.control
-                }
-            })
+            layout.row(s).unwrap().control
         }
-        SettingsPart::PluginMenu(index) => match layout.row(Setting::PluginHeader(index)) {
-            Some(row) => crow_layout::plugin_header_menu_rect(row),
-            None => split_action(part).unwrap_or_else(|| {
-                crow_layout::plugin_row_menu_rect(layout.row(Setting::Plugin(index)).unwrap())
-            }),
-        },
-        SettingsPart::PluginSearch => {
-            crow_layout::plugin_search_rect(layout.row(Setting::InstallPlugin).unwrap())
-        }
-        SettingsPart::PluginTab(tab) => {
-            layout
-                .plugin_split
-                .as_ref()
-                .unwrap()
-                .tabs
-                .iter()
-                .find(|&&(candidate, _)| candidate == tab)
-                .unwrap()
-                .1
-        }
-        SettingsPart::PluginSelect(index) => layout.row(Setting::Plugin(index)).unwrap().row,
-        SettingsPart::CommunitySelect(index) => {
-            layout.row(Setting::CommunityPlugin(index)).unwrap().row
-        }
-        SettingsPart::CommunityMenu(_)
-        | SettingsPart::CommunityUrl(_)
-        | SettingsPart::MarketDetailTab(_)
-        | SettingsPart::InstalledDetailTab(_) => split_action(part).unwrap(),
-        SettingsPart::PluginBack => layout.plugin_back.unwrap(),
-        SettingsPart::PluginDoc(index, kind) => {
-            let row = layout.row(Setting::PluginHeader(index)).unwrap();
-            let docs = &app.settings.listed.plugin_details_page[index].docs;
-            let font = cpui_render::Font::ui(app.fonts.ui);
-            let fonts = app.frame.renderer.as_ref().unwrap().font_system();
-            let right = app.plugin_doc_right(row);
-            let buttons =
-                crow_layout::plugin_doc_buttons(row.row, right, docs, |t| fonts.measure(font, t));
-            buttons.into_iter().find(|(doc, _)| *doc == kind).unwrap().1
-        }
-        SettingsPart::PluginUpdate(index) => split_action(part).unwrap_or_else(|| {
-            let row = layout.row(Setting::Plugin(index)).unwrap();
-            let font = cpui_render::Font::ui(app.fonts.ui);
-            let fonts = app.frame.renderer.as_ref().unwrap().font_system();
-            app.plugin_update_rect(row, index, |t| fonts.measure(font, t))
-                .unwrap()
-        }),
-        SettingsPart::PluginSearchHit(setting) => layout.row(setting).unwrap().row,
-        SettingsPart::Check(s, index) => {
-            crow_layout::plugin_check_rect(layout.row(s).unwrap().control, index)
-        }
+
         SettingsPart::Copy(s) | SettingsPart::Link(s) => {
             app.settings_value_area(&layout, s).unwrap()
         }
-        SettingsPart::FontMenu(s) | SettingsPart::Browse(s) => {
-            crow_layout::font_menu_button(layout.row(s).unwrap().control)
-        }
+        SettingsPart::FontMenu(s) => crow_layout::font_menu_button(layout.row(s).unwrap().control),
         SettingsPart::Decrease(s) => StepperParts::new(layout.row(s).unwrap().control).minus,
         SettingsPart::Increase(s) => StepperParts::new(layout.row(s).unwrap().control).plus,
         SettingsPart::Theme(choice) => {
@@ -494,14 +430,6 @@ fn settings_point(app: &App, part: SettingsPart) -> (f32, f32) {
             let found = app.hits.keys_parts.iter().find(|(_, p)| *p == part);
             found.expect("先绘制一帧").0
         }
-        SettingsPart::RequiredInstall(s) => {
-            let row = layout.row(s).unwrap();
-            let item = app.settings.listed.plugin_required_row(s).unwrap();
-            let font = cpui_render::Font::ui(app.fonts.ui_small);
-            let fonts = app.frame.renderer.as_ref().unwrap().font_system();
-            let parts = crow_layout::RequiredParts::new(row.row, item, |t| fonts.measure(font, t));
-            parts.install.unwrap()
-        }
         // 链接的位置在绘制时才确定，调用前需要先绘制一帧。
         SettingsPart::Install(id) => {
             let links = &app.hits.install_links;
@@ -511,6 +439,7 @@ fn settings_point(app: &App, part: SettingsPart) -> (f32, f32) {
     (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0)
 }
 
+#[cfg(unix)]
 fn click_part(app: &mut App, part: SettingsPart) {
     let point = settings_point(app, part);
     click(app, point);

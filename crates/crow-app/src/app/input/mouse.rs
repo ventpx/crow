@@ -17,7 +17,6 @@ use target::*;
 pub(in crate::app) struct DeferredPress {
     pub(in crate::app) at: (f32, f32),
     target: Target,
-    page: Option<(cpui_render::Rect, crate::app::plugins::page_input::PageHit)>,
 }
 
 use std::time::Instant;
@@ -63,18 +62,9 @@ impl App {
             return;
         }
         if button == MouseButton::Left {
-            if let Drag::PageText { doc, code: None } = self.pointer.drag {
-                self.release_document(doc)
-            }
             self.release_button();
-            if let Drag::PageSlider { doc, rect, high } = self.pointer.drag {
-                self.drag_page_slider(doc, rect, high, true);
-            }
         }
-        if button == MouseButton::Left && self.release_settings_plugin_button() {
-            self.finish_press(button);
-            return;
-        }
+
         if button == MouseButton::Left && self.lsp_tip_mouse_up() {
             self.update_cursor_icon();
             return;
@@ -146,7 +136,6 @@ impl App {
             self.pointer.drag,
             Drag::Splitter { .. }
                 | Drag::TerminalDivider { .. }
-                | Drag::PluginPanelDivider { .. }
                 | Drag::GitPanelDivider { .. }
                 | Drag::SplitDivider { .. }
                 | Drag::PaneDivider { .. }
@@ -154,7 +143,6 @@ impl App {
                 | Drag::TerminalGroupSplit { .. }
                 | Drag::TerminalListEdge { .. }
                 | Drag::OutlineDivider { .. }
-                | Drag::SectionDivider { .. }
                 | Drag::CommitDrawerDivider { .. }
         );
         if matches!(self.pointer.drag, Drag::TerminalDivider { .. }) {
@@ -194,7 +182,6 @@ impl App {
     fn covered_by_overlay(&self, x: f32, y: f32) -> bool {
         self.overlays.alert.is_some()
             || self.overlays.project_icon_dialog.is_some()
-            || self.overlays.plugin_input.is_some()
             || self.popup().is_some()
             || self.overlays.form_dialog.is_some()
             || self.settings.open
@@ -209,9 +196,7 @@ impl App {
             return;
         }
         self.dismiss_shortcut_hints();
-        if self.plugins.is_some() {
-            self.page_interaction(None);
-        }
+
         let (continuous, fresh) = self.note_wheel_gesture(delta, phase);
         // 按住修饰键转动滚轮不算单按修饰键。触控板的惯性事件在手指离开后仍会到达，不计入。
         if !continuous {
@@ -369,12 +354,7 @@ impl App {
             let up = self.scroll.wheel.zoom > 0.0;
             self.scroll.wheel.zoom = 0.0;
             self.dismiss_hint();
-            if zoomed == Zoomed::Editor
-                && self.plugins.is_some()
-                && self.document_zoom(None, Some(if up { 0.25 } else { -0.2 }))
-            {
-                return true;
-            }
+
             self.zoom_target(zoomed, up);
         }
         true
@@ -408,9 +388,6 @@ impl App {
     }
 
     fn pinch_in_pane(&mut self, delta: f32) {
-        if self.plugins.is_some() && self.document_zoom(None, Some(delta)) {
-            return;
-        }
         self.pdf_pinch(delta);
         self.picture_pinch(delta);
         self.pinch_text(delta);
@@ -460,11 +437,7 @@ impl App {
     /// 同时结束指针和页面上的滑钮拖动。
     pub(in crate::app) fn end_pointer_drag(&mut self) {
         self.remember_dragged_size();
-        if let Drag::PageSlider { doc, .. } = self.pointer.drag
-            && let Some(page) = self.plugin_page_mut(doc)
-        {
-            page.controls.drag = None;
-        }
+
         self.pointer.drag = Drag::None;
         self.apply_due_panel_sizes();
     }

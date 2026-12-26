@@ -33,8 +33,7 @@ pub enum SettingsPage {
     Format,
     /// 语言服务器：自动启动，以及各语言使用的服务器和检查结果。
     LanguageServices,
-    /// 插件：已安装的插件及其权限。
-    Plugins,
+
     /// Git：Git 模块的选项，以及生成提交信息所用的模型服务，模块关闭时不列出。
     Git,
     /// 终端：默认 shell、面板位置、字体、字号、字重和终端行为。
@@ -62,15 +61,14 @@ pub struct Modules {
     pub remote: bool,
     /// 语言服务器模块是否开启。
     pub lsp: bool,
-    /// 插件模块是否开启。
-    pub plugins: bool,
+
     /// 调试模块是否开启。
     pub debug: bool,
 }
 
 impl SettingsPage {
     /// 全部分类，顺序与分类栏从上到下的顺序一致。
-    pub const ALL: [SettingsPage; 15] = [
+    pub const ALL: [SettingsPage; 14] = [
         SettingsPage::General,
         SettingsPage::Appearance,
         SettingsPage::Editor,
@@ -82,7 +80,6 @@ impl SettingsPage {
         SettingsPage::Terminal,
         SettingsPage::Debug,
         SettingsPage::Remote,
-        SettingsPage::Plugins,
         SettingsPage::Modules,
         SettingsPage::Keys,
         SettingsPage::About,
@@ -95,7 +92,7 @@ impl SettingsPage {
             SettingsPage::Terminal => modules.terminal,
             SettingsPage::Remote => modules.remote,
             SettingsPage::LanguageServices => modules.lsp,
-            SettingsPage::Plugins => modules.plugins,
+
             SettingsPage::Debug => modules.debug,
             _ => true,
         })
@@ -111,7 +108,7 @@ impl SettingsPage {
             SettingsPage::Markdown => t!("settings-page-markdown"),
             SettingsPage::Format => t!("settings-page-format"),
             SettingsPage::LanguageServices => t!("settings-page-language-services"),
-            SettingsPage::Plugins => t!("settings-page-plugins"),
+
             SettingsPage::Git => t!("settings-page-git"),
             SettingsPage::Terminal => t!("settings-page-terminal"),
             SettingsPage::Debug => t!("settings-debug-module"),
@@ -133,7 +130,6 @@ impl SettingsPage {
             items,
         };
         match self {
-            SettingsPage::Plugins => listed.plugin_sections(),
             SettingsPage::General => {
                 // 「随最后一个窗口退出」只在 macOS 上列出：其他平台上关闭最后一个窗口总是退出。
                 let mut window = vec![
@@ -572,7 +568,6 @@ impl SettingsPage {
                 S::TerminalModule,
                 S::RemoteModule,
                 S::LspModule,
-                S::PluginsModule,
                 S::DebugModule,
             ])],
             SettingsPage::Format => {
@@ -655,7 +650,7 @@ impl SettingsPage {
     pub fn first(self) -> Setting {
         match self {
             SettingsPage::Keys => Setting::KeySearch,
-            SettingsPage::Plugins => Setting::PluginSearch,
+
             page => page.sections(&Listed::default())[0].items[0],
         }
     }
@@ -843,49 +838,9 @@ impl Setting {
             | S::AddAiHeader => SettingsPage::Git,
             S::ExplorerMenu | S::FileAssociations | S::DefaultApps => SettingsPage::General,
             S::OpenConfig | S::ExportSettings | S::ImportSettings => SettingsPage::General,
-            S::InstallPlugin
-            | S::PluginSearch
-            | S::PluginCategory
-            | S::PluginUpdateAll
-            | S::PluginCheckUpdates
-            | S::GithubToken
-            | S::Plugin(_)
-            | S::PluginHeader(_)
-            | S::PluginActions(_)
-            | S::PluginBreadcrumb
-            | S::PluginReset(..)
-            | S::PluginResetAll(_)
-            | S::PluginGlobalScope
-            | S::PluginProject
-            | S::PluginProblem(..)
-            | S::PluginRequired(..)
-            | S::PluginDetails(_)
-            | S::PluginProvides(_)
-            | S::PluginRun(..)
-            | S::PluginLog(_)
-            | S::PluginShown(..)
-            | S::PluginFilePage(..)
-            | S::PluginValue(..)
-            | S::PluginRememberedEmpty(_)
-            | S::PluginRememberedValue(..)
-            | S::PluginEditInputs(_)
-            | S::PluginForgetInputs(_)
-            | S::PluginKeysNote(_)
-            | S::PluginShownNote
-            | S::PluginKey(..)
-            | S::PluginsEmpty
-            | S::PluginStarter
-            | S::CommunityLoad
-            | S::CommunityRefresh
-            | S::CommunityStatus
-            | S::CommunityRetry
-            | S::CommunityPlugin(_) => SettingsPage::Plugins,
-            S::GitModule
-            | S::TerminalModule
-            | S::RemoteModule
-            | S::LspModule
-            | S::PluginsModule
-            | S::DebugModule => SettingsPage::Modules,
+            S::GitModule | S::TerminalModule | S::RemoteModule | S::LspModule | S::DebugModule => {
+                SettingsPage::Modules
+            }
             S::DebugAdapter(_) => SettingsPage::Debug,
             S::RemoteRememberPasswords | S::RemoteGitIdentity => SettingsPage::Remote,
             S::RemoteServerDir
@@ -917,8 +872,6 @@ pub fn search_sections(query: &str, listed: &Listed, modules: Modules) -> Vec<Se
             let keymap = (whole || Setting::Keymap.matches(query)).then_some(Setting::Keymap);
             let commands = (crow_keymap::count_matches(query) > 0).then_some(Setting::KeyMatches);
             keymap.into_iter().chain(commands).collect()
-        } else if page == SettingsPage::Plugins {
-            listed.search_plugins(whole, named)
         } else {
             let items = page.sections(listed).into_iter().flat_map(|section| {
                 let whole = whole || section.title.is_some_and(named);

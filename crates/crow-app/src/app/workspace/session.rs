@@ -228,16 +228,10 @@ impl App {
             self.switch_folder(target);
             return;
         }
-        let target = target.to_path_buf();
-        self.after_page_messages(None, None, move |app| {
-            if app.editor.root().is_some() || app.keep_editing_pages(None) {
-                return;
-            }
-            if app.terminals_untouched() {
-                app.close_all_terminal_tabs();
-            }
-            app.open_folder_now(&target);
-        });
+        if self.terminals_untouched() {
+            self.close_all_terminal_tabs();
+        }
+        self.open_folder_now(target);
     }
 
     /// 询问是否把窗口里的未命名文档移入要打开的目录 `target`。
@@ -326,7 +320,6 @@ impl App {
             return;
         }
 
-        self.code_watch_host();
         self.apply_compact_folders();
         self.apply_tree_sort_order();
         self.apply_tree_details();
@@ -346,7 +339,6 @@ impl App {
             SidebarView::Files => Focus::Tree,
             SidebarView::Search => Focus::GlobalQuery,
             SidebarView::Commit => self.commit_view_focus(),
-            SidebarView::Plugin(_) => Focus::SidebarPage,
         };
         self.set_focus(focus);
 
@@ -435,9 +427,8 @@ impl App {
             return;
         };
         self.disk.restoring = None;
-        // 恢复期间打开的文件排在恢复的标签之后，仍是当前标签（见 `restore_prepared`）。
-        let plugins = self.plugins_enabled();
-        let restored = restore_prepared(&mut self.editor, session.as_ref(), prepared, plugins);
+
+        let restored = restore_prepared(&mut self.editor, session.as_ref(), prepared);
         self.reveal_restored();
         self.adopt_restored(restored);
         self.restore_session_extras(session.as_ref());
@@ -461,8 +452,6 @@ impl App {
         self.terminal.primary.motion = None;
         self.terminal.other.motion = None;
         (self.panels.outline).restore(session.as_ref().is_some_and(|s| s.outline_open));
-        let sections = session.as_ref().map(|s| s.sections.as_slice());
-        self.panels.sections.restore(sections.unwrap_or_default());
         self.restore_aux_session(session.as_ref().and_then(|s| s.aux.as_ref()));
         let run = session
             .as_ref()
@@ -512,7 +501,6 @@ impl App {
         }
         self.editor.workspace = None;
         self.prune_config_problems();
-        self.code_watch_host();
         self.disk.restoring = None;
         // 放开这个目录的备份锁（见 `release_folder_lock`）。留下的未命名文档之后备份到没有目录的
         // 窗口名下。
@@ -705,7 +693,7 @@ impl App {
             active: tabs.active,
             languages: tabs.languages,
             encodings: tabs.encodings,
-            page_tabs: tabs.pages,
+
             ..Session::default()
         })
     }
@@ -723,10 +711,7 @@ impl App {
                 if !remote && crow_backend::is_remote(path) {
                     continue;
                 }
-                if let Some((plugin, page)) = self.session_page(doc.id) {
-                    let tab = out.tabs.len();
-                    out.pages.push(crow_config::PageTab { tab, plugin, page });
-                }
+
                 // 未命名文档的语言记在备份中。
                 if let Some(language) = doc.chosen_language() {
                     out.languages.push((path.clone(), language.id.to_owned()));
@@ -780,8 +765,8 @@ impl App {
             slots,
             languages,
             encodings,
-            pages: page_tabs,
         } = self.session_tabs(true);
+
         let panes = self.session_panes(&slots);
 
         let terminal = self.terminal_session_with_tabs(&slots);
@@ -802,17 +787,12 @@ impl App {
         let sidebar_hidden = !self.panels.sidebar.visible;
         let outline_open = self.panels.outline.open;
         let open_editors = self.panels.open_editors.visible;
-        let sections = self.panels.sections.session();
         let locked = (self.editor.documents.iter()).filter(|doc| doc.is_locked());
         let readonly = locked.filter_map(|doc| doc.path.clone()).collect();
         let readonly_all = self.editor.all_locked();
         let pinned = (self.editor.documents.iter())
             .filter(|doc| doc.is_pinned())
-            .filter_map(|doc| {
-                doc.path
-                    .as_deref()
-                    .or_else(|| self.plugin_page_file(doc.id))
-            })
+            .filter_map(|doc| doc.path.as_deref())
             .map(Path::to_path_buf)
             .collect();
         let marks = self.editor.all_bookmarks();
@@ -876,12 +856,11 @@ impl App {
                 sidebar_hidden,
                 outline_open,
                 open_editors,
-                sections,
                 window,
                 panes,
                 repositories,
                 aux,
-                page_tabs,
+
                 lsp_origins,
                 recent_files,
             });
@@ -997,12 +976,6 @@ impl App {
         });
     }
 
-    /// 同步另一窗口的插件授权与视图开关，并作废先于本次同步发出的旧回读请求。
-    pub(crate) fn adopt_plugin_approvals(&mut self, source: &State) {
-        self.store.state_requests += 1;
-        self.state.adopt_plugin_approvals(source);
-    }
-
     /// 后台读写完了状态文件：内存中的状态换成文件里的，其中有其他 crow 进程写入的内容。
     ///
     /// 之后又提交过读写时不换：文件里还没有那些修改，等最后一次的结果。
@@ -1024,15 +997,13 @@ impl App {
             .is_some_and(|path| state.recent_alias(path) != self.state.recent_alias(path));
         let recent_changed = alias_changed || state.recent_display_changed(&self.state);
         let system_changed = system_recents_changed(&self.state, &state);
-        let plugins_changed = self.plugins_enabled() && self.state.plugin_approvals_changed(&state);
+
         let changelists_changed = self.state.changelists != state.changelists;
         self.adopt_state(state);
         if changelists_changed {
             self.sync_changelists();
         }
-        if plugins_changed {
-            self.refresh_plugins();
-        }
+
         if system_changed {
             self.sync_system_recents();
         }
@@ -1152,7 +1123,7 @@ impl App {
                     Module::Terminal => Setting::TerminalModule,
                     Module::Remote => Setting::RemoteModule,
                     Module::Lsp => Setting::LspModule,
-                    Module::Plugins => Setting::PluginsModule,
+
                     Module::Debug => Setting::DebugModule,
                 });
             }
@@ -1210,25 +1181,4 @@ struct SessionTabs {
     slots: Vec<(DocumentId, usize)>,
     languages: Vec<(PathBuf, String)>,
     encodings: Vec<(PathBuf, String)>,
-    pages: Vec<crow_config::PageTab>,
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn adopt_plugin_approvals_copies_file_pages_off_and_ignores_stale_reload() {
-        let mut app = App::for_test(crow_editor::Editor::default(), Config::default());
-        let stale = app.state.clone();
-        let stale_req = app.store.state_requests;
-
-        let mut source = app.state.clone();
-        source.set_file_page_on("acme.csv", "grid", false);
-        app.adopt_plugin_approvals(&source);
-        assert!(!app.state.file_page_on("acme.csv", "grid"));
-
-        app.state_stored(stale_req, stale, None);
-        assert!(!app.state.file_page_on("acme.csv", "grid"));
-    }
 }

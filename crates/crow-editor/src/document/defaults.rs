@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crow_config::plugin::EditorDefaults;
+use super::editor_defaults::EditorDefaults;
 
 use super::Document;
 use crate::editing::scopes::{ImportRule, builtin_imports};

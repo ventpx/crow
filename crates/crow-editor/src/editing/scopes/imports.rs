@@ -16,7 +16,7 @@ const IMPORT_SCAN: usize = 2_000;
 /// 缓存的行数上限，超过后清空重建。
 const IMPORT_MEMO: usize = 4_096;
 
-/// 内置语言的导入行正则表达式。插件为同一语言给出的规则优先。
+/// 返回内置语言的导入行正则表达式。
 pub fn builtin_imports(language: &str) -> Option<&'static str> {
     Some(match language {
         "javascript" | "typescript" | "tsx" => r#"^import(\s|\{|\*|["'])"#,

@@ -407,9 +407,6 @@ cmd-show-preview-only = 僅顯示預覽
 
 ## 執行命令時的提示
 
-cmd-preview-with = 選擇預覽方式…
-cmd-preview-reveal = 在預覽中顯示
-cmd-preview-source = 轉到原始碼
 cmd-preview-builtin = Crow 內建預覽
 cmd-no-selected-file = 未選取檔案
 cmd-no-file-for-tab = 目前分頁未關聯檔案
@@ -433,14 +430,6 @@ cmd-cli-usage =
       crow ssh://主機/目錄 [ssh://主機/檔案:行[:列]]
                             開啟遠端主機上的目錄和其中的檔案（需要啟用遠端模組）
       crow -                讀取標準輸入（例如 cargo build 2>&1 | crow -）
-      crow plugin new 外掛標識 [-o 目錄]
-                            建立含示例命令、外掛欄按鈕和翻譯的外掛目錄（預設以標識命名）
-      crow plugin check [目錄]
-                            檢查外掛目錄（預設為目前目錄）並列出問題
-      crow plugin pack [目錄] [-o 檔案.zip]
-                            檢查外掛目錄並打包為 crow 可以安裝的壓縮包（預設為「標識-版本.zip」）
-      crow plugin import-vscode 擴充套件目錄 [-o 目錄]
-                            將 VS Code 擴充套件的程式碼片段、語言和配色主題轉換為新的外掛目錄（預設為「釋出者.名稱-crow」）
       -g, --goto 檔案:行[:列]
                             與直接寫「檔案:行[:列]」相同，供以此寫法呼叫編輯器的工具使用
       -d, --diff 檔案1 檔案2
@@ -472,45 +461,6 @@ cmd-cli-wait-folder = 「{ $path }」是目錄，--wait 只能開啟檔案
 cmd-cli-open-failed = 無法開啟「{ $path }」：{ $error }
 cmd-cli-no-such-folder = 目錄不存在
 cmd-cli-event-loop-failed = 無法建立事件迴圈：{ $error }
-cmd-cli-plugin-needs-command = crow plugin 需要指定命令：new、check、pack 或 import-vscode
-cmd-cli-plugin-unknown-command = 無法識別的外掛命令「{ $command }」，應為 new、check、pack 或 import-vscode
-cmd-cli-plugin-extra-argument = 多餘的引數「{ $arg }」，只能指定一個外掛目錄
-cmd-cli-plugin-output-needs-file = -o 需要指定檔名
-cmd-cli-plugin-not-folder = 不是目錄
-cmd-cli-plugin-unreadable = 無法讀取外掛目錄「{ $path }」：{ $error }
-cmd-cli-plugin-error = 錯誤
-cmd-cli-plugin-warning = 警告
-cmd-cli-plugin-summary = { $errors } 個錯誤，{ $warnings } 個警告
-cmd-cli-plugin-pack-stopped = 外掛存在錯誤，未打包
-cmd-cli-plugin-pack-several = 此目錄包含多個外掛，請分別打包每個外掛目錄
-cmd-cli-plugin-checking = 檢查 { $path }
-cmd-cli-plugin-entry-uncertain = main.command 中的選項使 Crow 無法確定指令碼入口。如果外掛需要「{ $file }」，請在 main.files 中列出該檔案。
-cmd-cli-plugin-entry-file = 「{ $file }」必須是外掛目錄內的普通檔案。請在 main.command 中寫明指令碼路徑，在 main.files 中列出依賴檔案。
-cmd-cli-plugin-pack-unpackable = 無法打包「{ $file }」：以點號開頭的檔案、符號連結和外掛目錄之外的檔案不會打包
-cmd-cli-plugin-pack-case = 「{ $file }」與「{ $other }」僅大小寫不同，安裝時會被拒絕
-cmd-cli-plugin-pack-too-large = 外掛過大，無法打包為壓縮包
-cmd-cli-plugin-overview-not-file = 不是普通檔案
-cmd-cli-plugin-overview-too-large = 超過 64 KiB
-cmd-cli-plugin-overview-not-utf8 = 不是有效的 UTF-8 文字
-cmd-cli-plugin-write-failed = 無法寫入「{ $path }」：{ $error }
-cmd-cli-plugin-packed = 已將 { $count } 個檔案打包到 { $path }
-cmd-cli-plugin-new-needs-id = new 需要指定外掛標識，例如 acme.tools
-cmd-cli-plugin-new-invalid-id = 外掛標識「{ $id }」無效：只能使用小寫字母、數字、「.」「-」和「_」，不能以「.」結尾，也不能以 con、aux、com1 等 Windows 裝置名開頭
-cmd-cli-plugin-new-extra-argument = 多餘的引數「{ $arg }」，new 只接受一個外掛標識
-cmd-cli-plugin-new-created = 已建立 { $path }。在 crow 中選擇「設定 → 外掛 → 新增外掛 → 載入開發外掛」以載入它。
-cmd-cli-plugin-import-needs-folder = import-vscode 需要指定 VS Code 擴充套件目錄
-cmd-cli-plugin-import-unreadable = 無法讀取擴充套件目錄「{ $path }」：{ $error }
-cmd-cli-plugin-import-no-manifest = package.json 不是 JSON 物件
-cmd-cli-plugin-import-outside = 不是擴充套件目錄中的檔案
-cmd-cli-plugin-import-too-large = 超過 { $limit } MiB
-cmd-cli-plugin-import-occupied = 輸出目錄「{ $path }」不為空
-cmd-cli-plugin-import-file-skipped = 已跳過 { $file }：{ $error }
-cmd-cli-plugin-import-snippet-syntax = 已跳過 { $file } 中的程式碼片段「{ $name }」：使用了 crow 不支援的片段語法
-cmd-cli-plugin-import-snippet-fields = 已跳過 { $file } 中的程式碼片段「{ $name }」：字首或正文缺失或無效
-cmd-cli-plugin-import-language = 已跳過 { $file }：語言「{ $language }」既不是內建語言，也不是擴充套件定義的語言
-cmd-cli-plugin-import-extension = 已跳過語言「{ $language }」的副檔名「{ $extension }」：crow 只匹配單段副檔名
-cmd-cli-plugin-import-not-converted = 未轉換：{ $items }
-cmd-cli-plugin-import-converted = 已寫入 { $path }：{ $snippets } 個程式碼片段、{ $languages } 個語言條目、{ $themes } 個主題
 
 ## 「快捷鍵」頁：命令的生效範圍和分組
 
@@ -531,15 +481,9 @@ cmd-group-edit = 編輯
 cmd-group-find = 查詢
 cmd-group-tree = 檔案樹
 cmd-group-view = 檢視
-cmd-group-plugins = 外掛
 
 cmd-clear-recent = 清空最近列表
 
-cmd-insert-snippet = 插入程式碼片段…
-cmd-new-plugin = 外掛：新建外掛…
-cmd-new-code-plugin = 外掛：新建程式碼外掛…
-cmd-edit-snippets = 編輯程式碼片段
-cmd-edit-project-snippets = 編輯專案程式碼片段
 completion-kind-snippet = 程式碼片段
 cmd-split-terminal-right = 向右拆分終端機
 cmd-split-terminal-down = 向下拆分終端機

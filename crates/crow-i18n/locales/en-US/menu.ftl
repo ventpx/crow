@@ -40,7 +40,6 @@ menu-open-with = Open With
 menu-open-with-pdf = Crow PDF preview
 menu-open-with-image = Crow image preview
 menu-open-with-default = Choose default for { $pattern }
-plugin-view-fallback = The preferred plugin is unavailable. Crow will open this file.
 menu-open-with-text = Text Editor
 menu-copy-image = Copy Image
 menu-copy-markdown = Copy as Markdown
@@ -305,8 +304,6 @@ menu-unpin-tab = Unpin Tab
 menu-recent-pin = Pin to Top
 menu-recent-unpin = Unpin
 
-menu-customize-snippet = Customize Snippet
-menu-customize-snippet-project = Customize in Project
 ## Block handle menu
 
 menu-md-block-copy = Copy

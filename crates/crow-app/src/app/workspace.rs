@@ -123,10 +123,9 @@ pub(crate) struct History {
     pub(in crate::app) closed: Vec<(PathBuf, ClosedView)>,
 }
 
-/// 恢复文本光标（字符偏移）或文件原先使用的插件页面。
+/// 恢复文本光标（字符偏移）。
 pub(in crate::app) enum ClosedView {
     Text(usize),
-    Page(crate::app::plugins::file_pages::FilePage),
 }
 
 /// 侧栏及其中的面板：文件树、搜索、大纲，以及文件树中的重命名和拖入。
@@ -149,8 +148,7 @@ pub(crate) struct Panels {
     pub outline: OutlineState,
     /// 文件视图顶部「已打开的编辑器」面板的状态。
     pub open_editors: open_editors::OpenEditorsState,
-    /// 大纲下面的插件收缩栏。
-    pub(crate) sections: crate::app::plugins::section_pages::Sections,
+
     /// 状态文件中的大小已经改变，等拖动结束后采用。
     pub(in crate::app) sizes_due: bool,
 }

@@ -44,7 +44,6 @@ impl KeyRows {
 }
 
 /// 「快捷键」页的几何：标题行中的搜索框（右端是「录制按键」）、页面顶部固定的「键位方案」，
-/// 下方按分组列出命令和键位，可以滚动。内置命令的各组之后是「插件」一组。
 ///
 /// 页面布局相同：组上方是小标题，组内每行一个命令，行与行之间有一条细线。
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -59,13 +58,11 @@ pub struct KeysLayout {
     pub groups: Vec<Rect>,
     /// 组内行与行之间的细线。
     pub separators: Vec<Rect>,
-    /// 各命令行的位置，以及对应的键位行在 `source` 中的序号（组，组内的行）。组的序号等于
-    /// `source` 的长度时，行在 `plugins` 中。
+    /// 各命令行的位置和在键位表中的组号与行号。
     pub rows: Vec<(Rect, (usize, usize))>,
     /// 筛选前内置命令的全部键位行。
     pub source: GroupRows,
-    /// 筛选前「插件」一组的全部行。
-    pub plugins: Arc<[crow_keymap::Row]>,
+
     /// 内容的总高度（像素），用于计算最大滚动量。
     pub content_h: f32,
 }
@@ -76,11 +73,10 @@ pub type GroupRows = Arc<[(crow_keymap::Group, Vec<crow_keymap::Row>)]>;
 impl KeysLayout {
     /// 计算「快捷键」页的几何。
     ///
-    /// `source` 是内置命令的全部键位行，`plugins` 是「插件」一组的行。
     /// 只列出 `keep` 为真的行。各行的高度见 `edit`。`scroll` 是列表的滚动量（像素）。
     pub fn compute(
         settings: &SettingsLayout,
-        (source, plugins): (GroupRows, Arc<[crow_keymap::Row]>),
+        source: GroupRows,
         keep: impl Fn(&crow_keymap::Row) -> bool,
         edit: KeyRows,
         scroll: f32,
@@ -96,14 +92,13 @@ impl KeysLayout {
             header,
             list,
             source: Arc::clone(&source),
-            plugins: Arc::clone(&plugins),
+
             ..KeysLayout::default()
         };
         let mut y = list.y - scroll;
         let mut shown = 0;
-        let extra = (!plugins.is_empty()).then_some((crow_keymap::Group::Plugins, &plugins[..]));
         let groups = (source.iter()).map(|(group, rows)| (*group, rows.as_slice()));
-        for (g, (group, rows)) in groups.chain(extra).enumerate() {
+        for (g, (group, rows)) in groups.enumerate() {
             let kept: Vec<usize> = (0..rows.len()).filter(|&r| keep(&rows[r])).collect();
             if kept.is_empty() {
                 continue;
@@ -173,10 +168,7 @@ impl KeysLayout {
 
     /// 返回各命令行的位置和对应的键位行。
     pub fn rows(&self) -> impl Iterator<Item = (Rect, &crow_keymap::Row)> {
-        (self.rows.iter()).map(|&(rect, (g, r))| match self.source.get(g) {
-            Some((_, rows)) => (rect, &rows[r]),
-            None => (rect, &self.plugins[r]),
-        })
+        (self.rows.iter()).map(|&(rect, (g, r))| (rect, &self.source[g].1[r]))
     }
 
     /// 返回列表的最大滚动量（像素）。

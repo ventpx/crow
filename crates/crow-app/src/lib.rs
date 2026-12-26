@@ -3,7 +3,7 @@
 //! 入口是 [`run`]，由可执行文件 `crow` 调用。`app` 模块放 `App` 的状态与各项功能，`view` 绘制并把
 //! 几何交给 `layout`，`keymap`、`theme`、`icons` 给出快捷键、配色和尺寸，`field` 是单行输入框，
 //! `macos` 放直接调用 `AppKit` 的能力。Windows 上是图形界面程序：从命令行启动时接上该命令行的
-//! 控制台，`--help`、`crow plugin` 子命令和错误信息输出到该控制台（`windows::attach_console`）。
+//! 控制台，`--help`和错误信息输出到该控制台（`windows::attach_console`）。
 
 // 测试直接在本机的临时目录中准备和检查文件。
 #![cfg_attr(test, allow(clippy::disallowed_methods))]
@@ -28,7 +28,7 @@ mod instance;
 mod large_alloc;
 #[cfg(target_os = "macos")]
 mod macos;
-mod plugin_page;
+
 #[cfg(all(unix, not(target_os = "macos")))]
 mod portal;
 #[cfg(any(windows, target_os = "macos", test))]
@@ -103,20 +103,6 @@ pub fn run() {
     // `--help` 和无法识别的选项不需要窗口，先处理参数。用法与错误信息写到终端，按终端的语言
     // 环境变量选择语言。
     crow_i18n::set_locale(crow_i18n::Locale::terminal());
-    // `crow plugin` 子命令同样不需要窗口，结果输出后以子命令的退出码结束进程。
-    if let Some(command) = cli::plugin::parse(std::env::args_os().skip(1)) {
-        let code = match command {
-            Ok(command) => {
-                let (mut out, mut err) = (std::io::stdout().lock(), std::io::stderr().lock());
-                app::plugins::run_command(&command, &mut out, &mut err)
-            }
-            Err(message) => {
-                eprintln!("{message}");
-                2
-            }
-        };
-        std::process::exit(code);
-    }
     let args = match cli::parse(std::env::args_os().skip(1)) {
         Ok(args) if args.help => {
             println!("{}", cli::usage());
@@ -173,8 +159,7 @@ pub fn run() {
     drop(source);
     app::install_extension_languages(&config);
     app::remote::hosts::install(&config);
-    // 语言可能由插件提供的问题等插件加载后再判断。
-    for problem in problems.iter().filter(|p| p.language.is_none()) {
+    for problem in &problems {
         eprintln!("crow: {problem}");
     }
 
@@ -194,8 +179,6 @@ pub fn run() {
         .as_deref()
         .map(State::load_from)
         .unwrap_or_default();
-    // 记下的显示方式要在打开任何文件之前设好。
-    editor.preview_defaults = app::preview::images::preview_defaults(&state);
 
     // 未保存内容的备份目录位于状态文件所在目录下；测量时不读也不写。
     let backup_root = state_path
@@ -280,11 +263,8 @@ pub fn run() {
             .spawn(move || cpui_render::FontPreload::new(&set))
     };
 
-    let opened = open_launch_targets(
-        &mut editor,
-        &args,
-        config.plugins_enabled == Some(true) && !args.one_off(),
-    );
+    editor.preview_defaults = app::preview::images::preview_defaults(&state);
+    let opened = open_launch_targets(&mut editor, &args);
     for problem in &opened.problems {
         eprintln!("crow: {problem}");
     }
@@ -331,12 +311,7 @@ pub fn run() {
     let restored = if args.one_off() {
         Default::default()
     } else {
-        app::restore_launch(
-            &mut editor,
-            standalone.or(session),
-            backup_root.as_deref(),
-            config.plugins_enabled == Some(true),
-        )
+        app::restore_launch(&mut editor, standalone.or(session), backup_root.as_deref())
     };
     let silent = bench.silent();
     // 上次退出时其他窗口开着的目录：没有命令行目标时与恢复上次的现场一样全部打开，各占一个窗口。
@@ -485,7 +460,6 @@ pub fn run() {
         app.store.state_path = state_path;
         app.backup.root = backup_root;
         app.adopt_restored(restored);
-        app.wait_for_pages(opened.page_files.into_iter().map(|id| (id, None)));
         app.reveal_restored();
         if let Some(file) = opened.project.as_deref().or(last_project.as_deref())
             && app.editor.root().is_none()
@@ -573,8 +547,6 @@ pub(crate) struct Opened {
     pub jumps: Vec<(crow_editor::DocumentId, crow_editor::goto::TargetPos)>,
     /// 要打开的项目文件，在窗口建好后打开（见 [`App::open_folder_now`]）。
     pub project: Option<PathBuf>,
-    /// 不带位置的文件的标签，插件读好以后由插件页面打开的换成页面标签。
-    pub page_files: Vec<crow_editor::DocumentId>,
     /// 从命令行打开的文件（见 [`App::note_opened_file`]）。
     pub files: Vec<PathBuf>,
 }
@@ -582,7 +554,7 @@ pub(crate) struct Opened {
 /// 在没有文件页面的测试窗口中打开命令行目标。
 #[cfg(test)]
 pub(crate) fn open_targets(editor: &mut Editor, args: &cli::Args) -> Opened {
-    open_launch_targets(editor, args, false)
+    open_launch_targets(editor, args)
 }
 
 /// 按命令行参数打开目录和文件。
@@ -591,12 +563,11 @@ pub(crate) fn open_targets(editor: &mut Editor, args: &cli::Args) -> Opened {
 /// 不存在的文件打开为新文件，保存时才写入磁盘（见 [`Editor::open_tab_or_new`]）。
 /// 文件只开标签不读取，留给窗口在后台读取（见 [`App::load_at_launch`]）。临时打开（`--wait`、
 /// `-`）时不接受目录。远端的目标（`ssh://`）跳过：连接之后才能打开，见 [`cli::remote_open`]。
-fn open_launch_targets(editor: &mut Editor, args: &cli::Args, wait_for_pages: bool) -> Opened {
+fn open_launch_targets(editor: &mut Editor, args: &cli::Args) -> Opened {
     let mut problems = Vec::new();
     let mut jumps = Vec::new();
     let mut first_file = None;
     let mut project = None;
-    let mut page_files = Vec::new();
     let mut files = Vec::new();
     let local = args.targets.iter();
     for target in local.filter(|t| !crow_backend::is_remote(&t.path)) {
@@ -653,9 +624,6 @@ fn open_launch_targets(editor: &mut Editor, args: &cli::Args, wait_for_pages: bo
             continue;
         }
         let index = editor.open_tab_or_new(&target_path);
-        if wait_for_pages && target.pos.is_none() {
-            page_files.push(editor.documents[index].id);
-        }
         if let Some(path) = editor.documents[index].path.clone()
             && !files.contains(&path)
         {
@@ -674,7 +642,6 @@ fn open_launch_targets(editor: &mut Editor, args: &cli::Args, wait_for_pages: bo
         problems,
         jumps,
         project,
-        page_files,
         files,
     }
 }
@@ -759,25 +726,9 @@ pub(crate) fn set_locale(locale: crow_i18n::Locale) -> bool {
     crow_i18n::set_locale(locale);
     #[cfg(test)]
     {
-        crow_i18n::clear_external_locale();
         TEST_LOCALE.set(Some(locale));
     }
     cjk_language() != before
-}
-
-/// 启用插件提供的外部界面语言，返回汉字字形所用的语言（[`cjk_language`]）是否随之变化。
-pub(crate) fn set_external_locale(
-    tag: &str,
-    name: &str,
-    sources: &[(String, String)],
-) -> Result<bool, Vec<String>> {
-    let before = cjk_language();
-    crow_i18n::set_external_locale(tag, name, sources)?;
-    #[cfg(test)]
-    TEST_LOCALE.set(Some(
-        crow_i18n::Locale::matching(tag).unwrap_or(crow_i18n::Locale::FALLBACK),
-    ));
-    Ok(cjk_language() != before)
 }
 
 /// 返回汉字字形所用的语言，按界面语言决定。

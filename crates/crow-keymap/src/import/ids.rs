@@ -301,26 +301,6 @@ const IDS: &[(Action, &[&str], &[&str])] = &[
         &["editor.action.blockComment"],
     ),
     (
-        MarkdownBold,
-        &["org.intellij.plugins.markdown.ui.actions.styling.ToggleBoldAction"],
-        &[],
-    ),
-    (
-        MarkdownItalic,
-        &["org.intellij.plugins.markdown.ui.actions.styling.ToggleItalicAction"],
-        &[],
-    ),
-    (
-        MarkdownCode,
-        &["org.intellij.plugins.markdown.ui.actions.styling.ToggleCodeSpanAction"],
-        &[],
-    ),
-    (
-        MarkdownStrikethrough,
-        &["org.intellij.plugins.markdown.ui.actions.styling.ToggleStrikethroughAction"],
-        &[],
-    ),
-    (
         DeleteLine,
         &["EditorDeleteLine"],
         &["editor.action.deleteLines"],
@@ -576,7 +556,6 @@ const IDS: &[(Action, &[&str], &[&str])] = &[
         &["ToggleFullScreen"],
         &["workbench.action.toggleFullScreen"],
     ),
-    (ToggleVimMode, &["VimPluginToggle"], &[]),
     (
         ToggleWordWrap,
         &["EditorToggleUseSoftWraps"],
@@ -916,11 +895,6 @@ const IDS: &[(Action, &[&str], &[&str])] = &[
         InsertLineAbove,
         &["EditorStartNewLineBefore"],
         &["editor.action.insertLineBefore"],
-    ),
-    (
-        InsertSnippet,
-        &["InsertLiveTemplate"],
-        &["editor.action.insertSnippet"],
     ),
     (
         TransformToUppercase,

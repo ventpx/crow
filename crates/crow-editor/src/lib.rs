@@ -17,7 +17,6 @@ pub mod git;
 pub mod hex;
 mod navigation;
 pub mod panes;
-mod plugin_events;
 pub mod proxy;
 mod tools;
 mod workspace;
@@ -116,10 +115,6 @@ pub struct Editor {
     /// 各类可预览的文件读取完成时采用的显示方式（[`Editor::finish_load`]），按
     /// [`PreviewKind::ALL`] 的顺序；默认为源代码。
     pub preview_defaults: [PreviewMode; PreviewKind::ALL.len()],
-    plugin_events: Option<Box<plugin_events::Events>>,
-    /// 停止订阅后，下一批需要清理失效链接的文档下标。
-    retiring_plugins: Option<usize>,
-    page_slots: std::collections::HashMap<DocumentId, usize>,
     next_id: u64,
     file_associations: Option<Box<crow_syntax::FileAssociations>>,
     /// 各语言的编辑器默认值（见 [`Self::set_language_defaults`]）。
@@ -146,9 +141,6 @@ impl Default for Editor {
             bookmarks: BookmarkMap::new(),
             folds: FoldMap::new(),
             preview_defaults: [PreviewMode::Source; PreviewKind::ALL.len()],
-            plugin_events: None,
-            retiring_plugins: None,
-            page_slots: Default::default(),
             next_id: 0,
             file_associations: None,
             language_defaults: None,
@@ -552,33 +544,6 @@ impl Editor {
         self.show_readonly(title, None, |id| Document::reading(id, title, reading))
     }
 
-    /// 新建只读的插件页面标签（[`Reading::Page`]）并切换过去，标签上显示 `title`，返回标签序号。
-    ///
-    /// 同名的页面仍各占一个标签，调用方按文档标识区分页面。
-    pub fn open_page(&mut self, title: &str) -> usize {
-        let id = self.allocate_id();
-        let index = self.insert_tab(Document::reading(id, title, Reading::Page));
-        self.active = Some(index);
-        index
-    }
-
-    /// 将已恢复的干净文件原位换成页面，保留各窗格中的标签和当前选择。
-    pub fn restore_page(&mut self, index: usize, title: &str) -> bool {
-        let Some(slot) = self.documents.get_mut(index) else {
-            return false;
-        };
-        if slot.path.is_none() || slot.is_dirty() || slot.reading.is_some() {
-            return false;
-        }
-        stash_annotations(&mut self.bookmarks, &mut self.folds, slot);
-        let fresh = Document::reading(slot.id, title, Reading::Page);
-        replace_document(slot, fresh, self.file_associations.as_deref());
-        // 页面从版本零开始接收编辑，与原文本的修订序号无关。
-        slot.revision = 0;
-        self.page_slots.insert(slot.id, index);
-        true
-    }
-
     /// 新建终端标签并切换过去，返回标签序号；同名终端仍各占一个标签。
     pub fn new_terminal(&mut self, title: &str) -> usize {
         let id = self.allocate_id();
@@ -589,15 +554,8 @@ impl Editor {
 
     /// 把阅读标签 `id` 的内容换成 `reading`，标题不变，不切换标签；返回是否有这个标签。
     ///
-    /// 用于后台取回的内容到达时：标签在此期间已经关闭时不再打开。插件页面标签的内容由界面
-    /// 绘制，不能换成阅读内容。
     pub fn update_reading(&mut self, id: DocumentId, reading: Reading) -> bool {
-        let found = (self.documents.iter_mut()).find(|d| {
-            d.id == id
-                && d.reading
-                    .as_ref()
-                    .is_some_and(|current| *current != Reading::Page)
-        });
+        let found = (self.documents.iter_mut()).find(|d| d.id == id && d.reading.is_some());
         let Some(slot) = found else {
             return false;
         };
@@ -684,7 +642,6 @@ impl Editor {
         let existing = self.documents.iter().position(|d| {
             Some(d.id) != except
                 && !d.terminal
-                && d.reading != Some(Reading::Page)
                 && d.path.is_none()
                 && d.title.as_deref() == Some(title)
         });
@@ -739,14 +696,13 @@ impl Editor {
         document.id = self.allocate_id();
         document.parked = document::Parked::default();
         document.detach_all_lsp();
-        document.detach_plugins();
         self.insert_document(document)
     }
 
     /// 把新文档放在固定或普通标签的末尾，沿用窗口的只读状态，返回它的标签序号（从 0 起）。
     fn insert_tab(&mut self, mut document: Document) -> usize {
         self.configure_document(&mut document);
-        self.insert_visible_tab(document, None)
+        self.insert_visible_tab(document)
     }
 
     fn configure_document(&self, document: &mut Document) {
@@ -763,23 +719,12 @@ impl Editor {
     }
 
     /// 新建、跨窗格或跨窗口移入的文档按固定状态进入各自的分组，保留原活动标签。
-    fn insert_visible_tab(&mut self, document: Document, from: Option<usize>) -> usize {
+    fn insert_visible_tab(&mut self, document: Document) -> usize {
         let index = if document.is_pinned() {
             self.pinned_tabs()
         } else {
             self.panes.shown
         };
-        self.plugin_indices_changed(index);
-        if let Some(from) = from {
-            self.page_moved(from, index);
-        } else {
-            for slot in self.page_slots.values_mut() {
-                *slot += usize::from(*slot >= index);
-            }
-            if document.reading == Some(Reading::Page) {
-                self.page_slots.insert(document.id, index);
-            }
-        }
         self.documents.insert(index, document);
         self.panes.shown += 1;
         if let Some(active) = self.active.as_mut().filter(|a| **a >= index) {
@@ -849,7 +794,7 @@ impl Editor {
         self.file_associations.as_deref()
     }
 
-    /// 返回本窗口按 `language` 着色的高亮器，插件语言使用其词法规则。
+    /// 返回本窗口按 `language` 着色的高亮器，额外语言使用其词法规则。
     pub fn highlighter(
         &self,
         language: &'static crow_syntax::Language,
@@ -1014,8 +959,6 @@ impl Editor {
             let mut document = self.documents.remove(index);
             document.forget_view(self.panes.focused);
             self.documents.push(document);
-            self.page_moved(index, self.documents.len() - 1);
-            self.plugin_indices_changed(index);
             None
         } else {
             Some(self.forget(index))
@@ -1044,15 +987,7 @@ impl Editor {
     /// 从 `documents` 去掉第 `index` 个文档，书签存入 [`Self::bookmarks`]，折叠的块存入
     /// [`Self::folds`]。
     fn forget(&mut self, index: usize) -> Document {
-        let mut document = self.documents.remove(index);
-        self.plugin_indices_changed(index);
-        if !self.page_slots.is_empty() {
-            self.page_slots.remove(&document.id);
-            for slot in self.page_slots.values_mut() {
-                *slot -= usize::from(*slot > index);
-            }
-        }
-        document.plugin_closed();
+        let document = self.documents.remove(index);
         stash_annotations(&mut self.bookmarks, &mut self.folds, &document);
         document
     }
@@ -1422,8 +1357,6 @@ fn replace_document(
     let (insert_spaces, indent_width) = slot.indent_defaults();
     fresh.set_indent_defaults(insert_spaces, indent_width);
     fresh.adopt_parked(slot);
-    fresh.plugin_watch = slot.plugin_watch.take();
-    fresh.plugin_changed();
     *slot = fresh;
 }
 

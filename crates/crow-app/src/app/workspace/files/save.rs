@@ -30,10 +30,7 @@ impl App {
         let Some(doc) = self.editor.document(id) else {
             return;
         };
-
-        if self.editable_page(id) {
-            self.save_page(id, None, None);
-        } else if self.reading_stdin(id) {
+        if self.reading_stdin(id) {
             self.pick(Pick::SaveAs(id));
         } else if doc.title.is_some() {
             // 格式化工具的输出标签只用于查看，不可保存。
@@ -318,29 +315,28 @@ impl App {
         self.write_document_with(id, None, false, true)
     }
 
-    /// 同步保存和插件事务写入成功后，统一通知文档订阅者和工作区。
+    /// 同步保存成功后，统一通知文档订阅者和工作区。
     pub(in crate::app) fn document_written(
         &mut self,
         id: DocumentId,
         saved_as: bool,
         other: Option<DocumentId>,
     ) {
-        let Some(revision) = self.editor.document(id).map(|d| d.revision) else {
+        if self.editor.document(id).is_none() {
             return;
-        };
+        }
         self.blame_saved(id);
         self.git_document_saved(id);
         self.latex_saved(id);
         let lost_origin = saved_as && self.forget_saved_lsp_origin(id);
         self.lsp_saved(id);
-        self.code_document_saved(id, revision, None);
         self.run_file_saved(id);
         self.send_breakpoints(id);
         self.exclude_file_saved(id);
         if let Some(snapshot) = self.config_snapshot(id) {
             self.config_checked(id, snapshot.check(), true)
         }
-        self.snippet_file_saved(id);
+
         self.theme_file_saved(id);
         if saved_as {
             if let Some(other) = other {
@@ -363,6 +359,5 @@ impl App {
         {
             self.rescan_tree_paths(std::slice::from_ref(&path));
         }
-        self.run_plugins_after_save(id);
     }
 }

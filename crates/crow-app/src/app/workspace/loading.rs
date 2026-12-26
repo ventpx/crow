@@ -217,8 +217,8 @@ impl App {
         self.restore_text_place(index);
         self.lsp_opened(id);
         self.run_problems_opened(index);
-        self.decide_manifest(id);
-        self.apply_plugin_problems_to_document(id);
+        self.config_opened(id);
+
         // 未读取的标签不参与磁盘同步，读取期间文件可能再次被修改：读完后按路径同步一次元数据。
         if let Some(path) = self.editor.documents[index].path.clone() {
             self.sync_documents(|p| p == path);
@@ -256,26 +256,6 @@ impl App {
         self.announce_readonly();
         self.clamp_scroll();
         self.request_redraw();
-    }
-
-    /// 在不切换当前标签的情况下打开 `path`，用后台已读好的 `opened` 建立文档，返回文档标识。
-    ///
-    /// `path` 对应的文件不存在时，文档成为只在保存时才写入磁盘的新文件。
-    pub(in crate::app) fn open_in_background(
-        &mut self,
-        path: &Path,
-        opened: crow_editor::Opened,
-    ) -> DocumentId {
-        let active = self.editor.active().map(|doc| doc.id);
-        let index = self.editor.open_tab_or_new(path);
-        let id = self.editor.documents[index].id;
-        self.editor.active = active.and_then(|id| self.editor.index_of(id));
-        if let Some(job) = self.editor.begin_load(index) {
-            self.accept_loaded_file(id, job.with_opened(opened));
-        }
-        self.relayout();
-        self.request_redraw();
-        id
     }
 
     /// 当前标签读取完成后执行 `then`；当前标签已经读好时立即执行，此前为它记录的动作先执行。

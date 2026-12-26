@@ -11,7 +11,7 @@ use crow_i18n::t;
 use super::detect::{package_name, safe_name};
 use super::{DEBUG, create, parse_run_configs, run_configs_path, template};
 use crate::json::Json;
-use crate::plugin::authoring::tree;
+use crate::json_edit::tree;
 
 /// 表示项目有自己的构建方式的文件。
 const BUILD_FILES: &[&str] = &[

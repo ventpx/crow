@@ -9,12 +9,7 @@ impl App {
     /// 焦点在终端时调整终端字号，否则调整编辑区字号，两者互不影响；还原即回到默认字号。改动
     /// 写回配置，界面字号不变。
     pub(in crate::app) fn step_font_size(&mut self, up: Option<bool>) {
-        // 当前标签是 PDF 或图片时缩放预览。
-        if !self.focus.in_terminal()
-            && (self.zoom_pdf(up, None)
-                || self.zoom_picture(up, None)
-                || self.plugins.is_some() && self.document_zoom(up, None))
-        {
+        if !self.focus.in_terminal() && (self.zoom_pdf(up, None) || self.zoom_picture(up, None)) {
             return;
         }
         self.step_font_size_in(self.focus.in_terminal(), up);
@@ -89,9 +84,9 @@ impl App {
         self.request_redraw();
     }
 
-    /// 返回设置与启动页语言下拉菜单的全部选项（跟随系统、内置语言、已启用插件提供的语言）。
+    /// 返回语言下拉菜单的全部选项。
     pub(crate) fn locale_choices(&self) -> Vec<(crow_i18n::LocaleChoice, String)> {
-        let mut items: Vec<_> = crow_i18n::LocaleChoice::ALL
+        let items: Vec<_> = crow_i18n::LocaleChoice::ALL
             .iter()
             .map(|choice| {
                 (
@@ -100,47 +95,19 @@ impl App {
                 )
             })
             .collect();
-        if let Some(active) = self.contributions() {
-            for loc in &active.localizations {
-                items.push((
-                    crow_i18n::LocaleChoice::Custom(loc.id.clone()),
-                    loc.name.clone(),
-                ));
-            }
-        }
         items
     }
 
-    /// 返回语言选项 `choice` 的显示名称；插件语言优先显示其自称。
+    /// 返回语言选项的显示名称。
     pub(crate) fn locale_choice_label(&self, choice: &crow_i18n::LocaleChoice) -> String {
-        if let crow_i18n::LocaleChoice::Custom(tag) = choice {
-            if let Some(loc) = self.contributions().and_then(|active| {
-                active
-                    .localizations
-                    .iter()
-                    .find(|loc| loc.id.eq_ignore_ascii_case(tag))
-            }) {
-                return loc.name.clone();
-            }
-            if crow_i18n::external_tag().is_some_and(|active| active.eq_ignore_ascii_case(tag))
-                && let Some(name) = crow_i18n::external_native_name()
-            {
-                return name;
-            }
-        }
         crow_layout::locale_label(choice).into_owned()
     }
 
-    /// 按当前配置与已启用插件语言包同步正在生效的界面语言，返回汉字字形语言是否随之变化。
+    /// 按配置同步界面语言，返回汉字字形语言是否变化。
     pub(in crate::app) fn sync_active_locale(&mut self) -> bool {
         let before_tag = crow_i18n::active_tag();
         let choice = self.config.language.clone().unwrap_or_default();
-        let matched = self.matching_plugin_localization(&choice).cloned();
-        let glyph_changed = match matched {
-            Some(loc) => crate::set_external_locale(&loc.id, &loc.name, &loc.sources)
-                .unwrap_or_else(|_| crate::set_locale(choice.resolve())),
-            None => crate::set_locale(choice.resolve()),
-        };
+        let glyph_changed = crate::set_locale(choice.resolve());
         if glyph_changed {
             // 汉字改按新的语言选字形，字体要重新加载；新字体总能加载，失败时留着原来的字体。
             let _ = self.apply_fonts();
@@ -150,46 +117,6 @@ impl App {
             self.request_redraw();
         }
         glyph_changed
-    }
-
-    /// 按语言选择 `choice` 查找匹配的已启用插件语言包。
-    fn matching_plugin_localization(
-        &self,
-        choice: &crow_i18n::LocaleChoice,
-    ) -> Option<&crate::app::plugins::LoadedLocalization> {
-        let localizations = &self.contributions()?.localizations;
-        if localizations.is_empty() {
-            return None;
-        }
-        match choice {
-            crow_i18n::LocaleChoice::Fixed(_) => None,
-            crow_i18n::LocaleChoice::Custom(tag) => localizations
-                .iter()
-                .find(|loc| loc.id.eq_ignore_ascii_case(tag)),
-            crow_i18n::LocaleChoice::Auto => {
-                for sys in crow_i18n::Locale::system_tags() {
-                    if crow_i18n::Locale::matching(&sys).is_some() {
-                        return None;
-                    }
-                    if let Some(exact) = localizations
-                        .iter()
-                        .find(|loc| loc.id.eq_ignore_ascii_case(&sys))
-                    {
-                        return Some(exact);
-                    }
-                    let primary = sys.split('-').next().unwrap_or(&sys);
-                    if let Some(prefix) = localizations.iter().find(|loc| {
-                        loc.id
-                            .split('-')
-                            .next()
-                            .is_some_and(|p| p.eq_ignore_ascii_case(primary))
-                    }) {
-                        return Some(prefix);
-                    }
-                }
-                None
-            }
-        }
     }
 
     /// 切换界面语言并记住选择。

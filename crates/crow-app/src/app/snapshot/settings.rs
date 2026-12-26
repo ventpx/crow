@@ -6,7 +6,7 @@ mod ai_key;
 mod appearance;
 #[cfg(unix)]
 mod format;
-mod plugins;
+
 mod transfer;
 
 use super::*;
@@ -26,9 +26,20 @@ fn standalone_settings_allows_native_resize_below_the_title_bar() {
 }
 
 #[test]
+fn legacy_settings_do_not_restore_removed_commands() {
+    let mut app = blank_app(false);
+    let (config, problems) =
+        crow_config::Config::parse(r#"{"plugins":{"enabled":true,"checkUpdates":true}}"#);
+    assert!(problems.is_empty(), "{problems:?}");
+    app.config = config;
+    app.open_settings();
+    assert!(!crate::cli::usage().contains("crow plugin"));
+}
+
+#[test]
 fn settings_window_header_clears_window_controls() {
     let mut app = blank_app(false);
-    app.config.plugins_enabled = Some(true);
+
     app.window.settings_only = true;
     app.window.controls = true;
     app.frame.renderer = Some(offscreen(&app, (860.0, 620.0), SCALE));
@@ -38,13 +49,9 @@ fn settings_window_header_clears_window_controls() {
     app.settings_show_page(SettingsPage::Keys);
     let keys = app.keys_layout().header;
     shoot_if_asked(&mut app, "settings-window-keys");
-    app.settings_show_page(SettingsPage::Plugins);
-    shoot_if_asked(&mut app, "settings-window-plugins");
     let layout = app.settings_layout();
-    let tools = layout.row(Setting::InstallPlugin).unwrap();
-    let search = crow_layout::plugin_search_rect(tools);
     assert_eq!(app.window_control_rects().count(), 3);
-    let items = [keys.search, keys.record, search, tools.control];
+    let items = [keys.search, keys.record];
     let end = app.layout.controls.x - 8.0;
     assert!(
         items.iter().all(|r| r.w > 0.0 && r.right() <= end),

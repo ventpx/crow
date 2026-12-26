@@ -19,7 +19,7 @@ impl App {
         if !self.lsp_enabled() {
             return;
         }
-        let fixes = &mut self.lsp.manifests.fixes;
+        let fixes = &mut self.lsp.config_fixes;
         let problems: Vec<_> = problems
             .iter()
             .filter(|p| p.move_server.is_some())
@@ -39,7 +39,7 @@ impl App {
         if !self.lsp_enabled() {
             return None;
         }
-        let fixes = self.lsp.manifests.fixes.get(&id)?;
+        let fixes = self.lsp.config_fixes.get(&id)?;
         let doc = self.editor.document(id)?;
         if doc.revision != fixes.revision || doc.readonly_reason().is_some() {
             return None;
@@ -129,7 +129,7 @@ impl App {
         }
         let id = doc.id;
         super::workspace::apply(self.editor.document_mut(id).unwrap(), changes);
-        self.lsp.manifests.fixes.remove(&id);
+        self.lsp.config_fixes.remove(&id);
         self.lsp_documents_changed();
         self.relayout();
         self.request_redraw();

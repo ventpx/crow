@@ -18,17 +18,6 @@ mod names;
 mod nav;
 mod pages;
 mod parts;
-mod plugins;
-mod required;
-pub use plugins::{
-    CommunityAction, CommunityPluginRow, CommunityView, DETAIL_PAD_X, DETAIL_PAD_Y,
-    PLUGIN_SETTING_INDENT, PROVIDES_GAP, PluginFilePageLine, PluginInputsListed, PluginKeyLine,
-    PluginKeysListed, PluginPageRow, PluginRunsListed, PluginShownLine, PluginValueRow,
-    ProvidesLine, ProvidesValue, plugin_category_label, plugin_check_rect, plugin_detail_lines,
-    plugin_header_menu_rect, plugin_row_menu_rect, plugin_search_rect, provides_layout,
-    shown_lines,
-};
-pub use plugins::{InstalledDetailTab, MarketDetailTab, PluginSplit, PluginTab};
 
 pub use about::*;
 pub use choices::*;
@@ -37,7 +26,6 @@ pub use keys::*;
 pub use listed::*;
 pub use pages::*;
 pub use parts::*;
-pub use required::*;
 
 /// 一页中的一组设置项，共用一块底色，可以带标题。
 #[derive(Debug, Clone, PartialEq)]
@@ -299,9 +287,10 @@ pub enum Setting {
     Website,
     /// 「关于」页的源代码仓库（GitHub）链接。
     Repository,
-    /// 「关于」页的社区链接。
-    Community,
+
     /// 「关于」页的 Discord 邀请链接。
+    Community,
+    /// Discord 社区链接。
     Discord,
     /// 「关于」页的赞助页链接。
     Sponsor,
@@ -478,86 +467,12 @@ pub enum Setting {
     RemoteModule,
     /// 语言服务器模块的开关（`lsp.enabled`）。
     LspModule,
-    /// 插件模块的开关。
-    PluginsModule,
+
     /// 调试模块的开关。
     DebugModule,
     /// 一个内置调试适配器在本机的命令（`debug.adapters` 中的一项）。
     DebugAdapter(&'static str),
-    /// 选择安装来源。
-    InstallPlugin,
-    /// 插件列表的筛选框，供键盘导航定位。
-    PluginSearch,
-    /// 插件列表顶部的分类筛选按钮。
-    PluginCategory,
-    /// 插件列表顶部的可用更新数与「全部更新」按钮。
-    PluginUpdateAll,
-    /// 定期检查从 Git 安装的插件有无更新（`plugins.checkUpdates`）。
-    PluginCheckUpdates,
-    /// 第几项已安装的插件。
-    Plugin(usize),
-    /// 插件设置页的名称、状态与开关。
-    PluginHeader(usize),
-    /// 插件设置页的操作菜单，供键盘导航定位。
-    PluginActions(usize),
-    /// 插件设置页返回列表的路径段，供键盘导航定位。
-    PluginBreadcrumb,
-    /// 指定插件设置的恢复默认按钮，供键盘导航定位。
-    PluginReset(usize, usize, crow_config::plugin::SettingType),
-    /// 恢复指定插件的全部全局设置。
-    PluginResetAll(usize),
-    /// 插件全局设置的生效范围。
-    PluginGlobalScope,
-    /// 插件记住值所属的项目。
-    PluginProject,
-    /// 插件设置页中的一条问题说明。
-    PluginProblem(usize, usize),
-    /// 插件设置页「需要的程序」一组中的一行（插件序号与行序号）。
-    PluginRequired(usize, usize),
-    /// 插件设置页的详细说明。
-    PluginDetails(usize),
-    /// 插件设置页「提供」一组：插件提供的各类贡献及启动的程序。
-    PluginProvides(usize),
-    /// 插件设置页「后台命令」一组中一个正在运行的命令（插件序号与运行编号），带「停止」按钮。
-    PluginRun(usize, u64),
-    /// 插件设置页「后台命令」一组中的输出记录，带「查看」按钮。
-    PluginLog(usize),
-    /// 插件设置页「按钮与命令」一组中的一行：插件与行的序号。
-    PluginShown(usize, usize),
-    /// 插件设置页「打开文件」一组的一行：插件序号，行号。开关控制是否用这个页面打开匹配的文件。
-    PluginFilePage(usize, usize),
-    /// 插件设置所在的插件、设置序号与类型。
-    PluginValue(usize, usize, crow_config::plugin::SettingType),
-    /// 插件记住的运行时输入为空时的提示行。
-    PluginRememberedEmpty(usize),
-    /// 插件记住的一条运行时输入（插件序号与列表序号）。
-    PluginRememberedValue(usize, usize),
-    /// 打开插件记住值编辑对话框的按钮。
-    PluginEditInputs(usize),
-    /// 清除当前项目插件记住值的按钮。
-    PluginForgetInputs(usize),
-    /// 插件设置页「快捷键」一组标题下方的说明，参数为插件是否未开启。
-    PluginKeysNote(bool),
-    /// 插件设置页「按钮与命令」一组标题下方的说明：插件未开启的原因。
-    PluginShownNote,
-    /// 插件设置页「快捷键」一组中的一行（插件序号与组内的行序号）。
-    PluginKey(usize, usize),
-    /// 没有安装插件时的说明。
-    PluginsEmpty,
-    /// 没有安装插件时的入门操作。
-    PluginStarter,
-    /// 请求加载插件列表。
-    CommunityLoad,
-    /// 刷新插件列表。
-    CommunityRefresh,
-    /// 插件列表加载中或空列表提示。
-    CommunityStatus,
-    /// 插件列表加载失败与重试按钮。
-    CommunityRetry,
-    /// 官方列表中的第几项插件。
-    CommunityPlugin(usize),
-    /// 读取 GitHub 仓库说明所用的令牌，保存在系统凭据存储中。
-    GithubToken,
+
     /// 允许记住远程连接的 SSH 登录密码（`remote.rememberPasswords`）。
     RemoteRememberPasswords,
     /// 在远端主机上提交时，主机上没有的 Git 用户名和邮箱取本机的设置（`remote.gitIdentity`）。
@@ -657,16 +572,13 @@ pub struct SettingsView<'a> {
     pub lsp: f32,
     /// 同上，分类栏中的「调试」一项。
     pub debug: f32,
-    /// 是否显示插件页。
-    pub plugins: bool,
+
     /// 正在输入的设置项：输入格式化命令时换成更宽的输入框。
     pub editing: Option<Setting>,
     /// 分类列表的滚动量（像素）。
     pub nav_scroll: f32,
     /// 正文的滚动量（像素）。
     pub scroll: f32,
-    /// 插件分栏右侧详情区的滚动量（像素）。
-    pub detail_scroll: f32,
     /// 卡片相对窗口中央的偏移（逻辑像素），见 [`settings_card`]。
     pub offset: (f32, f32),
     /// 是否作为独立设置窗口铺满整个窗口，不画模态卡片边距与关闭按钮。
@@ -726,8 +638,7 @@ pub struct SettingsLayout {
     pub searching: bool,
     /// 右栏标题行，在独立窗口中避开窗口按钮。
     pub header: Rect,
-    /// 插件设置页中用于返回列表的路径段。
-    pub plugin_back: Option<Rect>,
+
     /// 关闭按钮。
     pub close: Rect,
     /// 标题下方可以滚动的区域。
@@ -740,8 +651,7 @@ pub struct SettingsLayout {
     pub separators: Vec<Rect>,
     /// 各设置行。
     pub rows: Vec<SettingRow>,
-    /// 插件列表页的顶部标签与左右分栏几何；非插件列表页时为 `None`。
-    pub plugin_split: Option<PluginSplit>,
+
     /// 「关于」页最下方版权与许可声明所在的行；其他页和搜索时为 `None`。
     pub footer: Option<Rect>,
     /// 内容的总高度（像素），用于计算最大滚动量。
@@ -783,11 +693,9 @@ impl SettingsLayout {
             remote,
             lsp,
             debug,
-            plugins,
             editing,
             nav_scroll,
             scroll,
-            detail_scroll,
             offset,
             standalone,
             nav_top,
@@ -816,13 +724,10 @@ impl SettingsLayout {
             SettingsPage::Remote => remote,
             SettingsPage::LanguageServices => lsp,
             SettingsPage::Debug => debug,
-            SettingsPage::Plugins => f32::from(u8::from(plugins)),
+
             _ => 1.0,
         });
-        let plugin_back = listed
-            .plugin_page
-            .filter(|_| page == SettingsPage::Plugins && !searching)
-            .map(|_| plugins::plugin_back_rect(header, close, measure));
+
         let body = Rect::new(
             right.x,
             header.bottom(),
@@ -842,52 +747,6 @@ impl SettingsLayout {
         let mut headings = Vec::new();
         let mut separators = Vec::new();
         let mut rows = Vec::new();
-        let mut plugin_split = None;
-
-        if page == SettingsPage::Plugins && !searching && listed.plugin_page.is_none() {
-            rows.push(plugins::plugin_tools_row(
-                header,
-                header::controls_right(header, close, right.right()),
-                measure,
-            ));
-            let res = plugins::compute_plugin_split(
-                body,
-                listed,
-                scroll,
-                detail_scroll,
-                editing,
-                themes,
-                measure,
-            );
-            rows.extend(res.rows);
-            if res.handles_body {
-                let content_h = res.content_h;
-                return SettingsLayout {
-                    card,
-                    nav,
-                    search,
-                    nav_body,
-                    nav_scroll,
-                    nav_max_scroll,
-                    pages,
-                    page,
-                    searching,
-                    header,
-                    plugin_back,
-                    close,
-                    body,
-                    groups,
-                    headings,
-                    separators,
-                    rows,
-                    plugin_split: Some(res.split),
-                    footer: None,
-                    content_h,
-                };
-            }
-            plugin_split = Some(res.split);
-            y = body.y + plugins::PLUGIN_TAB_BAR_H + 14.0 - super::drawn_scroll(scroll);
-        }
 
         let sections = if searching {
             let modules = Modules {
@@ -896,7 +755,6 @@ impl SettingsLayout {
                 remote: remote > 0.0,
                 lsp: lsp > 0.0,
                 debug: debug > 0.0,
-                plugins,
             };
             search_sections(query, listed, modules)
         } else {
@@ -904,28 +762,15 @@ impl SettingsLayout {
         };
         let mut placed = false;
         for section in sections {
-            // 插件列表的搜索框和「添加插件」在标题行中，不随正文滚动。
-            if section.items == [Setting::InstallPlugin] {
-                if plugin_split.is_none() {
-                    rows.push(plugins::plugin_tools_row(
-                        header,
-                        header::controls_right(header, close, right.right()),
-                        measure,
-                    ));
-                }
-                continue;
-            }
             if std::mem::replace(&mut placed, true) {
                 y += SETTINGS_GROUP_GAP;
             }
-            let mut items = section.items.into_iter().peekable();
+            let items = section.items.into_iter().peekable();
             if let Some(title) = section.title {
                 // 与组的底色左对齐。
-                let mut line = Rect::new(x, y, group_w, SETTINGS_TITLE);
-                rows.extend(plugins::take_heading_action(
-                    &mut items, &mut line, listed, measure,
-                ));
-                headings.push((line, listed.section_heading(title)));
+                let line = Rect::new(x, y, group_w, SETTINGS_TITLE);
+
+                headings.push((line, title.into()));
                 y += SETTINGS_TITLE;
             }
             // 正在输入的「添加请求头…」作为组的最后一行，右侧是输入框。
@@ -942,13 +787,9 @@ impl SettingsLayout {
                 }
                 let editing = editing == Some(setting);
                 let place = (Rect::new(x, y, group_w, 0.0), editing, described);
-                let h = listed
-                    .plugin_row_height(setting, place, searching, measure)
-                    .unwrap_or_else(|| {
-                        row_height(setting, place, themes, &mut |text| {
-                            measure(text, SettingsText::Description)
-                        })
-                    });
+                let h = row_height(setting, place, themes, &mut |text| {
+                    measure(text, SettingsText::Description)
+                });
                 let row = Rect::new(x, y, group_w, h);
                 let control = control_rect(setting, row, editing);
                 rows.push(SettingRow {
@@ -996,14 +837,14 @@ impl SettingsLayout {
             page,
             searching,
             header,
-            plugin_back,
+
             close,
             body,
             groups,
             headings,
             separators,
             rows,
-            plugin_split,
+
             footer,
             content_h: y + scroll - body.y + SETTINGS_BOTTOM,
         }

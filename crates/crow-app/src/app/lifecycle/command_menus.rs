@@ -104,9 +104,8 @@ const TAG_STRIDE: isize = 100;
 /// 建菜单时的状态：键位表、界面文字的版本和各模块的开关；与上次相同时不重建。
 type Built = (usize, Revision, [bool; 5]);
 
-/// 计算菜单项让出的按键时的状态：键位表、焦点所在的区域、已按下的第一段，和用户为插件目标指定的
-/// 可用按键。与上次相同时不重新计算。
-type Released = (usize, Context, Option<Stroke>, Vec<Stroke>);
+/// 用于计算菜单项让出的按键的状态。
+type Released = (usize, Context, Option<Stroke>);
 
 thread_local! {
     /// 上次建菜单时的状态；还没建过时为 `None`。只在主线程上使用。
@@ -158,12 +157,11 @@ impl App {
         let table = crow_keymap::current();
         let context = self.key_context();
         let pending = self.pending_stroke();
-        let plugin = self.plugin_user_strokes(pending);
+
         let state = (
             std::sync::Arc::as_ptr(&table).cast::<()>() as usize,
             context,
             pending,
-            plugin.clone(),
         );
         if CHORDS.with_borrow(|last| last.as_ref() == Some(&state)) {
             return;
@@ -189,11 +187,12 @@ impl App {
             (Some(_), None) => None,
         });
         let mut keys: Vec<(String, usize)> = Vec::new();
-        for key in bound.chain(plugin).filter_map(crate::macos::key_equivalent) {
+        for key in bound.filter_map(crate::macos::key_equivalent) {
             if !keys.contains(&key) {
                 keys.push(key);
             }
         }
+
         crate::macos::release_chord_keys(&keys);
     }
 
@@ -255,11 +254,6 @@ impl App {
             let modal =
                 self.settings.open || self.overlays.has_dialog() || self.overlays.alert.is_some();
             if modal && !matches!(action, Action::KeyboardShortcuts | Action::ReleaseNotes) {
-                // 插件对话框的输入框持有焦点时，编辑命令仍作用于该输入框。
-                if self.focus == Focus::PluginInput && self.overlays.alert.is_none() {
-                    self.run_field_action(action);
-                    self.request_redraw();
-                }
                 return;
             }
             self.run_action(self.keyboard_action(action));

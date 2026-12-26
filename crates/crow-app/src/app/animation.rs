@@ -158,8 +158,6 @@ pub enum Card {
     Search,
     /// 窗口内绘制的菜单（平台没有系统菜单时使用）：只有出现的动画，关闭时直接消失。
     Menu,
-    /// 插件的输入对话框和声明式对话框：只有出现的动画，关闭时直接消失。
-    Plugin,
 }
 
 impl Card {
@@ -167,7 +165,7 @@ impl Card {
     pub fn radius(self) -> f32 {
         match self {
             Card::Picker | Card::Bar => crow_theme::RADIUS_BAR,
-            Card::Dialog | Card::Alert | Card::Search | Card::Plugin => crow_theme::RADIUS_CARD,
+            Card::Dialog | Card::Alert | Card::Search => crow_theme::RADIUS_CARD,
             Card::Menu => crow_theme::RADIUS_POPUP,
         }
     }
@@ -182,7 +180,7 @@ impl Card {
 
     /// 关闭时是否有淡出的动画。
     fn fades_out(self) -> bool {
-        !matches!(self, Card::Menu | Card::Plugin)
+        !matches!(self, Card::Menu)
     }
 }
 
@@ -373,7 +371,6 @@ impl App {
             Card::Alert => &mut self.motion.alert_card,
             Card::Search => &mut self.motion.search_card,
             Card::Menu => &mut self.motion.menu_card,
-            Card::Plugin => &mut self.motion.plugin_card,
         }
     }
 
@@ -413,7 +410,7 @@ impl App {
         }
 
         settle(&mut self.panels.sidebar.motion, |m| m.clock);
-        self.settle_plugin_panel();
+
         settle(&mut self.panels.tree.motion, |m| m.clock);
         self.panels.tree.labels.settle();
         self.git.commit.names.settle();
@@ -440,7 +437,6 @@ impl App {
         settle(&mut self.git.panel.motion, |m| m.1);
         settle(&mut self.panels.outline.motion, |m| m.1);
         settle(&mut self.panels.outline.fold, |f| f.clock);
-        self.panels.sections.settle();
         settle(&mut self.preview.markdown.toc_fade, |c| *c);
         settle(&mut self.preview.markdown.toc_close, |c| *c);
         settle(&mut self.preview.markdown.toc_glow, |g| g.1);
@@ -490,15 +486,11 @@ impl App {
         self.motion.alert_card.settle();
         self.motion.search_card.settle();
         self.motion.menu_card.settle();
-        self.motion.plugin_card.settle();
+
         if self.settings.motion.is_none() {
             self.settings.cache = None;
         }
         settle(&mut self.settings.mode_slide, |s| s.1);
-        settle(&mut self.settings.plugin_tab_slide, |s| s.1);
-        settle(&mut self.settings.plugin_subtab_slide, |s| s.1);
-        settle(&mut self.settings.plugin_detail_fade, |c| *c);
-        settle(&mut self.settings.plugin_body_fade, |c| *c);
         settle(&mut self.overlays.tooltip.leaving, |l| l.3);
         if let Some(bar) = &mut self.disk.loads.bar {
             bar.settle();
@@ -560,7 +552,6 @@ impl App {
     /// 是否有动画正在进行，包括滚动条的淡入、淡出和变色。
     pub(super) fn animating(&self) -> bool {
         self.panels.sidebar.motion.is_some()
-            || self.plugin_panel_moving()
             || self.panels.tree.motion.is_some()
             || self.panes.motion.is_some()
             || self.panels.tree.labels.moving()
@@ -588,7 +579,6 @@ impl App {
             || self.git.panel.motion.is_some()
             || self.panels.outline.motion.is_some()
             || self.panels.outline.fold.is_some()
-            || self.panels.sections.moving()
             || self.preview.markdown.toc_fade.is_some()
             || self.preview.markdown.toc_close.is_some()
             || self.preview.markdown.toc_glow.is_some()
@@ -633,7 +623,6 @@ impl App {
             || self.motion.alert_card.motion.is_some()
             || self.motion.search_card.motion.is_some()
             || self.motion.menu_card.motion.is_some()
-            || self.motion.plugin_card.motion.is_some()
             || self.settings.mode_slide.is_some()
             || self.settings.switch_slide.is_some()
             || self.settings.key_slide.is_some()
@@ -670,8 +659,6 @@ impl App {
             || self.tooltip_fading_in()
             || (self.disk.loads.bar).is_some_and(|b| b.clock.is_some())
             || self.http_animating()
-            || self.plugin_buttons_spinning()
-            || self.plugin_settings_animating()
             || ((self.git.branch.running.is_some()
                 || self.git.branch.finished.is_some()
                 || self.commit_refreshing()
@@ -841,8 +828,7 @@ pub(crate) struct Motions {
     pub(crate) search_card: animation::CardFx,
     /// 窗口内绘制的菜单出现的动画。
     pub(crate) menu_card: animation::CardFx,
-    /// 插件输入对话框出现的动画。
-    pub(crate) plugin_card: animation::CardFx,
+
     /// 开关 Git、终端模块时，视图切换器中的「提交」一段、状态栏的终端开关和分支名
     /// 出现、消失的动画。
     pub(crate) module_fx: animation::ModuleFx,

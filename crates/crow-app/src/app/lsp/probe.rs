@@ -1,7 +1,5 @@
 //! 按文档和项目配置查找语言服务器，处理后台探测结果及回退。
 
-use crate::app::plugins::requires::{missing_text, server_missing};
-
 use super::*;
 
 impl App {
@@ -32,27 +30,12 @@ impl App {
         let Some(path) = doc.path.as_ref() else {
             return;
         };
-        let configured = self.lsp_commands_at(language, Some(path));
-        let plugin = self.plugin_lsp_at(language, Some(path));
-        let platform = plugin
-            .then(|| crate::app::plugins::program_platform(Some(path)))
-            .flatten();
+        let configured = self.lsp_commands_for(language);
         if configured.is_none() && crow_lsp::auto_servers(language).next().is_none() {
             return;
         }
         let folder = self.editor.root();
-        if !start
-            && self.lsp.probes.get(&id).is_some_and(|p| {
-                &p.path == path
-                    && p.language == language
-                    && p.folder.as_deref() == folder
-                    && p.configured.as_ref() == configured
-                    && p.plugin == plugin
-                    && p.platform == platform
-            })
-        {
-            return;
-        }
+
         if !start
             && self
                 .lsp
@@ -69,10 +52,6 @@ impl App {
             return;
         }
         let configured = configured.cloned();
-        let bins = plugin.then(|| self.plugin_lsp_bins_at(language, Some(path)));
-        let bins = bins.flatten();
-        let needs = plugin.then(|| self.plugin_lsp_needs_at(language, Some(path)));
-        let (needs, formatter) = (needs.flatten(), self.format.formatter.clone());
         let path = path.clone();
         let folder = folder.map(PathBuf::from);
         let ticket = std::sync::Arc::new(());
@@ -90,6 +69,7 @@ impl App {
         let project_options = self.lsp.projects.for_path(&path).cloned();
         let selection = self.lsp.projects.selected(&path, language).cloned();
         let failed = self.link.shared.lsp.borrow().failed_programs();
+        let formatter = self.format.formatter.clone();
         let work = move || {
             // 主目录按文件所在的主机取：远端的文件不受本机主目录的限制。
             let home = match crow_backend::is_remote(&path) {
@@ -102,10 +82,6 @@ impl App {
                     Some((root, fallback)) => (Some(root), fallback),
                     None => (None, false),
                 };
-            let missing = needs.as_deref().and_then(|needs| {
-                let dir = root.as_deref().or(path.parent())?;
-                server_missing(&formatter, dir, needs, bins.as_deref())
-            });
             let selected = selection
                 .map(|name| configured::select_command(language, &name, configured.as_deref()));
             // 名称未知时降级到用户的默认命令，不阻断 LSP；降级的警告由 lsp_probed 在状态栏显示。
@@ -140,10 +116,7 @@ impl App {
             let mut servers: Vec<Found> = (commands.into_iter())
                 .map(|entry| {
                     let command = entry.map(|e| e.line.as_str());
-                    let root = match &missing {
-                        Some(need) => Err(missing_text(need)),
-                        None => root.clone().ok_or_else(|| t!("lsp-unavailable").to_owned()),
-                    };
+                    let root = root.clone().ok_or_else(|| t!("lsp-unavailable").to_owned());
                     // 名称未知的降级查找与用户自己的命令一样对待，不要求项目审批。
                     // environment 哨兵找不到程序时也回落到 PATH 查找，不要求审批。
                     let mut project = match selected.as_ref() {
@@ -164,21 +137,13 @@ impl App {
                         {
                             Ok((env_program.clone(), env_args.clone(), true))
                         } else {
-                            match command {
-                                Some(command) if plugin => shell.lsp_plugin_program(
-                                    language,
-                                    &root,
-                                    command,
-                                    bins.as_deref(),
-                                ),
-                                _ => shell
-                                    .lsp_program(language, &root, command, &failed)
-                                    .map(|(program, args)| (program, args, false)),
-                            }
+                            shell
+                                .lsp_program(language, &root, command, &failed)
+                                .map(|(program, args)| (program, args, false))
                         };
                         let (program, args, from_project) = resolved
                             .inspect_err(|error| {
-                                if !plugin && error.kind() == std::io::ErrorKind::NotFound {
+                                if error.kind() == std::io::ErrorKind::NotFound {
                                     install = Install::find(&formatter, &root, language, command);
                                 }
                             })
@@ -192,7 +157,7 @@ impl App {
                             user_options: None,
                             env: Vec::new(),
                             overrides: entry.map(|e| e.env.clone()).unwrap_or_default(),
-                            plugin_env: plugin && entry.is_some_and(|e| !e.env.is_empty()),
+
                             project: None,
                         }
                         .configured(&settings, project_options.as_ref());
@@ -244,14 +209,12 @@ impl App {
                 language,
                 folder,
                 configured,
-                plugin,
-                platform,
+
                 epoch,
                 start,
                 navigated: false,
                 fallback_root,
                 servers,
-                missing,
                 selection_warning,
             }
         };
@@ -275,10 +238,7 @@ impl App {
                     && doc.supports_lsp()
             })
             && probe.folder.as_deref() == self.editor.root()
-            && probe.configured.as_ref() == self.lsp_commands_at(probe.language, Some(&probe.path))
-            && probe.plugin == self.plugin_lsp_at(probe.language, Some(&probe.path))
-            && (!probe.plugin
-                || probe.platform == crate::app::plugins::program_platform(Some(&probe.path)))
+            && probe.configured.as_ref() == self.lsp_commands_for(probe.language)
             && probe.launches_with(&self.config.lsp_servers)
             && probe
                 .own_keys()
@@ -305,16 +265,12 @@ impl App {
             return;
         }
         let epoch = probe.epoch;
-        let (start, missing) = (probe.start, probe.missing.clone());
+        let start = probe.start;
         let selection_warning = probe.selection_warning.clone();
         if let Some(Some(wake)) = fell_back {
             self.lsp_failure(wake, probe.keys().next());
         }
-        let warnings = if !start
-            && fell_back.is_none()
-            && missing.is_none()
-            && !self.excluded_lsp_path(&probe.path)
-        {
+        let warnings = if !start && fell_back.is_none() && !self.excluded_lsp_path(&probe.path) {
             // 选择降级的警告排在首位，只提示一次；可以安装的服务器由安装提示说明。
             let mut ws: Vec<String> = selection_warning
                 .into_iter()
@@ -342,11 +298,9 @@ impl App {
         };
         let startup = self.install_lsp_probe(probe);
         // 打开文件时自动查找的服务器对每个程序只提示一次，用户要求启动时每次都提示。
-        match (missing, startup) {
-            (_, Startup::Silent) => {}
-            (Some(need), Startup::Automatic) => self.notify_missing_program_once(&need),
-            (Some(need), _) => self.notify_missing_program(&need),
-            (None, Startup::Automatic) => {
+        match startup {
+            Startup::Silent => {}
+            Startup::Automatic => {
                 for error in warnings {
                     self.notify(crate::app::NoticeKind::Warning, error);
                 }
@@ -367,8 +321,8 @@ impl App {
                     }
                 }
             }
-            (None, Startup::Manual) => self.lsp_start_found(id),
-            (_, Startup::Origin(keys)) => {
+            Startup::Manual => self.lsp_start_found(id),
+            Startup::Origin(keys) => {
                 for key in keys {
                     if self.auto_starts_lsp(&key) {
                         self.start_lsp(key, None);

@@ -4,14 +4,14 @@ use std::path::{Path, PathBuf};
 
 use crow_backend::remote::{self, Host, Shell as HostShell};
 use crow_config::RunConfig;
-use crow_config::plugin::Platform;
+use crow_config::tools::Platform;
 use crow_editor::format::{Formatter, LspInstall, ToolPlace};
 use crow_editor::shell::{Shell, VersionCheck};
 use crow_i18n::t;
 use crow_lsp::Server;
 
 use super::{Hub, Probe, ServerKey};
-use crate::app::plugins::program_platform;
+use crate::app::platforms::program_platform;
 use crate::app::terminal::run::RunEntry;
 use crate::app::{App, NoticeAction, NoticeKind, UserEvent};
 use crow_layout::Setting;
@@ -281,9 +281,8 @@ impl App {
             folder: install.dir,
             config,
             detected: false,
-            plugin: None,
+
             debug: false,
-            code: false,
             install: Some(index),
         });
     }
@@ -428,79 +427,6 @@ fn standalone_settings_routes_install_to_its_editor_window() {
         t!("lsp-install-window-unavailable")
     );
     assert!(app.terminal.queued_run_configs().is_empty());
-}
-
-#[test]
-fn an_install_notice_does_not_follow_a_renamed_document() {
-    use super::{Found, Probe};
-    use crow_editor::format::LspInstallStatus;
-
-    let dir = std::env::temp_dir().join(format!("crow-lsp-install-notice-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let dir = crow_config::files::canonicalize(dir).unwrap();
-    let path = dir.join("main.go");
-    let renamed = dir.join("notes.txt");
-    std::fs::write(&path, "package main\n").unwrap();
-    let mut app = App::for_test(
-        crow_editor::Editor::default(),
-        crow_config::Config::default(),
-    );
-    app.config.lsp_enabled = Some(true);
-    app.config.terminal_enabled = Some(true);
-    app.open_path(&path);
-    let id = app.editor.active().unwrap().id;
-    let install = Install {
-        recipe: LspInstall {
-            server: crow_lsp::servers_for("go").next().unwrap(),
-            via: "true",
-            command: "true",
-            status: LspInstallStatus::Available,
-        },
-        platform: program_platform(Some(&dir)).unwrap(),
-        cmd_path: None,
-        dir: dir.clone(),
-    };
-    app.lsp.probes.insert(
-        id,
-        Probe {
-            id,
-            path: path.clone(),
-            language: "go",
-            folder: None,
-            configured: None,
-            plugin: false,
-            platform: None,
-            epoch: 0,
-            start: false,
-            navigated: false,
-            fallback_root: false,
-            missing: None,
-            selection_warning: None,
-            servers: vec![Found {
-                server: Err("fixture".into()),
-                vue: false,
-                reuse: None,
-                project: false,
-                install: Some(Box::new(install.clone())),
-            }],
-        },
-    );
-    assert!(app.current_lsp_probe(&app.lsp.probes[&id]));
-    app.post_lsp_install(NoticeKind::Info, "fixture".into(), Box::new(install));
-    let notice = app.notices.top().unwrap().id;
-    std::fs::rename(&path, &renamed).unwrap();
-    app.paths_moved(
-        &path,
-        &crow_backend::fs::Destination::unchanged(renamed.clone()),
-    );
-    assert_eq!(app.editor.active().unwrap().path.as_ref(), Some(&renamed));
-    // 关闭终端后，有效的旧按钮只会再次提示开启终端，不会执行命令。
-    app.config.terminal_enabled = Some(false);
-    app.run_notice_action(notice);
-    assert!(!app.notices.cards().iter().any(|card| card.live()
-        && matches!(card.action, Some(NoticeAction::InstallLsp { .. }))));
-    assert!(app.terminal.queued_run_configs().is_empty());
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[cfg(unix)]
@@ -672,5 +598,75 @@ fn successful_install_retries_an_approved_server_that_failed_to_start() {
     assert_eq!(app.state.lsp.approved, approvals);
     app.stop_all_lsp();
     drop(app);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn an_install_notice_does_not_follow_a_renamed_document() {
+    use super::{Found, Probe};
+    use crow_editor::format::LspInstallStatus;
+
+    let dir = std::env::temp_dir().join(format!("crow-lsp-install-notice-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crow_config::files::canonicalize(dir).unwrap();
+    let path = dir.join("main.go");
+    let renamed = dir.join("notes.txt");
+    std::fs::write(&path, "package main\n").unwrap();
+    let mut app = App::for_test(
+        crow_editor::Editor::default(),
+        crow_config::Config::default(),
+    );
+    app.config.lsp_enabled = Some(true);
+    app.config.terminal_enabled = Some(true);
+    app.open_path(&path);
+    let id = app.editor.active().unwrap().id;
+    let install = Install {
+        recipe: LspInstall {
+            server: crow_lsp::servers_for("go").next().unwrap(),
+            via: "true",
+            command: "true",
+            status: LspInstallStatus::Available,
+        },
+        platform: program_platform(Some(&dir)).unwrap(),
+        cmd_path: None,
+        dir: dir.clone(),
+    };
+    app.lsp.probes.insert(
+        id,
+        Probe {
+            id,
+            path: path.clone(),
+            language: "go",
+            folder: None,
+            configured: None,
+            epoch: 0,
+            start: false,
+            navigated: false,
+            fallback_root: false,
+            selection_warning: None,
+            servers: vec![Found {
+                server: Err("fixture".into()),
+                vue: false,
+                reuse: None,
+                project: false,
+                install: Some(Box::new(install.clone())),
+            }],
+        },
+    );
+    assert!(app.current_lsp_probe(&app.lsp.probes[&id]));
+    app.post_lsp_install(NoticeKind::Info, "fixture".into(), Box::new(install));
+    let notice = app.notices.top().unwrap().id;
+    std::fs::rename(&path, &renamed).unwrap();
+    app.paths_moved(
+        &path,
+        &crow_backend::fs::Destination::unchanged(renamed.clone()),
+    );
+    assert_eq!(app.editor.active().unwrap().path.as_ref(), Some(&renamed));
+    // 关闭终端后，有效的旧按钮只会再次提示开启终端，不会执行命令。
+    app.config.terminal_enabled = Some(false);
+    app.run_notice_action(notice);
+    assert!(!app.notices.cards().iter().any(|card| card.live()
+        && matches!(card.action, Some(NoticeAction::InstallLsp { .. }))));
+    assert!(app.terminal.queued_run_configs().is_empty());
     std::fs::remove_dir_all(dir).unwrap();
 }

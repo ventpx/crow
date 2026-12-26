@@ -136,59 +136,6 @@ fn remote_local_folders_are_normalised_and_checked() {
 }
 
 #[test]
-fn project_configs_accept_format_and_file_settings_and_reject_editor_settings() {
-    let (config, problems) = Config::parse_at(
-        Path::new(".crow/config.json"),
-        r#"{
-                "format": { "onSave": true, "commands": { "TypeScript": "biome format --stdin-file-path={file}" } },
-                "files": { "exclude": ["**/.vscode", 3] },
-                "editor": { "size": 30 }
-            }"#,
-        true,
-    );
-    let config = config.unwrap();
-    assert_eq!(config.files_exclude, Some(vec!["**/.vscode".to_owned()]));
-    assert_eq!(config.format_on_save, Some(true));
-    assert_eq!(
-        config.format_commands.get("typescript").map(String::as_str),
-        Some("biome format --stdin-file-path={file}")
-    );
-    assert_eq!(config.editor_size, None, "项目改不了编辑器的字号");
-    let expected = [
-        "files.exclude 中的项应为字符串，已忽略。实际值为 3",
-        "项目设置仅支持 format、files、plugins.active、lsp.servers、lsp.select 和 window.color，已忽略 editor",
-    ];
-    assert_eq!(
-        problems
-            .iter()
-            .map(|p| p.message.as_str())
-            .collect::<Vec<_>>(),
-        expected
-    );
-    assert!(
-        !Config::parse_at(Path::new(".crow/config.json"), "[]", true)
-            .1
-            .is_empty()
-    );
-
-    let dir = std::env::temp_dir().join(format!("crow-project-config-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    assert!(Config::load_project(&dir).is_none());
-    std::fs::create_dir_all(dir.join(".crow")).unwrap();
-    std::fs::write(
-        project_config_path(&dir),
-        r#"{"format": {"onSave": false}}"#,
-    )
-    .unwrap();
-    let (config, problems) = Config::load_project(&dir).unwrap();
-    assert_eq!(
-        (config.unwrap().format_on_save, problems.len()),
-        (Some(false), 0)
-    );
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn saving_keeps_keys_this_version_does_not_know() {
     let dir = std::env::temp_dir().join(format!("crow-config-merge-{}", std::process::id()));
     let path = dir.join("config.json");
@@ -850,4 +797,74 @@ fn reads_every_field() {
         ])
     );
     assert_eq!(Config::parse(&config.to_json()), (config, vec![]));
+}
+#[test]
+fn project_configs_accept_format_and_file_settings_and_reject_editor_settings() {
+    let (config, problems) = Config::parse_at(
+        Path::new(".crow/config.json"),
+        r#"{
+                "format": { "onSave": true, "commands": { "TypeScript": "biome format --stdin-file-path={file}" } },
+                "files": { "exclude": ["**/.vscode", 3] },
+                "editor": { "size": 30 }
+            }"#,
+        true,
+    );
+    let config = config.unwrap();
+    assert_eq!(config.files_exclude, Some(vec!["**/.vscode".to_owned()]));
+    assert_eq!(config.format_on_save, Some(true));
+    assert_eq!(
+        config.format_commands.get("typescript").map(String::as_str),
+        Some("biome format --stdin-file-path={file}")
+    );
+    assert_eq!(config.editor_size, None, "项目改不了编辑器的字号");
+    let expected = [
+        "files.exclude 中的项应为字符串，已忽略。实际值为 3",
+        "项目设置仅支持 format、files、lsp.servers、lsp.select 和 window.color，已忽略 editor",
+    ];
+    assert_eq!(
+        problems
+            .iter()
+            .map(|p| p.message.as_str())
+            .collect::<Vec<_>>(),
+        expected
+    );
+    assert!(
+        !Config::parse_at(Path::new(".crow/config.json"), "[]", true)
+            .1
+            .is_empty()
+    );
+
+    let dir = std::env::temp_dir().join(format!("crow-project-config-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(Config::load_project(&dir).is_none());
+    std::fs::create_dir_all(dir.join(".crow")).unwrap();
+    std::fs::write(
+        project_config_path(&dir),
+        r#"{"format": {"onSave": false}}"#,
+    )
+    .unwrap();
+    let (config, problems) = Config::load_project(&dir).unwrap();
+    assert_eq!(
+        (config.unwrap().format_on_save, problems.len()),
+        (Some(false), 0)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn saving_builtin_settings_preserves_legacy_data() {
+    let path = std::env::temp_dir().join(format!("crow-legacy-{}.json", std::process::id()));
+    let original = r#"{"plugins":{"example":{"enabled":true,"items":[1,2]}}}"#;
+    std::fs::write(&path, original).unwrap();
+    let (base, problems) = Config::load_from(&path);
+    assert!(problems.is_empty());
+    let mut edited = base.clone();
+    edited.word_wrap = Some(true);
+    edited.save_to(&path, &base).unwrap();
+    let (saved, _) = crate::Json::parse_jsonc(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(
+        saved.get("plugins"),
+        crate::Json::parse(original).unwrap().get("plugins")
+    );
 }

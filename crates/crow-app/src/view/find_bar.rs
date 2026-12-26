@@ -85,16 +85,13 @@ fn match_count(app: &App) -> (String, Color) {
     let p = &*app.palette;
     let search = &app.bars.search;
     let query = &search.query;
-    let (matches, current, searching, incomplete, invalid) =
-        app.document_count().unwrap_or_else(|| {
-            (
-                search.total_matches(),
-                search.current,
-                !search.is_counted(),
-                search.gave_up(),
-                search.error().is_some(),
-            )
-        });
+    let (matches, current, searching, incomplete, invalid) = (
+        search.total_matches(),
+        search.current,
+        !search.is_counted(),
+        search.gave_up(),
+        search.error().is_some(),
+    );
     let total = if incomplete {
         format!("{matches}+")
     } else {
@@ -255,10 +252,7 @@ fn draw_search_bar(
     frame.rect(parts.divider, p.popup_border);
 
     // 没有结果时，上一个、下一个、替换按钮都置灰，悬停也不响应。
-    let can_step = app
-        .document_count()
-        .map_or_else(|| app.find_total_matches(), |c| c.0)
-        > 0;
+    let can_step = app.find_total_matches() > 0;
     // 「只显示匹配的行」开关：开启时与三个选项开关一样铺强调色底色。差异标签里用不了（两侧
     // 按改动对齐），预览和表格上也用不了（没有「行」），置灰。
     let on = app.bars.find.filter_lines;

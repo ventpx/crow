@@ -55,6 +55,58 @@ impl App {
         let palette = Arc::clone(&themes.list(dark)[slot].palette);
 
         let mut app = Self {
+            pointer: crate::app::input::Pointer {
+                hover: Hover::None,
+                modifiers: ModifiersState::empty(),
+                option_side: (false, false),
+                link: None,
+                mouse: (0.0, 0.0),
+                drag: Drag::None,
+                last_click: None,
+                pressed_tab: None,
+                title_click: None,
+                expand_tab: None,
+                close_pressed: None,
+                control_pressed: None,
+                deferred_press: None,
+                cursor_icon: CursorIcon::Default,
+                drag_scrolled_at: None,
+                text_drag_doc: None,
+                cursor_inside: false,
+            },
+            motion: crate::app::animation::Motions {
+                setup_intro: None,
+                setup_outro: None,
+                setup_page: None,
+                about_logo: None,
+                tool_fold: ToolFold::default(),
+                bar_card: Default::default(),
+                dialog_card: Default::default(),
+                alert_card: Default::default(),
+                search_card: Default::default(),
+                menu_card: Default::default(),
+                module_fx: Default::default(),
+                fold_motion: None,
+                diff_fold: None,
+                caret_motion: None,
+            },
+            overlays: crate::app::input::Overlays {
+                form_dialog: None,
+                parked_dialog: None,
+                alert: None,
+                picker: Default::default(),
+                context_menu: None,
+                menu_button: None,
+                menu_above: None,
+                #[cfg(target_os = "macos")]
+                native_menu: None,
+                #[cfg(target_os = "macos")]
+                next_native_menu: 0,
+                tooltip: Default::default(),
+                color_picker: None,
+                project_icon_dialog: None,
+                swatch_hits: Default::default(),
+            },
             editor,
             terminal: terminal::TerminalPanel::default(),
             run: terminal::run::RunConfigs::default(),
@@ -62,8 +114,6 @@ impl App {
             remote_projects: Default::default(),
             store: crate::app::settings::Store {
                 problems: Vec::new(),
-                languages: (config.plugins_enabled != Some(true))
-                    .then(|| crow_syntax::languages().iter().map(|l| l.id).collect()),
                 saved_config: config.clone(),
                 config_path: None,
                 state_path: None,
@@ -72,9 +122,7 @@ impl App {
             },
             config,
             icon_rasters: Default::default(),
-            plugins: None,
-            plugin_runtime: Default::default(),
-            page_waits: Default::default(),
+
             state: State::default(),
             lsp: Default::default(),
             backup: backup::BackupState::default(),
@@ -90,26 +138,7 @@ impl App {
             fonts,
             metrics,
             focus: Focus::Editor,
-            pointer: crate::app::input::Pointer {
-                hover: Hover::None,
-                modifiers: ModifiersState::empty(),
-                option_side: (false, false),
-                link: None,
-                mouse: (0.0, 0.0),
-                drag: Drag::None,
-                last_click: None,
-                pressed_tab: None,
-                title_click: None,
-                expand_tab: None,
-                close_pressed: None,
-                control_pressed: None,
-                deferred_press: None,
-                settings_plugin_pressed: None,
-                cursor_icon: CursorIcon::Default,
-                drag_scrolled_at: None,
-                text_drag_doc: None,
-                cursor_inside: false,
-            },
+
             input: Default::default(),
             window: Default::default(),
             blink: Default::default(),
@@ -145,26 +174,9 @@ impl App {
                 markdown: preview::markdown::MarkdownPreview::default(),
                 pdf: preview::pdf::PdfPreview::default(),
                 latex: preview::latex::LatexBuilds::default(),
-                pages: Default::default(),
                 split_share: None,
             },
-            motion: crate::app::animation::Motions {
-                setup_intro: None,
-                setup_outro: None,
-                setup_page: None,
-                about_logo: None,
-                tool_fold: ToolFold::default(),
-                bar_card: Default::default(),
-                dialog_card: Default::default(),
-                alert_card: Default::default(),
-                search_card: Default::default(),
-                menu_card: Default::default(),
-                plugin_card: Default::default(),
-                module_fx: Default::default(),
-                fold_motion: None,
-                diff_fold: None,
-                caret_motion: None,
-            },
+
             release_notes: Default::default(),
             key_path: Default::default(),
             panels: crate::app::workspace::Panels {
@@ -179,7 +191,6 @@ impl App {
                 global: GlobalSearch::default(),
                 outline: OutlineState::default(),
                 open_editors: Default::default(),
-                sections: Default::default(),
                 sizes_due: false,
             },
             scroll: crate::app::scroll::ScrollState {
@@ -195,25 +206,7 @@ impl App {
                 navigation: Default::default(),
                 definitions: None,
             },
-            overlays: crate::app::input::Overlays {
-                form_dialog: None,
-                parked_dialog: None,
-                plugin_input: None,
-                parked_plugin_input: None,
-                alert: None,
-                picker: Default::default(),
-                context_menu: None,
-                menu_button: None,
-                menu_above: None,
-                #[cfg(target_os = "macos")]
-                native_menu: None,
-                #[cfg(target_os = "macos")]
-                next_native_menu: 0,
-                tooltip: Default::default(),
-                color_picker: None,
-                project_icon_dialog: None,
-                swatch_hits: Default::default(),
-            },
+
             text_content_w: 0.0,
             startup_file: None,
             clipboard: Default::default(),
@@ -321,7 +314,6 @@ impl App {
     /// 注册 macOS 的系统回调：菜单栏的「设置…」「更新日志」、右键菜单和目录菜单的选中项、`⌘Q`
     /// 和应用内更新（菜单中的「检查更新」、定时检查）。
     ///
-    /// 需要询问或等待插件停止时，退出请求交给事件循环统一处理。
     pub(super) fn install_system_hooks(&mut self) {
         // 其他平台：以 AppImage 运行或由安装包安装时由应用自行更新（`updates.rs`），
         // 结果同样交给应用层。
@@ -416,7 +408,7 @@ impl App {
 
             let ask = Arc::clone(&self.ask_on_quit);
             crate::macos::intercept_quit(move || {
-                if !ask.load(Ordering::Relaxed) && !crate::app::plugins::code::launching_plugins() {
+                if !ask.load(Ordering::Relaxed) {
                     return true;
                 }
 

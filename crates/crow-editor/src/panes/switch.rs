@@ -85,16 +85,15 @@ impl Editor {
     fn enter(&mut self, entering: PaneTabs) {
         let mut shown = 0;
         for id in &entering.tabs {
-            let at = self.plugin_document_index(*id).or_else(|| {
+            let at = {
                 self.documents[shown..]
                     .iter()
                     .position(|d| d.id == *id)
                     .map(|offset| shown + offset)
-            });
+            };
             if let Some(at) = at.filter(|&at| at >= shown) {
                 if at != shown {
                     self.documents.swap(shown, at);
-                    self.plugin_swapped(shown, at);
                 }
                 shown += 1;
             }
@@ -136,7 +135,7 @@ impl Editor {
         }
         let mut doc = self.documents.remove(index);
         doc.show_in(self.panes.focused, from);
-        self.insert_visible_tab(doc, Some(index))
+        self.insert_visible_tab(doc)
     }
 
     /// 前台窗格没有标签、又不是唯一的窗格时去掉它，前台换成它后面的窗格（没有时换成前面的）；
@@ -239,14 +238,7 @@ impl Editor {
         }
         tabs.sort_by_key(|doc| !doc.is_pinned());
         self.active = active.and_then(|id| tabs.iter().position(|doc| doc.id == id));
-        if !self.page_slots.is_empty() {
-            for (index, doc) in tabs.iter().enumerate() {
-                if let Some(slot) = self.page_slots.get_mut(&doc.id) {
-                    *slot = index;
-                }
-            }
-        }
-        self.plugin_indices_changed(0);
+
         // 固定状态属于文档，同一文档在其他窗格中的位置也要随之调整。
         self.order_pinned_tabs();
     }
@@ -272,8 +264,6 @@ impl Editor {
 
         let document = self.documents.remove(from);
         self.documents.insert(to, document);
-        self.page_moved(from, to);
-        self.plugin_indices_changed(from.min(to));
 
         self.active = self.active.map(|active| match active {
             a if a == from => to,

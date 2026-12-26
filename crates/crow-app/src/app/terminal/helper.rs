@@ -245,7 +245,6 @@ impl App {
         t.requests.clear();
         t.resize_due = None;
         t.held_input = None;
-        self.code_terminals_lost();
         if self.focus == Focus::TerminalFind {
             self.set_focus(Focus::Terminal);
         }
@@ -366,10 +365,7 @@ impl App {
             return;
         };
         if let Some(config) = tab.run.clone() {
-            // 代码插件打开的程序由插件重新打开，标签留着供插件读取输出。
-            if !config.code {
-                self.start_run(config);
-            }
+            self.start_run(config);
             return;
         }
         let (cwd, name, old, shell) =
@@ -416,7 +412,6 @@ impl App {
     ///
     /// 保留面板大小和检测到的 shell。后者与面板无关，设置中的「默认 Shell」菜单仍需列出。
     pub(crate) fn stop_terminal(&mut self) {
-        self.code_terminals_lost();
         self.clear_run_problems();
         let documents: Vec<_> = self
             .terminal
@@ -573,7 +568,6 @@ impl App {
                 .any(|group| group.editor.is_some())
                 || self.terminal.want_editor.iter().any(Option::is_some))
             || rerun_in_editor;
-        // 不抢占面板的插件终端在面板收起时也要建标签。
         let hidden_waiting = self.terminal.run_queue.iter().any(|start| start.quiet);
         if !shown && !editor_waiting && !hidden_waiting {
             return;
@@ -942,7 +936,6 @@ impl App {
                 } else {
                     t.client = None;
                     t.error = Some(crow_i18n::t!("terminal-helper-version-mismatch").into());
-                    self.code_terminals_lost();
                 }
             }
             FromHelper::Frame { tab: id, frame } => {
@@ -1009,7 +1002,7 @@ impl App {
                         }
                     }
                     Request::Problems => self.run_output_arrived(id, lines),
-                    Request::Plugin => self.code_terminal_lines(request, start, lines, !more),
+
                     Request::View | Request::Copy => {
                         if let Some(tab) = t.by_id(id) {
                             tab.store_history(start, lines);
@@ -1096,10 +1089,10 @@ impl App {
             FromHelper::Exited {
                 tab: id,
                 code,
-                signal,
+                signal: _,
             } => {
                 let mut again = None;
-                self.run_tab_exited(id, code, signal);
+                self.run_tab_exited(id, code);
                 let t = &mut self.terminal;
                 if let Some(tab) = t.by_id(id) {
                     tab.ended = Some(TabEnd::Exited(code));
@@ -1126,16 +1119,13 @@ impl App {
             FromHelper::Disconnected { tab: id } => {
                 // 面板保存、在看别的标签时看不到标签栏上的说明：提示一声，标签上留红点。
                 let seen = t.group_shown(t.group_at) && t.index_of(id) == Some(t.active);
-                let mut instance = None;
                 if let Some(tab) = t.by_id(id) {
-                    instance = Some(tab.instance);
                     tab.ended = Some(TabEnd::Disconnected);
                     if !seen {
                         tab.unseen = Some(true);
                     }
                 }
                 let message = (!seen).then(|| crow_i18n::t!("terminal-disconnected").to_string());
-                self.code_terminal_exited(id, instance, None, None);
                 self.terminal_alert(id, message);
                 self.drop_lost_debug_build();
             }
@@ -1203,5 +1193,36 @@ fn message_tab(message: &FromHelper) -> Option<u16> {
         | FromHelper::Disconnected { tab }
         | FromHelper::Failed { tab, .. }
         | FromHelper::Remote { tab, .. } => Some(*tab),
+    }
+}
+
+impl App {
+    pub(in crate::app::terminal) fn terminal_spawn_size(&self, shown: bool) -> (Size, f32) {
+        if shown {
+            return (self.terminal_size(), self.terminal_slack());
+        }
+        let editor = self.layout.editor;
+        let card = match self.dock_right(Dock::Primary) {
+            true => {
+                let width = match self.terminal.width {
+                    width if width > 0.0 => width,
+                    _ => DEFAULT_WIDTH,
+                };
+                Rect::new(0.0, 0.0, width.max(MIN_WIDTH), editor.h)
+            }
+            false => {
+                let height = match self.terminal.height {
+                    height if height > 0.0 => height,
+                    _ => DEFAULT_HEIGHT,
+                };
+                Rect::new(0.0, 0.0, editor.w.max(MIN_WIDTH), height.max(MIN_HEIGHT))
+            }
+        };
+        let content = self.terminal_content_card_in(card);
+        let group = self.terminal_group_card_in(card);
+        (
+            self.grid_size(content),
+            grid_slack(group, self.fonts.terminal_line_height),
+        )
     }
 }

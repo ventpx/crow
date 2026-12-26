@@ -2,7 +2,7 @@
 
 ## 结论
 
-可直接内置。Crow 的文件树、打开的编辑器、标签、快速打开、搜索、Git 文件和拖动预览共用 `view::draw_file_icon`。菜单另有入口，需要一起接入。沿用现有图标槽和 SVG 渲染器，资源编译进应用，离线可用。无需安装插件，也不受单份插件清单 64 项的限制。文件夹、应用标志和操作系统文件关联图标保持原样。
+可直接内置。Crow 的文件树、打开的编辑器、标签、快速打开、搜索、Git 文件和拖动预览共用 `view::draw_file_icon`。菜单另有入口，需要一起接入。沿用现有图标槽和 SVG 渲染器，资源编译进应用，离线可用。文件夹、应用标志和操作系统文件关联图标保持原样。
 
 ## 来源与取舍
 
@@ -14,7 +14,7 @@
 ## 实施与验收
 
 1. 合并两套规则，同键优先 Symbols。为常见工程补上 pubspec.yaml 等精确名称。保留来源许可和最终映射，构建过程无需访问 GitHub。
-2. 先尊重用户已经启用的图标覆盖，再匹配内置完整文件名、最长复合扩展名、普通扩展名。内置匹配忽略 ASCII 大小写。没有匹配或渲染失败时使用原有主题图标。
+2. 依次匹配内置完整文件名、最长复合扩展名、普通扩展名。内置匹配忽略 ASCII 大小写。没有匹配或渲染失败时使用原有主题图标。
 3. 统一视图和菜单的选择逻辑，按显示比例栅格化并缓存，避免逐帧解析 SVG。检查浅色和深色背景下的对比度。
 4. 验证 Cargo.toml、README.md、Dockerfile、.gitignore、组件、声明文件和未知类型。使用 Crow 渲染器逐个验证常规和高分屏尺寸的实际像素。回退时撤下内置匹配入口即可，原图标和用户配置均保留。
 
@@ -32,7 +32,7 @@
 
 Excel 文件优先使用 Simple Icons 的表格图标，避免与 CSV 混淆。Office 字母已改成路径，消除了系统字体依赖。较大的 Rsbuild、Rslib、Rspack、Kubb 和 Expressive Code 配置图标统一使用齿轮，Hugo 构建锁使用锁图标。CircleCI、Crystal、Babel、Yumma CSS、Node.js 和 Cargo 调整了明暗对比。
 
-图标按 15 个逻辑像素绘制。首次命中时按需解析，在后台生成当前缩放比例的位图，完成后请求重绘。此期间可能短暂显示旧图标。每个窗口复用有容量上限的位图缓存。关闭插件不会关闭内置库。
+图标按 15 个逻辑像素绘制。首次命中时按需解析，在后台生成当前缩放比例的位图，完成后请求重绘。此期间可能短暂显示旧图标。每个窗口复用有容量上限的位图缓存。
 
 ## 更新和验证
 
@@ -41,7 +41,7 @@ Excel 文件优先使用 Simple Icons 的表格图标，避免与 CSV 混淆。O
 ```powershell
 node xtask/document-icons.mjs target/ref-symbols target/ref-simple
 $env:CROW_SNAPSHOT_DIR = "$PWD/target/document-icons-preview"
-cargo test -p crow-app --lib -- document_icons plugin_icons_limit compound_extensions_are_accepted --test-threads=1
+cargo test -p crow-app --lib -- document_icons --test-threads=1
 ```
 
 离屏测试使用 Crow 的 GPU 渲染器，需要可用的图形设备。设置截图目录后，可查看 `icons-light.png` 和 `icons-dark.png` 中的文件树及标签栏。

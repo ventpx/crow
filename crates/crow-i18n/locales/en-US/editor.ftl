@@ -19,7 +19,6 @@ editor-page-previous-frame = Previous Frame
 editor-page-next-frame = Next Frame
 editor-page-restart = Restart
 editor-page-show-log = Show Output
-editor-page-gone = The plugin for this page is no longer available.
 editor-welcome-open = Open File or Folder
 editor-welcome-open-file = Open File
 editor-welcome-open-folder = Open Folder
@@ -338,7 +337,6 @@ editor-paste-copy-name = { $stem } copy{ $ext }
 editor-paste-copy-name-numbered = { $stem } copy { $number }{ $ext }
 
 editor-show-hex = Open as Hex
-editor-search-marketplace = Search for Plugins
 editor-encoding-hex = Hexadecimal
 hex-offset = Offset
 hex-status-offset = Offset { $offset }

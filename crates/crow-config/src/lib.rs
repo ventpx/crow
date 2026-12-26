@@ -9,9 +9,12 @@ mod lsp_command;
 pub use lsp_command::LspCommand;
 pub mod files;
 mod font;
+mod issue;
 mod json;
-pub mod plugin;
+/// 配置文件的 JSON 编辑与补全。
+pub mod json_edit;
 mod problem;
+pub mod tools;
 pub use problem::{ConfigProblem, LspOptionsError};
 mod project;
 mod run;
@@ -26,8 +29,8 @@ pub use config::{
     OptionAsMeta, OutlinePosition, PathSeparator, PullMode, RemoteHost, RenderWhitespace, Saved,
     SearchStyle, SmoothCaret, SplitPosition, StartupView, TerminalRightClick, TextWidth,
     ThemeChoice, TreeSortOrder, VimClipboard, VimMapMode, VimMapping, WorktreeOpen, config_path,
-    export_config, import_config, move_server_options, plugins_dir, project_config_path,
-    server_settings_span, set_settings_sections, themes_dir,
+    export_config, import_config, move_server_options, project_config_path, server_settings_span,
+    set_settings_sections, themes_dir,
 };
 pub use font::{FontRequest, font_list, parse_font_features, resolve_font, resolve_font_list};
 pub use json::Json;
@@ -43,12 +46,10 @@ pub use run::{
 };
 pub use state::writer as state_writer;
 pub use state::{
-    ApprovalKey, AuxKind, AuxPanel, AuxSearch, AuxSession, BADGE_COLORS, BranchCleanup, Changelist,
-    ChangelistNameError, FilePlace, LspState, MAX_COMMIT_MESSAGES, MAX_PLACES,
-    MAX_PLUGIN_INPUT_PROJECTS, MAX_RECENT, MAX_RECENT_FILES, MAX_SESSIONS, PageTab, PaneNode,
-    PanelSizes, PluginSource, PluginUpdate, RECENT_IN_MENU, RegistrySource, RegistryStatus,
-    RepoChangelists, Session, SessionPane, SessionPanes, SessionRepositories, SessionSection,
-    State, Tab, TerminalEditor, TerminalGroup, TerminalSession, WindowFrame, state_path,
-    terminal_outputs_dir,
+    AuxKind, AuxPanel, AuxSearch, AuxSession, BADGE_COLORS, BranchCleanup, Changelist,
+    ChangelistNameError, FilePlace, LspState, MAX_COMMIT_MESSAGES, MAX_PLACES, MAX_RECENT,
+    MAX_RECENT_FILES, MAX_SESSIONS, PaneNode, PanelSizes, RECENT_IN_MENU, RepoChangelists, Session,
+    SessionPane, SessionPanes, SessionRepositories, State, Tab, TerminalEditor, TerminalGroup,
+    TerminalSession, WindowFrame, state_path, terminal_outputs_dir,
 };
 pub use version::compare_versions;

@@ -1,6 +1,6 @@
 //! 窗口布局：分配各面板、编辑区和预览区域，定位工具按钮。
 
-use crow_config::plugin::ButtonLocation;
+use crate::app::button_location::ButtonLocation;
 
 use super::*;
 use crate::app::bar_buttons::PLACED;
@@ -81,7 +81,7 @@ impl App {
         // 字形才有笔画可见。
         self.layout.minimap_row_height = (MINIMAP_ROW * scale).floor().max(2.0) / scale;
 
-        self.place_git_and_plugin_panels();
+        self.place_git_panel();
         self.place_terminal();
         self.place_docked_outline();
         self.place_window_controls();
@@ -100,19 +100,14 @@ impl App {
         if let Some(top) = top.filter(|_| self.layout.search.h > 0.0) {
             self.layout.search.y += top;
         }
-        self.sync_plugin_selection();
-        self.sync_plugin_buttons();
-        if !self.showing_background_pane()
-            && (self.toolbar_has_builtin()
-                || !self
-                    .visible_plugin_buttons(ButtonLocation::Toolbar)
-                    .is_empty())
-        {
-            self.layout.reserve_plugin_toolbar();
+
+        if !self.showing_background_pane() && self.toolbar_has_builtin() {
+            self.layout.reserve_toolbar();
         }
+
         // 快速打开面板至少显示一行，最多显示 `PICKER_MAX_ROWS` 行，且不能延伸到状态栏。
         if self.overlays.picker.open {
-            let bar = self.layout.plugin_toolbar;
+            let bar = self.layout.toolbar;
             let top = if bar.y == TOP_BAR_END {
                 bar.bottom()
             } else {
@@ -133,36 +128,27 @@ impl App {
         }
 
         self.place_open_editors();
-        self.place_sections();
         self.place_outline();
         self.place_tree_filter();
-        // 搜索和插件页面有自己的内容，不能命中工作区文件树原来的区域。
-        if matches!(
-            self.panels.sidebar.view,
-            SidebarView::Search | SidebarView::Plugin(_)
-        ) {
+        if self.panels.sidebar.view == SidebarView::Search {
             let tree = self.layout.tree;
             self.layout.tree = Rect::new(tree.x, tree.y, 0.0, 0.0);
         }
+
         self.sync_wrap();
         self.sync_terminal();
         // 新建、重开的终端标签此时才有名字。
         self.sync_terminal_editor_titles();
         self.prepare_combined();
-        // 插件按钮已按当前标签排好，插件设置页「按钮与命令」一组随之更新。
-        self.refresh_plugin_shown();
     }
 
     /// 在编辑区里放置随当前标签变化的部分：标签栏右端的按钮、分栏预览、合并的两侧、缩略图。
     pub(in crate::app) fn place_editor_parts(&mut self) {
-        self.select_document_pane();
-        self.prepare_preview();
         self.place_terminal_return();
         self.place_preview_button();
         self.place_bar_buttons();
-        self.place_plugin_buttons();
+
         self.place_split();
-        self.place_preview_page();
         self.place_merge_panes();
         self.place_minimap();
     }
@@ -195,11 +181,10 @@ impl App {
     /// 收回空间。
     fn place_preview_button(&mut self) {
         let present = self.can_show_preview();
-        let extra = self.provider_width();
         let share = self.motion.module_fx.preview.share(present);
         let l = &mut self.layout;
         l.preview = Rect::default();
-        let full = crow_layout::PREVIEW_GROUP_W + extra;
+        let full = crow_layout::PREVIEW_GROUP_W;
         if share <= 0.0 || l.tabs.w < full * 2.0 {
             return;
         }
@@ -216,7 +201,7 @@ impl App {
     /// 在标签栏和工具栏的右端放置内置按钮（[`PLACED`]），标签栏让出按钮所占的宽度。出现、消失的
     /// 动画同预览切换。
     fn place_bar_buttons(&mut self) {
-        let bar = self.layout.plugin_toolbar.inset(TAB_GAP, 0.0);
+        let bar = self.layout.toolbar.inset(TAB_GAP, 0.0);
         let mut right = bar.right();
         self.layout.bar_buttons = std::array::from_fn(|i| {
             let (share, _) = PLACED[i].reveal(self);

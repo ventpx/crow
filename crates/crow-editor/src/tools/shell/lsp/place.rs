@@ -147,51 +147,23 @@ impl Shell {
         self.lsp_program_mode(language, root, configured, failed, false)
     }
 
-    /// 在项目所在主机上解析插件的语言服务器命令。
-    ///
-    /// 插件给出 `bins` 时，先在服务器根目录 `root` 及其各级上级目录中按这些目录查找程序，找不到
-    /// 再按 `PATH` 查找。返回程序、参数，以及程序是否在这些目录中找到、来自项目。
-    ///
-    /// # Errors
-    ///
-    /// 命令无法解析或找不到程序时返回错误。
-    pub fn lsp_plugin_program(
-        &self,
-        language: &str,
-        root: &Path,
-        configured: &str,
-        bins: Option<&[String]>,
-    ) -> io::Result<(PathBuf, Vec<String>, bool)> {
-        if let Some((program, args)) =
-            bins.and_then(|bins| local_bin_program(root, configured, bins))
-        {
-            return Ok((program, args, true));
-        }
-        let (program, args) = self.lsp_program_mode(language, root, Some(configured), &[], true)?;
-        Ok((program, args, false))
-    }
-
     fn lsp_program_mode(
         &self,
         language: &str,
         root: &Path,
         configured: Option<&str>,
         failed: &[PathBuf],
-        plugin: bool,
+        _exact: bool,
     ) -> io::Result<(PathBuf, Vec<String>)> {
         let place = LspPlace::of(root);
         if place == LspPlace::Local {
-            if plugin {
-                let resolved = self.resolve_lsp(language, root, configured, failed, true)?;
-                return Ok((resolved.program, resolved.args));
-            }
             let command = self.lsp_command_skipping(language, root, configured, failed)?;
             let args = command
                 .get_args()
                 .map(|arg| arg.to_string_lossy().into_owned());
             return Ok((PathBuf::from(command.get_program()), args.collect()));
         }
-        let resolved = resolve_at(&place, root, language, configured, failed, plugin)?
+        let resolved = resolve_at(&place, root, language, configured, failed, _exact)?
             .ok_or_else(|| io::Error::other(t!("lsp-host-unavailable")))?;
         Ok((resolved.program, resolved.args))
     }
@@ -233,7 +205,7 @@ impl Shell {
     }
 }
 
-/// 在服务器根目录 `root` 及其各级上级目录中按插件指定的目录 `bins` 查找命令 `configured` 的
+/// 在服务器根目录 `root` 及其各级上级目录中按指定的目录 `bins` 查找命令 `configured` 的
 /// 程序，返回程序在服务器所在主机上的路径和参数。命令无法解析、程序写成路径或没有找到时返回
 /// `None`。
 fn local_bin_program(
@@ -252,7 +224,7 @@ fn local_bin_program(
         return None;
     }
     let name = match windows {
-        true => crow_config::plugin::windows_program(&name).into_owned(),
+        true => crow_config::tools::windows_program(&name).into_owned(),
         false => name,
     };
     let found = crate::tools::format::find_in_bins(&name, root, bins, windows)?;
@@ -291,21 +263,14 @@ fn resolve_at(
     language: &str,
     configured: Option<&str>,
     failed: &[PathBuf],
-    plugin: bool,
+    _exact: bool,
 ) -> io::Result<Option<Resolved>> {
-    // 插件的程序在 Windows 远端主机上按写明的扩展名查找。
-    let exact = match place {
-        LspPlace::Remote(at) if plugin => Some(at).filter(|at| remote_env::on_windows(&at.target)),
-        _ => None,
-    };
     let candidates: Vec<Resolved> = match configured {
         Some(configured) => {
             // 只在命令中有 `~` 时查询主目录：远端第一次查询要等待应答。
             let home = configured.contains('~').then(|| place.home(root)).flatten();
-            let (mut name, args) = split_command(configured, place, home.as_deref())?;
-            if exact.is_some() {
-                name = crow_config::plugin::windows_program(&name).into_owned();
-            }
+            let (name, args) = split_command(configured, place, home.as_deref())?;
+
             vec![Resolved {
                 program: PathBuf::from(name),
                 args,
@@ -325,22 +290,7 @@ fn resolve_at(
         .map(|candidate| candidate.program.to_string_lossy().into_owned())
         .collect();
     // 以 `/` 开头的程序是那台主机上的绝对路径，不必查找。仍以 `~/` 开头说明取不到主目录。
-    let found = if let Some(at) = exact {
-        let absolute = |name: &str| {
-            host_path::from_windows_text(name)
-                .or_else(|| name.starts_with('/').then(|| name.as_bytes().to_vec()))
-        };
-        if let Some(wire) = names.first().and_then(|name| absolute(name)) {
-            let path = crow_backend::virtual_path(&at.target, &wire);
-            let native = host_path::windows_text(&wire);
-            let file = crow_backend::fs::is_file(&path)
-                .then(|| native.map(PathBuf::from))
-                .flatten();
-            Some(vec![file])
-        } else {
-            remote_env::find_programs_mode(&at.target, &names, true)
-        }
-    } else if names.iter().all(|name| name.starts_with('/')) {
+    let found = if names.iter().all(|name| name.starts_with('/')) {
         Some(names.iter().map(|name| Some(PathBuf::from(name))).collect())
     } else if names.iter().any(|name| name.starts_with("~/")) {
         None

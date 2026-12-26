@@ -2,8 +2,6 @@
 
 use super::*;
 
-mod page;
-
 /// 多行输入框的行高（逻辑像素）。
 pub(super) const AREA_LINE: f32 = 20.0;
 
@@ -150,57 +148,6 @@ fn wrap_display(
         preedit_span: (place(caret), place(caret + pl)),
         caret: cursor.map(|at| place(caret + at)),
     }
-}
-
-/// 只计算达到显示上限之前的高度，不为不可见输入框建立字素坐标。
-pub(super) fn area_rows(
-    frame: &mut Frame<'_>,
-    font: Font,
-    width: f32,
-    text: &str,
-    limit: usize,
-) -> usize {
-    let mut count = 1;
-    let mut x = 0.0;
-    let mut opportunity = None;
-    let mut previous = None;
-    let mut rest = text;
-    while !rest.is_empty() {
-        let mut end = rest.len().min(1024);
-        if end < rest.len() {
-            end = rest
-                .grapheme_indices(true)
-                .find(|&(at, _)| at >= end)
-                .map_or(rest.len(), |(at, _)| at);
-        }
-        let display = tabs_as_spaces(&rest[..end]);
-        let widths = grapheme_widths(frame, font, &display);
-        for (g, w) in display.graphemes(true).zip(widths) {
-            if g == "\n" {
-                count += 1;
-                x = 0.0;
-                opportunity = None;
-                previous = None;
-            } else {
-                if previous
-                    .is_some_and(|c| crow_core::wrap::can_break(c, g.chars().next().unwrap_or(' ')))
-                {
-                    opportunity = Some(x);
-                }
-                previous = g.chars().next_back();
-                while x > 0.0 && x + w > width {
-                    x -= opportunity.take().filter(|&at| at > 0.0).unwrap_or(x);
-                    count += 1;
-                }
-                x += w;
-            }
-            if count >= limit {
-                return limit;
-            }
-        }
-        rest = &rest[end..];
-    }
-    count
 }
 
 /// 按界面字体和默认颜色绘制多行输入框。
@@ -442,21 +389,6 @@ pub(super) fn draw_bar_field(
     focused: bool,
 ) -> Option<Rect> {
     draw_single_line_field(app, frame, area, field, placeholder, focused, true)
-}
-
-/// 绘制表单中的一个单行输入框：选区、文本、输入法组字和光标。
-///
-/// 复用单行输入框的测量、横向滚动、组字与光标逻辑，但失去焦点时不绘制选区，且已有取值
-/// 保持正文文字颜色，仅空输入框以淡色显示占位文字。
-pub(super) fn draw_form_field(
-    app: &App,
-    frame: &mut Frame<'_>,
-    area: Rect,
-    field: &mut TextField,
-    placeholder: &str,
-    focused: bool,
-) -> Option<Rect> {
-    draw_single_line_field(app, frame, area, field, placeholder, focused, false)
 }
 
 fn draw_single_line_field(

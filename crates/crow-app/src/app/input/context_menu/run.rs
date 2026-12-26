@@ -4,8 +4,6 @@ use crow_editor::panes::Axis;
 
 use super::*;
 
-mod plugins;
-
 impl App {
     /// 处理菜单中选中的命令 `command`：作用于弹出菜单时记录的目标。
     pub(in crate::app) fn run_menu_command(&mut self, command: MenuCommand) {
@@ -42,9 +40,6 @@ impl App {
             return;
         }
 
-        if command.runs_in_plugins() {
-            return self.run_plugin_menu_item(menu, command);
-        }
         // 选择器里的菜单选了一项：操作开始，选择器不再需要；取消时选择器留着。
         if matches!(
             menu.target,
@@ -54,33 +49,6 @@ impl App {
         }
 
         match menu.target {
-            MenuTarget::PageCopy(doc, field) => {
-                if command == MenuCommand::Copy
-                    && self.page_visible(doc)
-                    && self.page_copy_target(doc) == Some(MenuTarget::PageCopy(doc, field))
-                {
-                    if field.is_some() {
-                        self.copy_field(false);
-                    } else {
-                        self.page_text_action(doc, false);
-                    }
-                }
-            }
-            MenuTarget::PreviewProviders(doc, choices, _) => {
-                if self.editor.active().is_some_and(|d| d.id == doc)
-                    && let MenuCommand::PageOption(i) = command
-                    && let Some((choice, _)) = choices.get(i)
-                {
-                    self.choose_plugin_preview(
-                        choice.as_ref().map(|(p, id)| (p.as_str(), id.as_str())),
-                    );
-                }
-            }
-            MenuTarget::PageSelect(doc, id, options, _) => {
-                if let MenuCommand::PageOption(index) = command {
-                    self.choose_page_option(doc, &id, &options, index);
-                }
-            }
             MenuTarget::Tree(path) => self.run_tree_command(command, path),
             MenuTarget::Tab(id) => self.run_tab_command(command, id),
             MenuTarget::CommitFile(root, paths, dir) => match (command, dir) {
@@ -250,7 +218,7 @@ impl App {
                 MenuCommand::MoveOutline(position) => self.set_outline_position(position),
                 _ => {}
             },
-            MenuTarget::OutlineHeader | MenuTarget::SectionHeader => match command {
+            MenuTarget::OutlineHeader => match command {
                 MenuCommand::MoveOutline(position) => self.set_outline_position(position),
                 MenuCommand::ToggleOutline => self.toggle_outline_setting(),
                 _ => {}
@@ -800,12 +768,7 @@ impl App {
                 MenuCommand::LatexRunRc => self.ask_skipped_latex_rc(),
                 _ => {}
             },
-            MenuTarget::InstallPlugin
-            | MenuTarget::PluginCategory
-            | MenuTarget::Plugin(_)
-            | MenuTarget::CommunityPlugin(_)
-            | MenuTarget::PluginChoice(_)
-            | MenuTarget::PluginInputChoice(_) => self.run_plugin_target(menu.target, command),
+
             MenuTarget::DebugConfigs => match command {
                 MenuCommand::DebugSelect(i) => self.select_debug_entry(i),
                 MenuCommand::RunEdit => {
@@ -869,8 +832,7 @@ impl App {
                     }
                 }
             },
-            // 目录菜单的文件直接打开（`PopupRow::Entry`），片段与插件按钮菜单的命令在开头处理。
-            MenuTarget::Folder | MenuTarget::Snippet(_) | MenuTarget::PluginOverflow => {}
+            MenuTarget::Folder => {}
         }
 
         self.request_redraw();

@@ -175,13 +175,6 @@ fn draw_picker_card(app: &mut App, frame: &mut Frame<'_>) {
             || app_mut.overlays.picker.tab_windows.is_some()
         {
             String::new()
-        } else if let Some(pick) = app_mut.overlays.picker.plugin() {
-            // 插件的标题和名称最多占输入框一行的 40%，其余留给筛选的文字。
-            let size = app_mut.fonts.ui_small;
-            ellipsize(frame, &pick.hint, size, bar.w * 0.4).into_owned()
-        } else if app_mut.overlays.picker.snippets() {
-            let count = app_mut.overlays.picker.hits.len();
-            t!("workspace-picker-snippets", count = count)
         } else if app_mut.overlays.picker.languages() {
             let count = app_mut.editor.languages().len();
             t!("workspace-picker-languages", count = count)
@@ -229,15 +222,10 @@ fn draw_picker_card(app: &mut App, frame: &mut Frame<'_>) {
     let text_w = (hint_x - 12.0 - text_x).min(bar.w - PICKER_TEXT_X - 100.0);
     let text_area = Rect::new(text_x, bar.y, text_w.max(0.0), bar.h);
 
-    let plugin_placeholder = (app.overlays.picker.plugin()).map(|p| p.placeholder.clone());
-    let placeholder = if let Some(text) = &plugin_placeholder {
-        text.as_str()
-    } else if app.overlays.picker.folders() {
+    let placeholder = if app.overlays.picker.folders() {
         t!("workspace-picker-folders-placeholder")
     } else if app.overlays.picker.recent_files() {
         t!("workspace-picker-recent-files-placeholder")
-    } else if app.overlays.picker.snippets() {
-        t!("workspace-picker-snippets-placeholder")
     } else if app.overlays.picker.languages() {
         t!("workspace-picker-languages-placeholder")
     } else if app.overlays.picker.wsl_distros() {
@@ -304,10 +292,7 @@ fn draw_picker_card(app: &mut App, frame: &mut Frame<'_>) {
         draw_name_rows(app, frame, &parts);
         return;
     }
-    if app.overlays.picker.plugin().is_some() {
-        draw_plugin_pick_rows(app, frame, &parts);
-        return;
-    }
+
     if app.overlays.picker.languages() {
         draw_language_rows(app, frame, &parts);
         return;
@@ -324,7 +309,7 @@ fn draw_picker_card(app: &mut App, frame: &mut Frame<'_>) {
         draw_notice_rows(app, frame, &parts);
         return;
     }
-    if app.picker_lists_commands() || app.overlays.picker.snippets() {
+    if app.picker_lists_commands() {
         app.hits.picker_parts = draw_palette_rows(app, frame, &parts);
         return;
     }
@@ -601,47 +586,6 @@ fn draw_name_rows(app: &App, frame: &mut Frame<'_>, parts: &PickerParts) {
     }
 }
 
-/// 绘制代码插件请用户选择的各项：文字，其后是淡色的说明。
-fn draw_plugin_pick_rows(app: &App, frame: &mut Frame<'_>, parts: &PickerParts) {
-    let p = &*app.palette;
-    let list = parts.list;
-    let Some(pick) = app.overlays.picker.plugin() else {
-        return;
-    };
-    let hits = &app.overlays.picker.hits;
-    if hits.is_empty() {
-        let row = Rect::new(list.x, list.y, list.w, list.h.min(PICKER_ROW));
-        let message = t!("plugin-pick-empty");
-        ui_text(
-            frame,
-            app,
-            list.x + PICKER_TEXT_X,
-            row,
-            message,
-            p.text_dim,
-            list,
-        );
-        return;
-    }
-    let scroll = drawn_scroll(app.overlays.picker.scroll);
-    for i in parts.visible(scroll, hits.len()) {
-        let Some((label, detail)) = pick.rows.get(hits[i]) else {
-            continue;
-        };
-        let row = parts.row(i, scroll);
-        let clip = row.intersect(list);
-        draw_pick_row(app, frame, row, i, clip);
-        let room = (row.right() - 14.0 - row.x - PICKER_TEXT_X).max(0.0);
-        let label = ellipsize(frame, label, app.fonts.ui, room);
-        let x = ui_text(frame, app, row.x + PICKER_TEXT_X, row, &label, p.text, clip);
-        let room = (row.right() - 14.0 - x - 12.0).max(0.0);
-        if room > 20.0 && !detail.is_empty() {
-            let text = ellipsize(frame, detail, app.fonts.ui_small, room);
-            ui_text_small(frame, app, x + 12.0, row, &text, p.text_dim, clip);
-        }
-    }
-}
-
 /// 绘制命令面板的结果列表：命令名，其后是淡色的英文名，右侧是快捷键；最近执行过的命令
 /// 分组的第一行标注「最近使用」。
 fn draw_palette_rows(
@@ -650,7 +594,6 @@ fn draw_palette_rows(
     parts: &PickerParts,
 ) -> Vec<(Rect, crate::app::PickerPart)> {
     let p = &*app.palette;
-    let snippets = app.overlays.picker.snippets();
     let list = parts.list;
     let mut hit_parts = Vec::new();
     if app.overlays.picker.hits.is_empty() {
@@ -660,11 +603,7 @@ fn draw_palette_rows(
             app,
             list.x + PICKER_TEXT_X,
             row,
-            if snippets {
-                t!("workspace-picker-no-matching-snippets")
-            } else {
-                t!("workspace-picker-no-matching-commands")
-            },
+            t!("workspace-picker-no-matching-commands"),
             p.text_dim,
             list,
         );
@@ -674,34 +613,17 @@ fn draw_palette_rows(
     let scroll = drawn_scroll(app.overlays.picker.scroll);
     for i in parts.visible(scroll, app.overlays.picker.hits.len()) {
         let index = app.overlays.picker.hits[i];
-        let (action, title, subtitle, source) = if snippets {
-            let Some(snippet) = app.snippet_picker_entry(index) else {
-                continue;
-            };
-            (
-                None,
-                std::borrow::Cow::Borrowed(snippet.name.as_str()),
-                snippet.picker_detail.as_str(),
-                Some(snippet.source()),
-            )
-        } else if let Some(&action) = crate::app::palette().get(index) {
-            (
-                Some(action),
-                std::borrow::Cow::Borrowed(action.title()),
-                action.english(),
-                None,
-            )
-        } else if let Some((title, subtitle)) = app.palette_plugin_row(index) {
-            (None, title, subtitle, None)
-        } else {
+        let Some(&action) = crate::app::palette().get(index) else {
             continue;
         };
+        let title = action.title();
+        let subtitle = action.english();
         let row = parts.row(i, scroll);
         let clip = row.intersect(list);
         draw_pick_row(app, frame, row, i, clip);
 
         let mut right = row.right() - 14.0;
-        if !snippets && app.palette_shortcut_row(index).is_some() {
+        if app.palette_shortcut_row(index).is_some() {
             let part = crate::app::PickerPart::ConfigureShortcut(index);
             let btn = Rect::new(
                 row.right() - 10.0 - 22.0,
@@ -724,18 +646,12 @@ fn draw_palette_rows(
             right = btn.x - 8.0;
         }
         let small_row = baseline_aligned_small(app, row);
-        if let Some(label) = source {
-            let label = ellipsize(frame, label, app.fonts.ui_small, row.w * 0.25);
-            right -= frame.measure(Font::ui(app.fonts.ui_small), &label);
-            ui_text_small(frame, app, right, small_row, &label, p.text_dim, clip);
-            right -= 16.0;
-        }
-        if let Some(shortcut) = action.and_then(crow_keymap::shortcut) {
+        if let Some(shortcut) = crow_keymap::shortcut(action) {
             right -= frame.measure(Font::ui(app.fonts.ui_small), &shortcut);
             ui_text_small(frame, app, right, small_row, &shortcut, p.text_dim, clip);
             right -= 16.0;
         }
-        if !snippets && i == 0 && app.overlays.picker.recent > 0 {
+        if i == 0 && app.overlays.picker.recent > 0 {
             let label = t!("workspace-picker-recently-used");
             right -= frame.measure(Font::ui(app.fonts.ui_small), label);
             ui_text_small(frame, app, right, small_row, label, p.text_dim, clip);

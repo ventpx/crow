@@ -230,7 +230,6 @@ impl App {
                 self.editor.tab_width = next;
                 self.editor
                     .set_indent_defaults(self.config.insert_spaces, self.config.tab_width);
-                self.refresh_language_defaults();
                 self.ensure_caret_visible();
             }
             Setting::FastScrollMultiplier => {

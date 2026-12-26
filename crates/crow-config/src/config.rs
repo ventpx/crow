@@ -10,7 +10,7 @@ mod display;
 mod edit;
 mod fields;
 pub use edit::{Backup, CommandConflict, Saved, move_server_options, server_settings_span};
-mod plugins;
+
 mod proxy;
 mod remote_host;
 mod transfer;
@@ -33,7 +33,7 @@ pub use display::{
     TextWidth,
 };
 pub use fields::set_settings_sections;
-pub use plugins::plugins_dir;
+
 pub use remote_host::{ForwardPort, RemoteHost};
 pub use transfer::{Imported, export_config, import_config};
 
@@ -595,20 +595,12 @@ pub struct Config {
     pub fix_commands: BTreeMap<String, String>,
     /// 是否启用语言服务器模块（为打开的文件提供语言服务器），默认为否。
     pub lsp_enabled: Option<bool>,
-    /// 是否启用插件模块，默认为否。
-    pub plugins_enabled: Option<bool>,
+
     /// 是否启用调试模块，默认为否。调试在终端中运行程序，须同时启用终端模块。
     pub debug_enabled: Option<bool>,
     /// 各调试适配器在本机的命令，键是调试配置中 `type` 的值。
     pub debug_adapters: BTreeMap<String, String>,
-    /// 插件是否启用，按插件标识保存。项目中的值只在当前项目生效。
-    pub plugins_active: BTreeMap<String, bool>,
-    /// 插件设置的用户值，按插件和设置标识保存。
-    pub plugins_settings: BTreeMap<String, BTreeMap<String, Json>>,
-    /// 开发插件的本机目录。
-    pub plugins_dev: Vec<PathBuf>,
-    /// 是否定期检查从 Git 安装的插件有无更新，默认为是。
-    pub plugins_check_updates: Option<bool>,
+
     /// 是否为所有项目直接启动找到的语言服务器，不再询问，默认为否；为否时只直接启动用户为该
     /// 项目启用过的服务器。
     pub lsp_auto_start: Option<bool>,
@@ -1273,7 +1265,11 @@ impl Config {
         }
         if let Json::Object(object) = &root {
             for key in object.keys() {
-                if sections.iter().any(|(name, _)| name == key) || find(top, key).is_some() {
+                // 旧版扩展配置随原文件保留，不参与加载或校验。
+                if key == "plugins"
+                    || sections.iter().any(|(name, _)| name == key)
+                    || find(top, key).is_some()
+                {
                     continue;
                 }
                 let allowed = sections
@@ -1380,18 +1376,6 @@ impl Config {
                         && let Some(servers) = servers.take()
                     {
                         (!servers.is_empty()).then_some(Json::Object(servers))
-                    } else if name == "plugins" && changed(field) {
-                        original.map_or_else(
-                            || (field.write)(self),
-                            |(_, base)| {
-                                plugins::merge(
-                                    field,
-                                    self,
-                                    base,
-                                    old.and_then(|old| old.get(field.key)),
-                                )
-                            },
-                        )
                     } else {
                         value(field, old)
                     };
@@ -1433,41 +1417,19 @@ impl Config {
     }
 
     /// 读取 `root` 下的 `.crow/config.json`，采用格式化、文件及语言服务器的项目设置。
-    /// 插件设置由 [`Config::load_project_plugins`] 读取。
     ///
     /// 文件不存在时返回 `None`；文件存在但无法读取或解析时仅返回问题，不提供配置。
     /// `root` 在远端主机上时经连接读取，须在后台线程调用。
     pub fn load_project(root: &Path) -> Option<(Option<Config>, Vec<ConfigProblem>)> {
         let path = project_config_path(root);
         match crow_backend::fs::read_to_string(&path) {
-            Ok(text) => {
-                let (mut config, problems) = Self::parse_at(&path, &text, true);
-                if let Some(config) = &mut config {
-                    config.plugins_active.clear();
-                }
-                Some((config, problems))
-            }
+            Ok(text) => Some(Self::parse_at(&path, &text, true)),
             Err(e) if crow_backend::fs::is_absent(&e) => None,
             Err(e) => {
                 let message = t!("config-project-read-failed", error = e.to_string());
                 Some((None, vec![ConfigProblem::file(&path, message)]))
             }
         }
-    }
-
-    /// 读取项目配置中的插件开关。远端项目经文件后端读取。
-    pub fn load_project_plugins(root: &Path) -> (BTreeMap<String, bool>, Vec<ConfigProblem>) {
-        let path = project_config_path(root);
-        let text = match crow_backend::fs::read_to_string(&path) {
-            Ok(text) => text,
-            Err(error) if crow_backend::fs::is_absent(&error) => return Default::default(),
-            Err(error) => {
-                let message = t!("config-project-read-failed", error = error.to_string());
-                return (BTreeMap::new(), vec![ConfigProblem::file(&path, message)]);
-            }
-        };
-        let (config, problems) = Self::parse_at(&path, &text, true);
-        (config.unwrap_or_default().plugins_active, problems)
     }
 
     /// 是否写有凭据或可能含凭据的进程环境与服务器选项。

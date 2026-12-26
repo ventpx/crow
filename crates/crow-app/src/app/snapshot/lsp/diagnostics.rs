@@ -106,7 +106,7 @@ fn file_lists_report_diagnostic_counts_severities_and_updates() {
     // warn.rs: 1 Warning -> total 1, severity Warning
     for doc in &mut app.editor.documents {
         if doc.path.as_deref() == Some(err_file.as_path()) {
-            doc.set_plugin_diagnostics(
+            doc.set_config_diagnostics(
                 SOURCE,
                 &[
                     diag(Severity::Error, "e1"),
@@ -115,10 +115,10 @@ fn file_lists_report_diagnostic_counts_severities_and_updates() {
                 ],
             );
         } else if doc.path.as_deref() == Some(warn_file.as_path()) {
-            doc.set_plugin_diagnostics(SOURCE, &[diag(Severity::Warning, "w2")]);
+            doc.set_config_diagnostics(SOURCE, &[diag(Severity::Warning, "w2")]);
         }
     }
-    app.plugin_diagnostics_changed();
+    app.config_diagnostics_changed();
 
     let err_summary = app.file_diagnostics(&err_file);
     assert_eq!(err_summary.errors, 2);
@@ -139,10 +139,10 @@ fn file_lists_report_diagnostic_counts_severities_and_updates() {
     // 清除 err.rs 的 Error，仅留 1 个 Warning：严重级别降为 Warning，父目录也随之降为 Warning。
     for doc in &mut app.editor.documents {
         if doc.path.as_deref() == Some(err_file.as_path()) {
-            doc.set_plugin_diagnostics(SOURCE, &[diag(Severity::Warning, "w1")]);
+            doc.set_config_diagnostics(SOURCE, &[diag(Severity::Warning, "w1")]);
         }
     }
-    app.plugin_diagnostics_changed();
+    app.config_diagnostics_changed();
     assert_eq!(app.file_diagnostics(&err_file).total(), 1);
     assert_eq!(
         app.file_diagnostics(&err_file).severity(),
@@ -152,9 +152,9 @@ fn file_lists_report_diagnostic_counts_severities_and_updates() {
 
     // 全部清除后计数归零、目录标记消失。
     for doc in &mut app.editor.documents {
-        doc.set_plugin_diagnostics(SOURCE, &[]);
+        doc.set_config_diagnostics(SOURCE, &[]);
     }
-    app.plugin_diagnostics_changed();
+    app.config_diagnostics_changed();
     assert!(app.file_diagnostics(&err_file).is_empty());
     assert!(app.file_diagnostics(&warn_file).is_empty());
     assert_eq!(app.tree_diagnostic_severity(&src), None);

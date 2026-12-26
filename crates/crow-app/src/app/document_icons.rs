@@ -6,7 +6,8 @@ use cpui_render::{Frame, Rect};
 use crow_syntax::FileNames;
 
 use super::App;
-use super::plugins::Icon;
+use super::icon_rasters::Icon;
+use std::sync::Arc;
 
 struct Entry {
     svg: &'static str,
@@ -36,25 +37,20 @@ fn lookup(name: &str) -> Option<usize> {
     }
 }
 
-pub(super) fn builtin(index: usize) -> Option<&'static Icon> {
-    static ICONS: LazyLock<Vec<OnceLock<Option<Icon>>>> =
+pub(super) fn builtin(index: usize) -> Option<&'static Arc<Icon>> {
+    static ICONS: LazyLock<Vec<OnceLock<Option<Arc<Icon>>>>> =
         LazyLock::new(|| (0..ENTRIES.len()).map(|_| OnceLock::new()).collect());
     ICONS[index]
-        .get_or_init(|| Icon::parse(ENTRIES[index].svg.to_owned()))
+        .get_or_init(|| Icon::parse(ENTRIES[index].svg))
         .as_ref()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum DocumentIcon {
-    Builtin(usize),
-    Plugin(usize),
-}
+pub(crate) struct DocumentIcon(pub(crate) usize);
 
 impl App {
     pub(crate) fn document_icon(&self, name: &str) -> Option<DocumentIcon> {
-        self.plugin_file_icon(name)
-            .map(DocumentIcon::Plugin)
-            .or_else(|| lookup(name).map(DocumentIcon::Builtin))
+        lookup(name).map(DocumentIcon)
     }
 
     pub(crate) fn draw_document_icon(
@@ -64,10 +60,7 @@ impl App {
         (cx, cy): (f32, f32),
         clip: Rect,
     ) -> bool {
-        let index = match icon {
-            DocumentIcon::Plugin(i) => return self.draw_plugin_file_icon(frame, i, (cx, cy), clip),
-            DocumentIcon::Builtin(i) => i,
-        };
+        let DocumentIcon(index) = icon;
         let scale = frame.scale();
         let edge = (15.0 * scale).round().max(1.0) as u32;
         let Some(pixels) = builtin(index).and_then(|icon| icon.natural(self, edge)) else {

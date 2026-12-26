@@ -151,15 +151,13 @@ impl Setting {
             Setting::GitModule => Some(t!("settings-git-module-desc")),
             Setting::RemoteModule => Some(t!("settings-remote-module-desc")),
             Setting::LspModule => Some(t!("settings-lsp-module-desc")),
-            Setting::PluginsModule => Some(t!("settings-plugins-module-desc")),
+
             Setting::DebugModule => Some(t!("settings-debug-module-desc")),
             Setting::RemoteGitIdentity => Some(t!("settings-remote-git-identity-desc")),
             Setting::RemoteServerDir => Some(t!("settings-remote-server-dir-desc")),
             Setting::HostShell => Some(t!("settings-host-shell-desc")),
             Setting::HostServerDir => Some(t!("settings-host-server-dir-desc")),
-            Setting::PluginCheckUpdates => Some(t!("settings-plugin-check-updates-desc")),
-            Setting::GithubToken => Some(t!("settings-plugin-github-token-desc")),
-            Setting::Plugin(_) => Some(""),
+
             Setting::RemoteRememberPasswords => Some(t!("settings-remote-remember-passwords-desc")),
             Setting::ExplorerMenu => Some(t!("settings-explorer-menu-desc")),
             Setting::FileAssociations => Some(t!("settings-file-associations-desc")),

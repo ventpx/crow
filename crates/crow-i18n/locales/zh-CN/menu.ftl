@@ -40,7 +40,6 @@ menu-open-with = 打开方式
 menu-open-with-pdf = Crow PDF 预览
 menu-open-with-image = Crow 图片预览
 menu-open-with-default = 选择 { $pattern } 的默认打开方式
-plugin-view-fallback = 首选插件不可用，将用 Crow 打开此文件。
 menu-open-with-text = 文本编辑器
 menu-copy-image = 复制图片
 menu-copy-markdown = 复制为 Markdown
@@ -295,8 +294,6 @@ menu-unpin-tab = 取消固定标签页
 menu-recent-pin = 置顶
 menu-recent-unpin = 取消置顶
 
-menu-customize-snippet = 自定义此片段
-menu-customize-snippet-project = 自定义到项目
 ## 块把手菜单
 
 menu-md-block-copy = 复制

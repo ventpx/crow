@@ -24,21 +24,6 @@ impl App {
     /// 返回命令 `command` 的菜单项文字。
     pub(crate) fn menu_label(&self, command: MenuCommand) -> MenuLabel {
         match command {
-            MenuCommand::PageOption(i) => {
-                let target = self.overlays.context_menu.as_ref().map(|menu| &menu.target);
-                match target {
-                    Some(MenuTarget::PreviewProviders(_, options, _)) => {
-                        MenuLabel::plain(options.get(i).map_or("", |(_, s)| s.as_str()))
-                    }
-                    Some(MenuTarget::PageSelect(_, _, options, _)) => {
-                        MenuLabel::plain(options.get(i).map_or("", String::as_str))
-                    }
-                    _ => MenuLabel::plain(""),
-                }
-            }
-            MenuCommand::PluginContribution(index) => {
-                MenuLabel::plain(self.plugin_menu_title(index))
-            }
             MenuCommand::Locale(i) => MenuLabel::plain(
                 self.locale_choices()
                     .get(i)
@@ -57,8 +42,7 @@ impl App {
                     .map_or("", |l| l.name.as_str());
                 MenuLabel::plain(name)
             }
-            MenuCommand::PluginButton(index) => MenuLabel::plain(&self.plugin_button_title(index)),
-            MenuCommand::OpenWith(index) => MenuLabel::plain(&self.open_with_label(index)),
+
             MenuCommand::Language(index)
             | MenuCommand::UseLanguage(index)
             | MenuCommand::SkipOnSave(index) => MenuLabel::plain(
@@ -67,32 +51,7 @@ impl App {
                     .get(index)
                     .map_or("", |language| language.name),
             ),
-            MenuCommand::PluginGrant(index, grant) => {
-                let label = self.plugin_grant_label(index, grant);
-                MenuLabel::plain(&label)
-            }
-            MenuCommand::PluginPick(index) => self.discover_label(index),
-            MenuCommand::PluginChoice(index) => {
-                let label =
-                    self.overlays
-                        .context_menu
-                        .as_ref()
-                        .and_then(|menu| match menu.target {
-                            MenuTarget::PluginChoice(row) => {
-                                self.plugin_setting(row)?.1.option_label(index)
-                            }
-                            MenuTarget::PluginInputChoice(field) => self
-                                .overlays
-                                .plugin_input
-                                .as_ref()?
-                                .fields
-                                .get(field)?
-                                .spec
-                                .option_label(index),
-                            _ => None,
-                        });
-                MenuLabel::plain(label.unwrap_or(""))
-            }
+
             MenuCommand::OpenRecent(i) | MenuCommand::RemoveRecentFolder(i) => self.recent_label(i),
             MenuCommand::OutlineItem(i) => match self.panels.outline.items.get(i) {
                 Some(symbol) => {
@@ -347,7 +306,7 @@ impl App {
                 }
             }
             MenuCommand::StatusPlace(i) => self.location_menu_label(i),
-            MenuCommand::UpdatePluginFromGit => self.plugin_update_menu_label(command.label()),
+
             MenuCommand::CommitMessage(_) | MenuCommand::CommitCoAuthor(_) => self
                 .compose_menu_label(command)
                 .unwrap_or_else(|| MenuLabel::plain("")),
@@ -586,7 +545,7 @@ impl App {
 
     /// 返回标签列表第 `i` 项的菜单文字。
     ///
-    /// 标题为标签上的名字。存在同名标签时，标题下方以小字显示标签栏所标的上级目录或插件名称，
+    /// 标题为标签上的名字。存在同名标签时，标题下方以小字显示标签栏所标的上级目录，
     /// 用于区分同名标签。完整路径显示在悬停提示中（主目录显示为 `~`）。
     fn tab_list_label(&self, i: usize) -> MenuLabel {
         let docs = self.editor.tabs();

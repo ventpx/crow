@@ -44,6 +44,7 @@ mod changed;
 mod columns;
 pub(crate) mod content;
 mod defaults;
+mod editor_defaults;
 pub use defaults::LanguageDefaults;
 pub(crate) mod diagnostics;
 pub(crate) mod disk;
@@ -263,8 +264,6 @@ pub enum Reading {
     Ready(Arc<str>),
     /// 未能取回。
     Failed,
-    /// 插件页面：内容由插件进程提供，由界面绘制。
-    Page,
 }
 
 /// 可预览文件的种类，见 `Document::preview_kind`。
@@ -584,8 +583,7 @@ pub struct Document {
     pub revision: u64,
     /// 接入语言服务器时的待同步改动与诊断。未接入时为 `None`。
     pub(crate) lsp: Option<Box<lsp::Attached>>,
-    /// 仅在窗口有插件订阅文档时登记。
-    pub(crate) plugin_watch: Option<Box<crate::plugin_events::Watch>>,
+
     /// 语言服务器的内联提示与颜色色块，随修改移动。
     pub(crate) inlays: lsp::Inlays,
     /// 颜色色块已扫描的行及当时的版本号。
@@ -741,7 +739,7 @@ impl Document {
             reading: None,
             revision: 0,
             lsp: None,
-            plugin_watch: None,
+
             inlays: Default::default(),
             swatch_scan: Default::default(),
             run: None,
@@ -853,7 +851,6 @@ impl Document {
             return;
         }
         if let Some(title) = self.title.take() {
-            self.plugin_changed();
             self.untitled_name = Some(title);
             self.empty_origin = self.text.end_pos() == 0;
             self.readonly = false;
@@ -865,7 +862,6 @@ impl Document {
         if self.path.is_none()
             && let Some(name) = self.untitled_name.take()
         {
-            self.plugin_changed();
             self.title = Some(name);
             self.readonly = true;
         }
@@ -876,10 +872,6 @@ impl Document {
         let mut document = Document::from_text(id, "");
         document.title = Some(title.to_owned());
         document.readonly = true;
-        // 页面内容由进程保管，空文本缓冲区不表示页面没有修改。
-        if reading == Reading::Page {
-            document.empty_origin = false;
-        }
         document.reading = Some(reading);
         document
     }
@@ -1425,7 +1417,6 @@ impl Document {
     }
 
     fn finish_change(&mut self, first_offset: usize, line: usize) {
-        self.plugin_changed();
         self.sticky_memo.edited(self.revision, line);
         self.revision += 1;
         self.note_edit(line, first_offset);

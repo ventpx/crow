@@ -124,15 +124,12 @@ pub enum SidebarView {
     ///
     /// 只在 Git 模块开着、目录在仓库里时有。
     Commit,
-    /// 插件的侧栏页面，值为窗口内登记页面时分配的序号，不随插件的增减改变。
-    Plugin(u32),
 }
 
 impl SidebarView {
-    /// 返回悬停提示文字（含快捷键）。插件页面的提示是页面标题，由调用方给出，这里为空串。
+    /// 返回悬停提示文字（含快捷键）。
     pub fn label(self) -> String {
         match self {
-            SidebarView::Plugin(_) => String::new(),
             SidebarView::Files => with_key(t!("workspace-sidebar-files"), Some(Action::ShowFiles)),
             SidebarView::Search => {
                 with_key(t!("workspace-sidebar-search"), Some(Action::FindInFiles))

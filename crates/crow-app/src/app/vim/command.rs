@@ -428,12 +428,7 @@ impl App {
         found
     }
 
-    /// 执行 Vim 层交给应用的命令，插件输入的按键不能执行的命令（见 [`App::code_refuses_vim`]）
-    /// 除外。
     pub(super) fn vim_run_app(&mut self, command: AppCommand) {
-        if self.code_refuses_vim(&command) {
-            return;
-        }
         let active = self.editor.active().map(|doc| doc.id);
         match command {
             AppCommand::Write { path: None, .. } => self.vim_save(),
@@ -624,7 +619,7 @@ impl App {
 
     /// 保存文档 `id` 之后关闭其标签；保存没有完成（失败、冲突、取消选择路径）时不关闭。
     fn vim_save_then_close(&mut self, id: DocumentId) {
-        if self.close_dialog_pending() || self.page_request_pending(id) {
+        if self.close_dialog_pending() {
             return;
         }
         self.wait_for_saves();
@@ -636,7 +631,7 @@ impl App {
                 id,
                 self.editor
                     .document(id)
-                    .map_or((0, 0), |d| self.close_revision(d)),
+                    .map_or(0, |d| self.close_revision(d)),
             )],
         });
     }
@@ -952,14 +947,6 @@ impl App {
                 }
             })
             .collect()
-    }
-
-    /// 丢弃未完成的按键和等待后续按键的映射，之后不会因超时再执行。
-    pub(in crate::app) fn vim_drop_pending(&mut self) {
-        if let Some(state) = &mut self.vim {
-            state.vim.cancel_pending();
-            state.map_deadline = None;
-        }
     }
 
     /// 按键处理之后调用：状态机在等待映射的后续按键时记下超时的时刻。

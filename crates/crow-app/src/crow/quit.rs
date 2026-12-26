@@ -6,14 +6,11 @@ use crow_config::State;
 
 use super::{Crow, WindowKey};
 
-type Inboxes = std::collections::HashMap<WindowKey, Vec<crate::app::plugins::code::PageLimit>>;
-
 /// ⌘Q 退出全部窗口的进度：正在问的窗口，和还没问的。
 #[derive(Debug, Default)]
 pub(super) struct Quitting {
     asking: Option<Asking>,
     rest: Vec<WindowKey>,
-    inboxes: Option<Inboxes>,
 }
 
 /// 正在请其退出的窗口。
@@ -32,10 +29,7 @@ impl Crow {
     /// 任一窗口在询问期间选择「取消」时终止整个退出流程，已经同意退出的窗口保持打开。窗口正在
     /// 进行其他询问（关闭标签时的保存确认）时，等该询问结束后再请求它退出。
     pub(super) fn advance_quit(&mut self) -> bool {
-        if self.left_screen {
-            return !self.shared.lsp.borrow().running()
-                && !crate::app::plugins::code::launching_plugins();
-        }
+        if self.left_screen {}
         if self.quitting.is_none() {
             if !self
                 .windows
@@ -83,26 +77,6 @@ impl Crow {
                 continue;
             }
             let Some(key) = quitting.rest.pop() else {
-                // 其他窗口等待确认期间也可能收到修改，每轮只记录一次截止位置。
-                let inboxes = quitting.inboxes.get_or_insert_with(|| {
-                    self.windows
-                        .iter()
-                        .filter_map(|slot| {
-                            let limits = slot.app.page_inbox(&crate::app::CloseRequest::Quit);
-                            (!limits.is_empty()).then_some((slot.key, limits))
-                        })
-                        .collect()
-                });
-                if !inboxes.is_empty()
-                    && self.windows.iter().any(|slot| {
-                        inboxes
-                            .get(&slot.key)
-                            .is_some_and(|limits| slot.app.page_inbox_pending(limits))
-                    })
-                {
-                    return false;
-                }
-                quitting.inboxes = None;
                 // 同意之后又有修改的窗口：撤回它的同意，重新询问。
                 let edited = self.windows.iter_mut().find(|slot| {
                     slot.app.closing.quit_requested
@@ -112,11 +86,7 @@ impl Crow {
                     if let Some(slot) = self.windows.first_mut() {
                         slot.app.stop_all_lsp();
                     }
-                    for slot in &mut self.windows {
-                        slot.app.stop_code_plugins();
-                    }
-                    let running = self.shared.lsp.borrow().running()
-                        || crate::app::plugins::code::launching_plugins();
+                    let running = self.shared.lsp.borrow().running();
                     if running {
                         self.leave_screen();
                     }

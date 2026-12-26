@@ -15,7 +15,6 @@ fn test_server() -> ServerKey {
         user_options: None,
         env: Vec::new(),
         overrides: Vec::new(),
-        plugin_env: false,
         project: None,
     }
 }

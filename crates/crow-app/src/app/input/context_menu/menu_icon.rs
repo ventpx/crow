@@ -26,8 +26,7 @@ pub(crate) enum MenuIcon {
         icons::FileGlyph,
         [u32; 2],
     ),
-    /// 插件工具栏「更多」菜单第几项所指按钮的图标。
-    PluginButton(usize),
+
     /// 描边图标：图标集里的一个图标。
     Stroke(icons::Icon),
     /// 写作命令的图形：与斜杠命令列表里的一样。
@@ -41,8 +40,7 @@ impl MenuIcon {
             MenuIcon::Tab(_)
             | MenuIcon::File(..)
             | MenuIcon::DocumentFile(..)
-            | MenuIcon::Stroke(_)
-            | MenuIcon::PluginButton(_) => SQUARE_ICON,
+            | MenuIcon::Stroke(_) => SQUARE_ICON,
             MenuIcon::Folder | MenuIcon::Folders | MenuIcon::Server | MenuIcon::Writing(..) => {
                 MENU_ICON
             }
@@ -78,8 +76,7 @@ impl App {
                 let (glyph, colors) = crow_theme::language_kind(language);
                 Some(MenuIcon::File(glyph, colors))
             }
-            MenuCommand::PluginContribution(i) => self.plugin_menu_icon(i).map(MenuIcon::Stroke),
-            MenuCommand::PluginButton(i) => self.plugin_button_icon(i),
+
             // 块把手菜单里的各项：复制、剪切、粘贴、删除、插入块与转换的目标。
             MenuCommand::MarkdownBlock(op) => op.icon(),
             _ => None,
@@ -133,9 +130,7 @@ impl App {
         let monochrome = tint.unwrap_or(self.palette.text_muted);
         match icon {
             MenuIcon::Server => icons::server(frame, (x + w / 2.0, y + h / 2.0), monochrome, clip),
-            MenuIcon::PluginButton(index) => {
-                self.draw_plugin_button_icon(frame, index, Rect::new(x, y, w, h), clip);
-            }
+
             MenuIcon::Folder => icons::folder(frame, (x, y), false, self.palette.folder, clip),
             MenuIcon::Folders => icons::folders(frame, (x, y), self.palette.folder, clip),
             MenuIcon::File(glyph, [dark, light]) => {
@@ -170,9 +165,6 @@ impl App {
                     );
                 } else if doc.terminal {
                     icons::terminal(frame, (x + w / 2.0, y + h / 2.0), monochrome, clip);
-                } else if crate::app::plugins::page_input::is_page(doc) {
-                    let center = (x + w / 2.0, y + h / 2.0);
-                    self.draw_page_tab_icon(frame, doc, center, monochrome, clip);
                 } else {
                     let name = crate::app::workspace::tab_names::tab_icon_name(doc);
                     let center = (x + 2.0 + icons::FILE_WIDTH / 2.0, y + 8.0);

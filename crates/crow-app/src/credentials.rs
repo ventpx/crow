@@ -2,11 +2,10 @@
 //! 文件。
 //!
 //! macOS 为钥匙串，Windows 为凭据管理器，其他 Unix 平台为 Secret Service（D-Bus）。条目分属
-//! 六个服务名（[`GIT`]、[`KEY`]、[`SSH`]、[`PLUGIN`]、[`GITHUB`]、[`AI`]）。Git 条目的名称是
+//! 四个服务名（Git、SSH 私钥、SSH、AI）。Git 条目的名称是
 //! `协议://主机` 或 `协议://用户名@主机`，SSH 条目的名称是连接目标，两者的内容都是用户名、换行符
-//! 和密码。私钥口令条目的名称是密钥文件的路径，内容是文件摘要、换行符和口令。插件机密设置的条目
-//! 名称是 `插件标识/设置标识`，内容是设置值本身。GitHub 令牌和模型服务的密钥各只有一个条目，内容
-//! 是令牌或密钥本身。测试中使用进程内的表，不访问系统的凭据存储。
+//! 和密码。私钥口令按密钥路径保存文件摘要、换行符和口令。模型服务单独保存密钥。
+//! 测试使用进程内的表，不访问系统凭据存储。
 
 use std::borrow::Cow;
 
@@ -74,13 +73,8 @@ const GIT: &str = "crow Git";
 const KEY: &str = "crow SSH Key";
 /// 远程连接的 SSH 登录密码所属的服务名，与 [`GIT`] 分开：关闭其中一类时只清除这一类。
 const SSH: &str = "crow SSH";
-/// 插件机密设置所属的服务名，与其他服务名分开。
-const PLUGIN: &str = "crow Plugin";
-/// 社区插件列表访问 GitHub 接口所用令牌的服务名，与插件机密设置分开，插件读不到。
-const GITHUB: &str = "crow GitHub";
-/// GitHub 令牌的条目名。
-const GITHUB_ENTRY: &str = "token";
-/// 模型服务的密钥的服务名，与插件机密设置分开，插件读不到。
+
+/// 模型服务密钥的服务名。
 const AI: &str = "Crow AI";
 /// 模型服务的密钥的条目名。
 const AI_ENTRY: &str = "api-key";
@@ -254,65 +248,17 @@ pub(crate) fn forget_all_ssh() -> usize {
     names.len()
 }
 
-/// 返回插件 `plugin` 的机密设置 `key` 的条目名。
-fn plugin_entry(plugin: &str, key: &str) -> String {
-    format!("{plugin}/{key}")
-}
-
-/// 返回插件 `plugin` 的机密设置 `key` 保存的值，没有保存或无法读取时返回 `None`。
-///
-/// 访问系统的凭据存储，可能等待用户解锁钥匙串：应在后台线程调用。
-pub(crate) fn find_plugin_secret(plugin: &str, key: &str) -> Option<String> {
-    imp::get(PLUGIN, &plugin_entry(plugin, key))
-}
-
-/// 保存插件 `plugin` 的机密设置 `key`，返回是否成功。应在后台线程调用。
-pub(crate) fn save_plugin_secret(plugin: &str, key: &str, secret: &str) -> bool {
-    imp::set(PLUGIN, &plugin_entry(plugin, key), secret)
-}
-
-/// 删除插件 `plugin` 的机密设置 `key`。应在后台线程调用。
-pub(crate) fn forget_plugin_secret(plugin: &str, key: &str) {
-    imp::delete(PLUGIN, &plugin_entry(plugin, key));
-}
-
-/// 返回插件 `plugin` 已保存的机密设置的标识。只读取条目名，不读取内容。应在后台线程调用。
-pub(crate) fn plugin_secret_keys(plugin: &str) -> Vec<String> {
-    let prefix = format!("{plugin}/");
-    let names = imp::names(PLUGIN);
-    names
-        .iter()
-        .filter_map(|name| name.strip_prefix(&prefix))
-        .map(str::to_owned)
-        .collect()
-}
-
-/// 删除插件 `plugin` 的全部机密设置，返回删除的条数。应在后台线程调用。
-pub(crate) fn forget_plugin_secrets(plugin: &str) -> usize {
-    let keys = plugin_secret_keys(plugin);
-    for key in &keys {
-        forget_plugin_secret(plugin, key);
-    }
-    keys.len()
-}
-
 /// 应用自身保存在系统凭据存储中的密钥，每项只有一个条目。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AppSecret {
-    /// 读取 GitHub 仓库说明所用的令牌。
-    GithubToken,
     /// 模型服务的密钥。
     AiApiKey,
 }
 
 impl AppSecret {
-    /// 全部密钥，顺序与枚举值相同。
-    pub(crate) const ALL: [AppSecret; 2] = [AppSecret::GithubToken, AppSecret::AiApiKey];
-
     /// 条目的服务名和条目名。
     fn entry(self) -> (&'static str, &'static str) {
         match self {
-            AppSecret::GithubToken => (GITHUB, GITHUB_ENTRY),
             AppSecret::AiApiKey => (AI, AI_ENTRY),
         }
     }

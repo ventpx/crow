@@ -1,8 +1,6 @@
 //! 设置项的取值：菜单类设置显示的文字，以及哪些设置项改过、怎样恢复默认。
 
 use super::*;
-use crate::app::plugins::secrets::SecretState;
-use crate::credentials::AppSecret;
 
 impl App {
     /// 返回「光标样式」设置项 `setting` 当前的选择：终端页的取终端设置，其余取编辑器设置。
@@ -26,9 +24,7 @@ impl App {
 
     /// 返回点击后弹出菜单的设置项 `setting` 显示的文字，以及是否写成淡色（没有选择时）。
     pub(crate) fn choice_text(&self, setting: Setting) -> (String, bool) {
-        if matches!(setting, Setting::PluginValue(..)) {
-            (self.plugin_value_text(setting).unwrap_or_default(), false)
-        } else if setting == Setting::Language {
+        if setting == Setting::Language {
             let choice = self.config.language.clone().unwrap_or_default();
             (self.locale_choice_label(&choice), false)
         } else if setting == Setting::RenderWhitespace {
@@ -238,13 +234,6 @@ impl App {
     /// 返回 `setting` 当前取值的文字，只用来比较两份配置下的取值是否相同。
     fn setting_shown(&self, setting: Setting) -> String {
         match setting.control() {
-            // 插件为某些语言开启了保存时格式化时，写了开或关都与默认不同。
-            SettingControl::Switch
-                if setting == Setting::FormatOnSave
-                    && !self.plugin_format_on_save_languages().is_empty() =>
-            {
-                format!("{:?}", self.config.format_on_save)
-            }
             SettingControl::Switch => self.switch_on(setting).to_string(),
             SettingControl::Stepper => self.setting_value(setting).0,
             SettingControl::Choice => self.choice_text(setting).0,
@@ -258,14 +247,12 @@ impl App {
     /// 重新找出取值与默认不同的设置项（`SettingsState::changed`）：写在配置文件里，并且去掉
     /// 这一项后取值会变的。
     pub(in crate::app) fn refresh_changed_settings(&mut self) {
-        self.refresh_format_on_save_note();
         let modules = crow_layout::Modules {
             git: true,
             terminal: true,
             remote: true,
             lsp: true,
             debug: true,
-            plugins: true,
         };
         let mut changed = Vec::new();
         for setting in Setting::all(&self.settings.listed, modules) {
@@ -295,34 +282,21 @@ impl App {
                 .map(|&c| Setting::VimKey(c)),
         );
         // 写在配置文件中的密钥已在上面按配置项列出。
-        for secret in AppSecret::ALL {
-            let setting = secret.setting();
-            if self.app_secret_state(secret) == SecretState::Set && !changed.contains(&setting) {
-                changed.push(setting);
-            }
+        if self.settings.ai_key_state == ai_key::SecretState::Set
+            && !changed.contains(&Setting::AiApiKey)
+        {
+            changed.push(Setting::AiApiKey);
         }
-        if let Some(plugin) = self.active_plugin_detail_index() {
-            changed.extend(
-                self.settings
-                    .listed
-                    .plugin_value_rows(plugin)
-                    .filter(|&setting| self.plugin_value_changed(setting)),
-            );
-        }
+
         self.settings.changed = changed;
     }
 
     /// 把 `setting` 恢复为默认：去掉配置文件中的这一项，效果与在设置页中改回默认相同。
     pub(in crate::app) fn settings_reset(&mut self, setting: Setting) {
-        if matches!(setting, Setting::PluginValue(..)) {
-            return self.reset_plugin_value(setting);
-        }
-        if let Some(secret) = AppSecret::of(setting) {
+        if setting == Setting::AiApiKey {
             self.settings_cancel_field();
-            if secret == AppSecret::AiApiKey {
-                self.remove_configured_ai_api_key();
-            }
-            return self.clear_app_secret(secret);
+            self.remove_configured_ai_api_key();
+            return self.update_ai_key(None);
         }
         if setting == Setting::Proxy {
             self.settings_cancel_field();

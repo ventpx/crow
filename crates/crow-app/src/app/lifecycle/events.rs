@@ -621,7 +621,7 @@ impl App {
     ///
     /// 焦点移走时，文件树里输入名字的一行和终端标签的改名框随之收尾；输入框已不在时，焦点
     /// 回到文件树和终端。日志已不显示时，日志的输入框把焦点交还编辑区。每个事件处理完之后
-    /// 也核对一次，兜住后台任务的完成。焦点离开编辑区时，插件命令输出的卡片随之收起。
+    /// 也核对一次，兜住后台任务的完成。
     pub(in crate::app) fn settle_focus(&mut self) {
         if self.panels.name_input.is_some() && !self.name_input_holds_focus() {
             self.finish_name_input();
@@ -642,7 +642,6 @@ impl App {
         if matches!(self.focus, Focus::LogFilter | Focus::LogBranchSearch) && !self.log_active() {
             self.focus = Focus::Editor;
         }
-        self.settle_command_popup();
         self.sync_ime_focus_change();
     }
 
@@ -659,10 +658,7 @@ impl App {
     /// 窗口获得或失去焦点时的处理：光标闪烁、检查磁盘上的改动、自动保存等。
     pub(in crate::app) fn focus_changed(&mut self, focused: bool) {
         self.window.focused = focused;
-        if !focused && self.plugins.is_some() {
-            self.page_interaction(None);
-            self.report_page_focus();
-        }
+
         self.update_foreground(focused);
         // 离开窗口时停止录制按键，菜单项的快捷键随之恢复，不影响别的窗口和应用。
         if !focused {
@@ -678,10 +674,8 @@ impl App {
             self.terminal_window_focused();
             // 其他 crow 窗口可能修改了最近列表，重新读取后开始页和项目菜单显示最新内容。
             self.reload_state();
-            self.refresh_plugin_secrets();
         } else {
             self.cancel_chord();
-            self.dismiss_command_popup();
             // 离开窗口时关掉窗口内画出来的菜单：回来时它已经不对应当前看到的位置。
             self.dismiss_popup();
             self.close_tab_switch();
@@ -714,10 +708,11 @@ impl App {
     /// 提示框由窗口自行绘制时，选中按钮的事件同样直接交给此处。
     pub(in crate::app) fn handle_event(&mut self, event: UserEvent) {
         match event {
+            UserEvent::AiKeyChecked(result) => self.ai_key_checked(result),
             UserEvent::ThemeImportReady => self.finish_theme_import(),
             UserEvent::FontSamplesRead => self.request_redraw(),
             UserEvent::Picked(kind, path) => self.on_picked(kind, path),
-            UserEvent::PluginFiles(ask, result) => self.plugin_files_picked(&ask, result),
+
             UserEvent::ProjectIconSaved(result) => self.project_icon_saved(result),
             UserEvent::BrowserOpened(result, dirty) => self.browser_opened(result, dirty),
             #[cfg(all(unix, not(target_os = "macos")))]
@@ -871,16 +866,7 @@ impl App {
             UserEvent::QuitRequested => self.ask_quit(),
             UserEvent::SaveChoice(choice) => self.answer_save_prompt(choice),
             UserEvent::Overwrite(id, choice) => self.answer_overwrite(id, choice),
-            UserEvent::PluginCommandOverwrite(id, choice) => {
-                self.answer_plugin_command_overwrite(id, choice);
-            }
-            UserEvent::PluginCommandConfirmed(run) => self.answer_plugin_command_confirm(run),
-            UserEvent::PluginNearest(done) => {
-                self.receive_plugin_nearest(*done);
-            }
-            UserEvent::PluginRequires(done) => {
-                self.receive_plugin_requires(*done);
-            }
+
             #[cfg(windows)]
             UserEvent::FileDrag(drag) => match drag {
                 crate::windows::FileDrag::Hovered => self.hover_file(),
@@ -914,40 +900,8 @@ impl App {
             | UserEvent::UpdateState(_)
             | UserEvent::SystemThemeChanged(_)
             | UserEvent::WindowControlsChanged(_)
-            | UserEvent::ThemesLoaded(..)
-            | UserEvent::PluginsLoaded(..)
-            | UserEvent::PluginOperation(..)
-            | UserEvent::PluginFsOperation(..)
-            | UserEvent::RefreshPlugins => {}
-            UserEvent::PluginRootEntries(entries) => self.receive_plugin_root(*entries),
-            UserEvent::PluginLargeSelection(selection) => {
-                self.receive_large_plugin_selection(selection)
-            }
-            UserEvent::PluginIcons(icons) => self.receive_plugin_icons(icons),
-            UserEvent::PluginCommandFinished(done) => self.finish_background_plugin_command(*done),
-            UserEvent::PluginCommandOutput => self.drain_plugin_output(),
-            UserEvent::CodePlugin(plugin) => self.code_wake(&plugin),
-            UserEvent::CodePluginStarted(started) => self.code_started(*started),
-            UserEvent::PluginSecrets(done) => self.receive_plugin_secrets(*done),
-            UserEvent::ProjectPlugins(project) => self.project_plugins_loaded(*project),
-            UserEvent::SnippetFiles(files) => self.snippet_files_loaded(*files),
-            UserEvent::PluginSyntaxChanged => self.plugin_syntax_changed(),
-            UserEvent::PluginApproved(approval) => self.approve_plugin(*approval),
-            UserEvent::PluginPrepared(prepared) => self.plugin_found(*prepared),
-            UserEvent::PluginReplace(prepared) => self.install_plugin(*prepared),
-            UserEvent::PluginRemove(folder) => self.remove_plugin(folder),
-            UserEvent::PluginRegistryLoaded(id, outcome) => {
-                self.plugin_registry_loaded(id, *outcome)
-            }
-            UserEvent::PluginGitFinished(id, outcome) => self.plugin_git_finished(id, *outcome),
-            UserEvent::PluginUpdatesChecked(report) => self.plugin_updates_checked(*report),
-            UserEvent::PluginUpdateNext => self.next_plugin_update(),
-            UserEvent::PluginDoc(event) => self.plugin_doc_event(*event),
-            UserEvent::InstallDeprecated(id, commit) => self.install_deprecated(&id, &commit),
-            UserEvent::CommunityPluginsAllowed => self.allow_community_plugins(),
-            UserEvent::CommunityPluginsLoaded(id, outcome) => {
-                self.community_plugins_loaded(id, *outcome);
-            }
+            | UserEvent::ThemesLoaded(..) => {}
+
             UserEvent::Move(paths, dir, never_ask) => self.confirm_move(&paths, &dir, never_ask),
             UserEvent::OpenFolderIn(path, new_window, never_ask) => {
                 self.open_folder_in(&path, new_window, never_ask);
@@ -1073,7 +1027,6 @@ impl App {
         self.enforce_tab_limit();
         self.check_lsp_rename();
         self.sync_debug_breakpoints();
-        self.discover_tick();
 
         if self.status.until.is_some_and(|t| now >= t) {
             self.status.message = None;
@@ -1138,7 +1091,6 @@ impl App {
         earliest(&mut wake, self.auto_save_tick(now));
         let copying = self.copy_tick(now);
         earliest(&mut wake, copying);
-        earliest(&mut wake, self.code_tick(now));
         if self.git_trust_due() {
             self.check_git_trust();
         }
@@ -1161,7 +1113,7 @@ impl App {
         let delay = self.tooltip_delay();
         let tooltip_at = self.overlays.tooltip.since.map(|since| since + delay);
 
-        let tipped = self.pointer.hover.has_tooltip() || self.page_tip().is_some();
+        let tipped = self.pointer.hover.has_tooltip();
         if tipped
             && !self.overlays.tooltip.shown
             && self.popup().is_none()
@@ -1242,7 +1194,6 @@ impl App {
         earliest(&mut wake, self.xim_tick(now));
 
         earliest(&mut wake, self.file_hover_tick(now));
-        self.flush_page_drop();
 
         earliest(&mut wake, self.window_frame_tick(now));
         earliest(&mut wake, self.window_resize_tick(now));
@@ -1261,7 +1212,6 @@ impl App {
         earliest(&mut wake, self.blame_tick(now));
 
         earliest(&mut wake, self.auto_fetch_tick(now));
-        earliest(&mut wake, self.plugin_update_tick(now));
 
         // 停止绘制后处理空闲的呈现缓冲（每块与窗口大小相同）：
         // 标记为可清除或释放，无需等到下一次绘制。
@@ -1319,7 +1269,6 @@ impl App {
 
     /// 在事件循环结束前收尾：等待后台保存完成，停止格式化，补写同意退出后的修改，记录会话状态。
     pub(crate) fn prepare_exit(&mut self) {
-        self.stop_code_plugins();
         self.wait_for_saves();
         self.cancel_all_formatting();
         // 同意退出后不再定时写备份，但其他窗口仍在询问期间本窗口的文档可能再被修改，因此按当前

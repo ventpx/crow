@@ -19,7 +19,6 @@ editor-page-previous-frame = 上一幀
 editor-page-next-frame = 下一幀
 editor-page-restart = 重新啟動
 editor-page-show-log = 檢視輸出
-editor-page-gone = 此頁面所屬的外掛已不可用。
 editor-welcome-open = 開啟檔案或目錄
 editor-welcome-open-file = 開啟檔案
 editor-welcome-open-folder = 開啟目錄
@@ -293,7 +292,6 @@ editor-paste-copy-name = { $stem } 副本{ $ext }
 editor-paste-copy-name-numbered = { $stem } 副本 { $number }{ $ext }
 
 editor-show-hex = 以十六進位制開啟
-editor-search-marketplace = 在外掛市場中搜尋
 editor-encoding-hex = 十六進位制
 hex-offset = 偏移
 hex-status-offset = 偏移 { $offset }

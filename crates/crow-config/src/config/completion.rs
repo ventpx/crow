@@ -1,7 +1,7 @@
 //! 按解析表和光标所在的对象生成补全。
 
 use super::fields::{self, PROJECT_SECTIONS, SECTIONS, TOP_LEVEL, hosts, servers};
-use crate::plugin::authoring::{
+use crate::json_edit::{
     Completion, CompletionItem,
     complete::{Parent, cursor},
     snippet_literal, tree,
@@ -32,11 +32,11 @@ pub(super) enum Hint {
 impl Hint {
     fn label(self) -> &'static str {
         match self {
-            Self::Bool => t!("config-plugin-expect-bool"),
-            Self::Number => t!("config-plugin-expect-number"),
-            Self::String => t!("config-plugin-expect-string"),
-            Self::Array => t!("config-plugin-expect-array"),
-            Self::Object => t!("config-plugin-expect-object"),
+            Self::Bool => t!("config-expect-bool"),
+            Self::Number => t!("config-expect-number"),
+            Self::String => t!("config-expect-string"),
+            Self::Array => t!("config-expect-array"),
+            Self::Object => t!("config-expect-object"),
         }
     }
 
@@ -94,7 +94,7 @@ impl ConfigFile {
             .iter()
             .map(|part| match part {
                 Parent::Array => "[]",
-                Parent::Member(_, m, _) => m.key.as_str(),
+                Parent::Member(m) => m.key.as_str(),
             })
             .collect();
         let path = path.as_slice();
@@ -239,7 +239,6 @@ impl ConfigFile {
             }
             ["format", "commands" | "fixCommands", _]
             | ["remote", "hosts", _, "formatCommands", _] => &["\"\"", "false"],
-            ["plugins", "active", _] => Hint::Bool.choices(),
             _ => match argument? {
                 [] if matches!(command, Some([_])) => &["{}", "\"\"", "[]", "false"],
                 [] => &["{}", "\"\""],

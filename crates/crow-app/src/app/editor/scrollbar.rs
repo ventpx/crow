@@ -94,17 +94,15 @@ pub(crate) enum ScrollArea {
     LspDoc,
     /// 「在文件中查找」预览区中代码的水平滚动条。
     SearchPreview,
-    /// 插件输入与选择安装插件对话框的列表滚动条。
-    PluginInput,
+
     /// 窗口内提示框的正文滚动条。
     Alert,
 }
 
 impl ScrollArea {
     /// 全部区域，遍历时用。浮在其他区域之上的选择面板和查找对话框排在前面，悬停时先匹配。
-    const ALL: [ScrollArea; 35] = [
+    const ALL: [ScrollArea; 34] = [
         ScrollArea::Alert,
-        ScrollArea::PluginInput,
         ScrollArea::Picker,
         ScrollArea::SearchResults,
         ScrollArea::Editor,
@@ -176,7 +174,6 @@ impl ScrollArea {
             | ScrollArea::LspTip
             | ScrollArea::LspHint
             | ScrollArea::LspDoc
-            | ScrollArea::PluginInput
             | ScrollArea::Alert => None,
         }
     }
@@ -235,11 +232,6 @@ pub(crate) struct Reveal {
 }
 
 impl Reveal {
-    /// 返回保持显示的截止时刻。
-    pub(crate) fn deadline(&self) -> Option<Instant> {
-        self.since.map(|since| since + SCROLLBAR_HOLD)
-    }
-
     /// 滑块是否仍在淡入、淡出或变色。
     pub(crate) fn animating(&self) -> bool {
         self.opacity.running() || self.heat.running()
@@ -335,9 +327,7 @@ impl App {
         let active = area.bar().is_some_and(|bar| self.scrollbar_active(bar));
         let held = self.scroll.bars.hovered == Some(area) || active;
         let mut reveal = self.scroll.bars.reveals[area as usize];
-        // 模态对话框（插件输入、窗口内提示框）的滚动条在悬停时也加深滑块。
-        let heated =
-            active || (matches!(area, ScrollArea::PluginInput | ScrollArea::Alert) && held);
+        let heated = active || (matches!(area, ScrollArea::Alert) && held);
         let look = self.thumb_look(&mut reveal, owner, scroll, rect, held, heated);
         self.scroll.bars.reveals[area as usize] = reveal;
         look
@@ -412,9 +402,7 @@ impl App {
         let covered = self.overlays.has_dialog() || self.modal_open();
         let hovered = ScrollArea::ALL.into_iter().find(|&area| {
             let in_settings = matches!(area, ScrollArea::Settings | ScrollArea::SettingsNav);
-            // 窗口内提示框、插件输入/选择对话框与对话框基准面板盖在模态层之上，其滚动条照常响应。
-            let modal_dialog = (area == ScrollArea::Alert && self.overlays.alert.is_some())
-                || (area == ScrollArea::PluginInput && self.overlays.plugin_input.is_some());
+            let modal_dialog = area == ScrollArea::Alert && self.overlays.alert.is_some();
             let above =
                 modal_dialog || (area == ScrollArea::Picker && self.picker_chooses_form_base());
             if (covered && !above) || (!modal_dialog && settings != in_settings) {

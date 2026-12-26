@@ -129,17 +129,7 @@ impl App {
             self.request_redraw();
             return;
         }
-        if self.overlays.plugin_input.is_some() {
-            self.hover_plugin_input(x, y);
-            if self.pointer.drag == Drag::Field
-                && let Some(field) = self.focused_field()
-            {
-                let pos = field.view.position_at_point(x, y);
-                field.set_caret(pos, true);
-                self.request_redraw();
-            }
-            return;
-        }
+
         if self.overlays.form_dialog.is_some() {
             if self.picker_chooses_form_base() {
                 if let Drag::Scrollbar { bar, grab } = self.pointer.drag {
@@ -288,9 +278,6 @@ impl App {
                 }
             }
             Drag::OutlineDivider { start, size } => self.drag_outline_divider(start, size, y),
-            Drag::SectionDivider { index, start, size } => {
-                self.drag_section_divider(index, (start, size), y);
-            }
             Drag::CommitDrawerDivider {
                 drawer,
                 start,
@@ -358,7 +345,7 @@ impl App {
                 self.relayout();
                 self.request_redraw();
             }
-            Drag::PluginPanelDivider { start, size } => self.drag_plugin_panel(size - (x - start)),
+
             Drag::PaneDivider { index } => self.drag_pane_divider(index, (x, y)),
             Drag::TerminalSplit { index } => self.drag_terminal_split(index, (x, y)),
             Drag::TerminalGroupSplit { index } => self.drag_terminal_group_split(index, (x, y)),
@@ -569,10 +556,6 @@ impl App {
                 grab,
             } => self.drag_terminal_scrollbar(y, grab),
             Drag::Scrollbar {
-                bar: bar @ Scrollbar::Page(_),
-                grab,
-            } => self.drag_page_bar(bar, y, grab),
-            Drag::Scrollbar {
                 bar: Scrollbar::Markdown,
                 grab,
             } => {
@@ -680,13 +663,6 @@ impl App {
             Drag::MarkdownText => self.drag_markdown(x, y),
             Drag::MarkdownBlock => self.drag_markdown_block(x, y),
             Drag::ImageResize => self.drag_image_resize(x),
-            Drag::PageSlider { doc, rect, high } => self.drag_page_slider(doc, rect, high, false),
-            Drag::PageScrub { doc, rect } => self.scrub_page(doc, rect, x),
-            Drag::PageText { doc, code } => {
-                if (x, y) != (old_x, old_y) || self.pointer.drag_scrolled_at.is_some() {
-                    self.drag_page_text(doc, code);
-                }
-            }
             Drag::TableCells => self.drag_table(x, y),
             Drag::Field => {
                 if let Some(field) = self.focused_field() {
@@ -930,9 +906,6 @@ impl App {
     /// 是否需要逐帧自动滚动：正在拖选、列选择或拖动文字，鼠标位于编辑区边缘之外，且该方向仍可
     /// 滚动；拖动预览中的块时见 [`App::markdown_drag_autoscrolling`]。
     pub(in crate::app) fn drag_autoscrolling(&self) -> bool {
-        if matches!(self.pointer.drag, Drag::PageText { .. }) {
-            return self.pointer.drag_scrolled_at.is_some();
-        }
         if self.pointer.drag == Drag::MarkdownBlock {
             return self.markdown_drag_autoscrolling();
         }

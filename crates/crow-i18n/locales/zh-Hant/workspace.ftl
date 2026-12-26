@@ -624,9 +624,6 @@ workspace-recent-clear-detail = 僅移除最近開啟的記錄，磁碟上的檔
 workspace-recent-more = 更多…
 workspace-recent-remote = { $name }（{ $host }）
 
-workspace-picker-snippets = { $count } 個程式碼片段
-workspace-picker-snippets-placeholder = 搜尋程式碼片段
-workspace-picker-no-matching-snippets = 沒有匹配的程式碼片段
 workspace-shortcut-hints = 建議的快速鍵
 workspace-shortcut-all = 全部快速鍵
 workspace-shortcut-back = 返回建議

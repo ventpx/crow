@@ -14,10 +14,9 @@ use crate::app::lsp::LspSource;
 use crate::system;
 
 mod pick;
-mod pick_files;
 mod reveal;
 mod save;
-pub use pick::{Pick, PickField};
+pub use pick::Pick;
 
 /// 「停止输入后」自动保存时，最后一次修改之后等待的时间。
 const AUTO_SAVE_DELAY: Duration = Duration::from_secs(1);
@@ -50,16 +49,11 @@ pub enum PlaceholderAction {
     OpenWithDefaultApp,
     /// 在系统文件管理器中显示。
     Reveal,
-    /// 在插件市场中搜索文件的扩展名。
-    SearchMarketplace,
+
     /// SVG 预览无法绘制时切回源代码。
     ShowSource,
     /// 阅读标签的内容未能取回时，在浏览器中查看。
     OpenInBrowser,
-    /// 插件页面的进程退出后，重新启动插件。
-    RestartPlugin,
-    /// 打开插件页面所属插件的输出记录。
-    ShowPluginLog,
 }
 
 /// 一个标签在标签栏上的位置，绘制时记录，点击时使用。
@@ -146,8 +140,7 @@ pub struct TabGhost {
     pub log: bool,
     /// 是终端标签（画终端图标）。
     pub terminal: bool,
-    /// 非文件页面在关闭前使用的图标。
-    pub page: Option<crate::app::plugins::sidebar_pages::PageTabSymbol>,
+
     /// 关掉时是当前标签（凸起的底色跟着淡出）。
     pub active: bool,
     /// 内容淡出的时钟。
@@ -183,10 +176,6 @@ impl App {
         // 被拖动的标签最后绘制、压在其他标签之上，因此从后向前查找，先判断被拖动的标签。
         let hit = self.hits.tabs.iter().rev().find(|h| h.tab.contains(x, y))?;
         Some((hit.index, hit.close.inset(-2.0, -2.0).contains(x, y)))
-    }
-
-    pub(in crate::app) fn open_preloaded_path(&mut self, path: &Path, opened: crow_editor::Opened) {
-        self.open_file(path, false, false, Some(opened));
     }
 
     /// 打开文件或目录 `path`（拖入窗口的，或在「打开」面板中选择的）。
@@ -325,9 +314,7 @@ impl App {
         crow_backend::is_remote(path) || crow_backend::fs::exists(path)
     }
 
-    /// 打开文件或目录 `path`；`preview` 为真时在预览标签中打开文件（见 [`Self::preview_path`]），
-    /// `new` 为真时文件不存在则打开新文件（见 [`Self::open_path_or_new`]）。由插件页面打开的
-    /// 文件在页面中打开（见 [`Self::open_in_file_page`]）。
+    /// 打开文件或目录，preview 为真时在预览标签中打开。
     fn open_file(
         &mut self,
         path: &Path,
@@ -337,17 +324,11 @@ impl App {
     ) {
         let resolved = crow_editor::wsl::resolve_symlink_here(path);
         let path = resolved.as_path();
-        if self.open_in_file_page(
-            path,
-            preview,
-            crate::app::plugins::file_pages::OpenOrigin::User,
-        ) {
-            return;
-        }
+
         self.open_file_text_resolved(path, preview, new, opened, None);
     }
 
-    /// 在文本编辑器中打开文件 `path`，不经过插件页面。文件已在标签中打开时切换过去。
+    /// 在文本编辑器中打开文件 `path`。文件已在标签中打开时切换过去。
     pub(in crate::app) fn open_text_path(&mut self, path: &Path) {
         self.open_file_text(path, false, false, None, None);
     }
@@ -384,13 +365,6 @@ impl App {
             } else {
                 editor.open_tab(path)
             }
-        });
-    }
-
-    /// 直接使用在工作线程核对的路径和同一次读取的内容。
-    pub(in crate::app) fn open_checked_text(&mut self, path: &Path, opened: crow_editor::Opened) {
-        self.open_text_tab(false, Some(opened), None, |editor| {
-            editor.open_resolved(path)
         });
     }
 
@@ -463,28 +437,6 @@ impl App {
     /// 用新打开的第 `new` 个标签替换预览标签或启动时新建的文件（第 `old` 个）：新标签移到
     /// 原位置，原标签关闭，不播放动画，不记入最近关闭的标签。
     pub(in crate::app) fn replace_preview_tab(&mut self, old: usize, new: usize) {
-        let id = self.editor.documents[new].id;
-        let replaced = self.editor.documents[old].id;
-        if self.plugins.is_some() && self.page_messages_pending(replaced) {
-            let pane = self.editor.panes.focused;
-            let owner = self.plugin_page(replaced).map(|p| p.plugin.clone());
-            self.after_page_messages(owner.as_deref(), Some(replaced), move |app| {
-                if app.editor.panes.focused == pane
-                    && let Some(old) = app.editor.index_of(replaced)
-                    && let Some(new) = app.editor.index_of(id)
-                    && old < app.editor.tab_count()
-                    && new < app.editor.tab_count()
-                    && !app.editor.documents[old].is_dirty()
-                    && !app.page_request_pending(replaced)
-                    && !(app.page_composing() && app.keyboard_page() == Some(replaced))
-                {
-                    app.finish_tab_replacement(old, new);
-                    app.remember_session();
-                    app.request_redraw();
-                }
-            });
-            return;
-        }
         self.finish_tab_replacement(old, new);
     }
 
@@ -513,7 +465,6 @@ impl App {
         self.editor.moved_to(from, destination);
         let to = destination.path.as_path();
         self.reload_remote_configs(to);
-        self.page_files_moved(from, to);
         self.debug_paths_moved(from, to);
         self.lsp_documents_changed();
         let relocate = |path: &mut PathBuf| {
@@ -649,10 +600,7 @@ impl App {
     /// 当前标签的编辑区是否显示文本（不是图片、无法打开的文件或 SVG、Markdown 的预览）。
     pub(in crate::app) fn active_shows_text(&self) -> bool {
         // 「未提交的更改」下面是一个空文档，显示的是各段的差异，不是它的文字。
-        self.editor.active().is_some_and(|d| d.shows_text())
-            && !self.combined_active()
-            && !(self.preview_page().is_some()
-                && self.display_mode() == Some(crow_editor::PreviewMode::Preview))
+        self.editor.active().is_some_and(|d| d.shows_text()) && !self.combined_active()
     }
 
     /// 执行无法打开的文件在编辑区中的按钮操作 `action`。
@@ -660,20 +608,7 @@ impl App {
         let Some(index) = self.editor.active else {
             return;
         };
-        if action == PlaceholderAction::RestartPlugin {
-            self.restart_plugin_page(index);
-            return;
-        }
-        if action == PlaceholderAction::ShowPluginLog {
-            let doc = self.editor.documents.get(index).map(|doc| doc.id);
-            let plugin = doc
-                .and_then(|doc| self.plugin_page(doc))
-                .map(|page| page.plugin.clone());
-            if let Some(plugin) = plugin {
-                self.show_plugin_log(&plugin);
-            }
-            return;
-        }
+
         // 「更新日志」标签没有对应的文件：重新取回或在浏览器中查看。
         if self.is_release_notes_tab(index) {
             match action {
@@ -681,9 +616,6 @@ impl App {
                 PlaceholderAction::OpenInBrowser => self.open_release_notes_page(),
                 _ => {}
             }
-            return;
-        }
-        if self.run_doc_tab_action(index, action) {
             return;
         }
         let Some(path) = self.editor.documents[index].path.clone() else {
@@ -702,15 +634,8 @@ impl App {
             }
             PlaceholderAction::OpenWithDefaultApp => self.open_with_default_app(&path),
             PlaceholderAction::Reveal => self.reveal_in_file_manager(&path),
-            PlaceholderAction::SearchMarketplace => {
-                if let Some(extension) = path.extension() {
-                    let query = extension.to_string_lossy().to_lowercase();
-                    self.open_settings_target(crate::crow::SettingsTarget::Marketplace(query));
-                }
-            }
-            PlaceholderAction::OpenInBrowser
-            | PlaceholderAction::RestartPlugin
-            | PlaceholderAction::ShowPluginLog => {}
+
+            PlaceholderAction::OpenInBrowser => {}
         }
 
         self.relayout();
@@ -1072,26 +997,6 @@ impl App {
         self.request_redraw();
     }
 
-    pub(in crate::app) fn new_file_with_text(
-        &mut self,
-        text: String,
-        language: Option<&'static crow_syntax::Language>,
-    ) {
-        let id = self.editor.allocate_id();
-        let mut doc = crow_editor::Document::empty(id);
-        doc.replace_text_range(0..0, text, Selection::point(0));
-        if let Some(rope) = doc.text().rope() {
-            doc.line_ending = crow_core::text::LineEnding::detect(rope);
-        }
-        self.editor.insert_document(doc);
-        if let Some(language) = language.or_else(|| self.default_language()) {
-            self.editor.choose_active_language(language);
-        }
-        self.set_focus(Focus::Editor);
-        self.relayout();
-        self.request_redraw();
-    }
-
     /// 返回设置的新建文件的默认语言；未设置或没有这种语言时为 `None`。
     pub(crate) fn default_language(&self) -> Option<&'static crow_syntax::Language> {
         let id = self.config.default_language.as_deref()?;
@@ -1265,7 +1170,6 @@ impl App {
             // 处于临时编辑中（就地重命名）的内容在结束时撤回，不写入文件。
             let candidate = doc.is_dirty()
                 && doc.title.is_none()
-                && !self.discarding_document(id)
                 && doc.unwritable_reason().is_none()
                 && !doc.in_provisional();
             // 文件已从磁盘上删除：不自动写回，改为提示一次重新创建的方法；文件恢复后被再次删除时
@@ -1319,7 +1223,6 @@ impl App {
         self.sync_documents(|_| true);
         let reading = self.git_rediscover();
         self.restart_exited_watcher();
-        self.check_user_snippets();
         // `.git` 在可靠监视范围内时，获焦期间的变化已由监视实时报告，只补查未被监视的仓库。
         self.git_recheck_unwatched(reading);
         let live = self

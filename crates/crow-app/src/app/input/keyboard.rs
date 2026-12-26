@@ -72,12 +72,6 @@ impl App {
     pub(in crate::app) fn on_key(&mut self, event: &KeyEvent) {
         self.key_pressed(event);
         self.settle_tree();
-        if self.plugins.is_some()
-            && event.state == ElementState::Pressed
-            && !matches!(event.logical_key, Key::Named(NamedKey::Escape))
-        {
-            self.keyboard_page_interaction();
-        }
     }
 
     /// [`Self::on_key`] 中按键本身的处理。
@@ -200,11 +194,7 @@ impl App {
         if self.tab_switch_key(event) {
             return;
         }
-        // 插件运行时输入对话框是模态窗口，打开时覆盖在设置页与主界面之上。
-        if self.overlays.plugin_input.is_some() {
-            self.on_key_plugin_input(event, &base, cmd);
-            return;
-        }
+
         // 独立设置页上的表单优先接收按键，Esc 只取消当前操作。
         if self.overlays.form_dialog.is_some() {
             if self.picker_chooses_form_base() {
@@ -233,14 +223,12 @@ impl App {
         {
             return;
         }
-        self.code_editor_key(&event.logical_key, event.physical_key);
 
         // Vim 模式开启时，编辑区的按键先交给 Vim 层，列表中的移动按键换成方向键；Vim 层不处理
         // 的按键继续按原有的顺序处理。
         // 两步组合键的第二步仍由键位表处理；Vim 没有带 `Alt` 的命令，应用绑定的 `Alt` 组合归应用。
         // 就地重命名期间按键照常输入，不交给 Vim 层。
         if self.vim.is_some()
-            && !self.preview_has_focus()
             && !self.lsp_renaming()
             && self.input.pending_chord.is_none()
             && !self.alt_shortcut(event, &base)
@@ -265,9 +253,6 @@ impl App {
         }
 
         match self.focus {
-            Focus::Editor if self.preview_has_focus() => {
-                self.page_key(&event.logical_key);
-            }
             Focus::Editor => self.on_key_editor(&EditorKey::of(event), cmd),
             Focus::Search | Focus::Replace => self.on_key_search(event, &base, cmd),
             Focus::Prompt => self.on_key_prompt(event, &base, cmd),
@@ -280,9 +265,7 @@ impl App {
             | Focus::Settings
             | Focus::KeySearch
             | Focus::SettingsSearch
-            | Focus::PluginSearch
-            | Focus::Dialog
-            | Focus::PluginInput => {}
+            | Focus::Dialog => {}
             Focus::Tree => self.on_key_tree(&event.logical_key),
             Focus::TreeFilter => self.on_key_tree_filter(event, &base, cmd),
             Focus::GlobalQuery
@@ -300,11 +283,7 @@ impl App {
             Focus::TerminalFind => self.on_key_terminal_find(event, &base, cmd),
             Focus::TerminalRename => self.on_key_terminal_rename(event, &base, cmd),
             Focus::TabRename => self.on_key_tab_rename(event, &base, cmd),
-            Focus::PageField => self.on_key_page_field(event, &base, cmd),
-            Focus::SidebarPage => self.on_key_sidebar_page(event),
-            Focus::PanelPage => self.on_key_panel_page(event),
-            Focus::DockPage => self.on_key_dock_page(event),
-            Focus::SectionPage(doc) => self.on_key_section_page(doc, event),
+
             Focus::Debug => {}
         }
     }
@@ -405,9 +384,6 @@ impl App {
 
     /// 应用是否在当前的上下文中绑定了按键 `stroke`，含两步组合键的第一步。
     pub(in crate::app) fn binds(&self, stroke: Stroke) -> bool {
-        if self.plugin_key(stroke, None).is_some() {
-            return true;
-        }
         let lookup = self.lookup_shortcut(stroke, None);
         !matches!(lookup, Lookup::None)
     }
@@ -483,11 +459,7 @@ impl App {
             if stroke.key == crow_keymap::KeyCode::Escape {
                 return true;
             }
-            if let Some(key) = self.plugin_key(stroke, Some(first))
-                && let Some(handled) = self.run_plugin_key(key)
-            {
-                return handled;
-            }
+
             match self.lookup_shortcut(stroke, Some(first)) {
                 Lookup::Run(actions)
                     if actions
@@ -512,13 +484,7 @@ impl App {
             return self.run_action(action);
         }
 
-        let lookup = match self.plugin_key(stroke, None) {
-            Some(key) => match self.run_plugin_key(key) {
-                Some(handled) => return handled,
-                None => Lookup::Chord,
-            },
-            None => self.lookup_shortcut(stroke, None),
-        };
+        let lookup = self.lookup_shortcut(stroke, None);
         match lookup {
             Lookup::Run(actions)
                 if self.focus == Focus::Terminal
@@ -539,6 +505,14 @@ impl App {
                 self.update_ime_area();
                 self.request_redraw();
                 true
+            }
+            #[cfg(windows)]
+            Lookup::None
+                if self.focus == Focus::Terminal
+                    && stroke.mods == crow_keymap::Mods::ALT
+                    && stroke.key == crow_keymap::KeyCode::Char('v') =>
+            {
+                self.terminal_alt_v_image()
             }
             Lookup::None => false,
         }
@@ -570,9 +544,6 @@ impl App {
             if !event.repeat {
                 self.setup_key(event.key);
             }
-            return;
-        }
-        if self.page_key(event.key) {
             return;
         }
         // 面板模式下日志在 Git 面板中，按键经 `Focus::GitPanel` 交给它。
@@ -663,7 +634,6 @@ impl App {
             // Markdown 源代码中列表项的层级（`App::source_markdown_list_shift`）。
             Key::Named(NamedKey::Tab) if self.source_markdown_list_shift(shift) => return,
             Key::Named(NamedKey::Tab) if shift => Command::Outdent,
-            Key::Named(NamedKey::Tab) if self.expand_snippet_prefix() => return,
             Key::Named(NamedKey::Tab) => Command::Indent,
             Key::Named(NamedKey::Backspace) => Command::Backspace { word },
             Key::Named(NamedKey::Delete) => Command::Delete { word },
@@ -1146,10 +1116,18 @@ impl App {
                 self.picker_move(false);
                 return;
             }
-            // 分支、位置选择器没有输入查询时，左右键展开、收起目录，右键打开操作菜单。片段选择器
+            Key::Named(NamedKey::ArrowRight)
+                if self.branch_picker_side(true) || self.location_picker_side(true) =>
+            {
+                return;
+            }
+            Key::Named(NamedKey::ArrowLeft)
+                if self.branch_picker_side(false) || self.location_picker_side(false) =>
+            {
+                return;
+            }
+
             // 的光标在输入框末尾时，右键打开选中片段的菜单。
-            Key::Named(NamedKey::ArrowRight) if self.picker_side(true) => return,
-            Key::Named(NamedKey::ArrowLeft) if self.picker_side(false) => return,
             // macOS 上 `⌃N` / `⌃P` 也可以上下选择（Cocoa 文本系统的标准按键绑定）。
             Key::Character(c) if ctrl && c.as_str() == "n" => {
                 self.picker_move(true);

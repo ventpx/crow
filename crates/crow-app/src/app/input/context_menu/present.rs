@@ -29,7 +29,7 @@ impl App {
             return;
         }
         if self.settings.open
-            && let Some(SettingsPart::KeyRow(row)) = self.key_menu_part_at(x, y)
+            && let Some(SettingsPart::KeyRow(row)) = self.settings_part_at(x, y)
         {
             self.cancel_key_edit();
             self.open_context_menu(MenuTarget::Shortcut(row), (x, y));
@@ -102,11 +102,6 @@ impl App {
             .and_then(|(index, _)| self.editor.tabs().get(index));
         let target = if let Some(doc) = tab {
             MenuTarget::Tab(doc.id)
-        } else if self.plugins.is_some()
-            && let Some(doc) = self.page_at(x, y).or_else(|| self.docked_page_at(x, y))
-            && let Some(selection) = self.page_copy_target(doc)
-        {
-            selection
         } else if self.tabs.new_tab.contains(x, y) {
             MenuTarget::NewTabContext
         } else if self.panels.sidebar.visible
@@ -177,8 +172,6 @@ impl App {
             MenuTarget::AuxTab(tab)
         } else if self.outline_header_context_target(x, y) {
             MenuTarget::OutlineHeader
-        } else if self.section_header_at(x, y).is_some() {
-            MenuTarget::SectionHeader
         } else if self.layout.open_editors.contains(x, y)
             && let Some(
                 crate::app::OpenEditorTarget::Row(id) | crate::app::OpenEditorTarget::Close(id),
@@ -230,13 +223,6 @@ impl App {
             return;
         }
         let entries = match &target {
-            MenuTarget::PageCopy(..) => vec![MenuEntry::Item(MenuCommand::Copy, true)],
-            MenuTarget::PreviewProviders(_, options, _) => (0..options.len())
-                .map(|i| MenuEntry::Item(MenuCommand::PageOption(i), true))
-                .collect(),
-            MenuTarget::PageSelect(_, _, options, _) => (0..options.len())
-                .map(|i| MenuEntry::Item(MenuCommand::PageOption(i), true))
-                .collect(),
             &MenuTarget::AddLanguage(task) => {
                 let listed = match task {
                     Task::Format => &self.settings.listed.format,
@@ -244,14 +230,7 @@ impl App {
                 };
                 language_menu(self.editor.languages(), task, listed)
             }
-            MenuTarget::InstallPlugin => install_plugin_menu_entries(),
-            MenuTarget::Plugin(path) => self.plugin_menu_entries(path),
-            MenuTarget::CommunityPlugin(index) => self.community_plugin_menu_entries(*index),
-            MenuTarget::PluginChoice(_)
-            | MenuTarget::PluginInputChoice(_)
-            | MenuTarget::PluginOverflow
-            | MenuTarget::PluginCategory
-            | MenuTarget::Snippet(_) => self.plugin_choice_menu_entries(&target),
+
             MenuTarget::ImportTheme => import_theme_menu(&self.settings.theme_sources),
             MenuTarget::SkipOnSave => {
                 skip_menu(self.editor.languages(), &self.settings.listed.format)
@@ -700,7 +679,6 @@ impl App {
                 MenuEntry::Item(MenuCommand::ToggleOutline, true),
             ])
             .collect(),
-            MenuTarget::SectionHeader => vec![MenuEntry::Item(MenuCommand::ToggleOutline, true)],
             // 块把手菜单：作用在被点击把手的那个单元上。
             MenuTarget::MarkdownBlock(element, _) => block_menu(self, *element),
             MenuTarget::TerminalTab(id, _) => vec![
@@ -820,8 +798,7 @@ impl App {
                 let movable = selected().all(crate::app::workspace::tab_windows::movable);
                 let savable = |doc: &crow_editor::Document| {
                     !doc.terminal
-                        && (self.editable_page(doc.id)
-                            || self.reading_stdin(doc.id)
+                        && (self.reading_stdin(doc.id)
                             || (doc.title.is_none() && doc.unwritable_reason().is_none()))
                 };
                 // 差异标签没有自己的路径，复制和定位的是它所比较的文件。
@@ -1286,16 +1263,13 @@ impl App {
             MenuTarget::LogFile(_, path) | MenuTarget::Repository(path) => Some(path.as_path()),
             _ => None,
         };
-        let mut entries = match place {
+        let entries = match place {
             Some(path) if crow_backend::is_remote(path) => {
                 let mounted = self.local_folder(path).is_some();
                 without_local_only(entries, self.terminal_enabled(), mounted)
             }
             _ => entries,
         };
-
-        let providers = self.add_open_with_menu(&target, &mut entries);
-        self.add_plugin_menu(&target, &mut entries);
 
         // 菜单上显示的快捷键按菜单弹出的位置取：文件树中取文件树的键位，编辑区中取编辑区的键位，
         // 编辑 Markdown 时取 Markdown 的键位（「粘贴为纯文本」只在这里有键）。
@@ -1308,7 +1282,6 @@ impl App {
                 Context::Markdown
             }
             MenuTarget::Editor(_)
-            | MenuTarget::PageCopy(..)
             | MenuTarget::Diff(..)
             | MenuTarget::DiffGutter(..)
             | MenuTarget::Markdown(_)
@@ -1448,7 +1421,6 @@ impl App {
         // 日期菜单和其余日志筛选面板一样在窗口内绘制。
         let in_window = matches!(target, MenuTarget::MarkdownBlock(..) | MenuTarget::LogDate);
         self.overlays.context_menu = Some(ContextMenu {
-            providers,
             log_root,
             target,
             entries: entries.clone(),
@@ -1460,11 +1432,7 @@ impl App {
         });
         self.set_hover(Hover::None);
 
-        if in_window
-            || !cfg!(target_os = "macos")
-            || self.window.handle.is_none()
-            || self.discovering()
-        {
+        if in_window || !cfg!(target_os = "macos") || self.window.handle.is_none() {
             let rows = self.popup_rows(&entries, context, &mut 0);
             if let Some(menu) = &mut self.overlays.context_menu {
                 let mut popup = PopupMenu::new(rows, at, right_aligned);

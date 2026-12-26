@@ -10,8 +10,7 @@ impl App {
                 self.config.files_trim_trailing_whitespace == Some(true)
             }
             Setting::InsertFinalNewline => self.config.files_insert_final_newline == Some(true),
-            Setting::FormatOnSave => (self.config.format_on_save)
-                .unwrap_or_else(|| !self.plugin_format_on_save_languages().is_empty()),
+            Setting::FormatOnSave => self.config.format_on_save == Some(true),
             Setting::FixOnSave => self.config.fix_on_save == Some(true),
             Setting::LspAutoStart => self.config.lsp_auto_start == Some(true),
             Setting::LspInlayHints => self.lsp_inlays_enabled(),
@@ -118,17 +117,9 @@ impl App {
             Setting::TerminalModule => self.terminal_enabled(),
             Setting::RemoteModule => self.remote_enabled(),
             Setting::LspModule => self.lsp_enabled(),
-            Setting::PluginsModule => self.plugins_enabled(),
+
             Setting::DebugModule => self.debug_enabled(),
-            Setting::PluginCheckUpdates => self.config.plugins_check_updates != Some(false),
-            Setting::Plugin(index) | Setting::PluginHeader(index) => self.plugin_on(index),
-            Setting::PluginFilePage(_, row) => (self.settings.listed.plugin_file_page(row))
-                .is_some_and(|line| self.state.file_page_on(&line.plugin, &line.page)),
-            Setting::PluginValue(..) => {
-                self.plugin_value(setting)
-                    .and_then(crow_config::Json::as_bool)
-                    == Some(true)
-            }
+
             Setting::RemoteRememberPasswords => self.config.remote_remember_passwords == Some(true),
             Setting::RemoteGitIdentity => self.config.remote_git_identity == Some(true),
             Setting::ExplorerMenu => self.settings.integration.menu,
@@ -165,12 +156,6 @@ impl App {
     }
 
     pub(super) fn settings_set_switch(&mut self, setting: Setting, on: bool) {
-        if !on && matches!(setting, Setting::PluginsModule) {
-            self.after_page_messages(None, None, |app| {
-                app.apply_switch(Setting::PluginsModule, false)
-            });
-            return;
-        }
         self.apply_switch(setting, on);
     }
 
@@ -338,12 +323,7 @@ impl App {
             }
             Setting::RemoteModule => self.config.remote_enabled = Some(on),
             Setting::LspModule => self.config.lsp_enabled = Some(on),
-            Setting::PluginsModule => {
-                if !on && self.keep_editing_pages_anywhere(None) {
-                    return;
-                }
-                self.config.plugins_enabled = Some(on);
-            }
+
             Setting::DebugModule => {
                 self.config.debug_enabled = Some(on);
                 if on && !self.terminal_enabled() {
@@ -351,14 +331,7 @@ impl App {
                     self.reload_run_configs();
                 }
             }
-            Setting::PluginCheckUpdates => self.config.plugins_check_updates = Some(on),
-            Setting::Plugin(index) | Setting::PluginHeader(index) => {
-                return self.set_plugin(index, on);
-            }
-            Setting::PluginFilePage(_, row) => return self.set_file_page_on(row, on),
-            Setting::PluginValue(..) => {
-                return self.set_plugin_value(setting, crow_config::Json::Bool(on));
-            }
+
             Setting::RemoteGitIdentity => self.config.remote_git_identity = Some(on),
             Setting::RemoteRememberPasswords => {
                 self.config.remote_remember_passwords = Some(on);
@@ -407,7 +380,6 @@ impl App {
         if setting == Setting::InsertSpaces {
             self.editor
                 .set_indent_defaults(self.config.insert_spaces, self.config.tab_width);
-            self.refresh_language_defaults();
         }
         if setting == Setting::WordWrap {
             self.word_wrap_changed();
@@ -478,12 +450,7 @@ impl App {
                 false => self.stop_remote(),
             }
         }
-        if matches!(
-            setting,
-            Setting::PluginsModule | Setting::PluginCheckUpdates
-        ) {
-            self.plugins_config_changed();
-        }
+
         if setting == Setting::LspModule {
             self.lsp_module_changed();
         }

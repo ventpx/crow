@@ -103,16 +103,31 @@ fn image_path(path: &Path) -> (String, String) {
 
 /// 返回存放图片的目录：用户缓存目录下的 `paste`（见 [`crow_config::files::cache_dir`]），
 /// 无法确定时为系统临时目录下的 `crow/paste`。
-fn paste_dir(distro: Option<&str>) -> io::Result<PathBuf> {
+fn paste_dir(
+    #[cfg_attr(not(windows), allow(unused_variables))] distro: Option<&str>,
+) -> io::Result<PathBuf> {
     #[cfg(test)]
     if let Some(dir) = DIR.with_borrow(Clone::clone) {
         return Ok(dir);
     }
+    #[cfg(windows)]
     if let Some(distro) = distro {
+        use std::os::windows::process::CommandExt;
+        // UNC 路径不是 crow-server 的虚拟路径。直接启动的 WSL 终端也不一定有服务器连接。
+        let output = std::process::Command::new("wsl.exe")
+            .args(["-d", distro, "--cd", "~", "--exec", "/bin/pwd"])
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+            .output()?;
+        let home = std::str::from_utf8(&output.stdout)
+            .map_err(io::Error::other)?
+            .trim_end_matches(['\r', '\n']);
+        if !output.status.success() || !home.starts_with('/') {
+            return Err(io::Error::new(io::ErrorKind::NotFound, "WSL $HOME"));
+        }
         let root = crow_editor::wsl::distro_root(distro);
-        let home = crow_editor::remote_env::home_dir(&root)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "WSL $HOME"))?;
-        return Ok(home.join(".cache").join("crow").join("paste"));
+        return Ok(root
+            .join(home.trim_start_matches('/'))
+            .join(".cache/crow/paste"));
     }
     let base = crow_config::files::cache_dir().unwrap_or_else(|| std::env::temp_dir().join("crow"));
     Ok(base.join("paste"))

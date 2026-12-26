@@ -45,7 +45,6 @@ fn workspace(name: &str) -> Workspace {
         options: None,
         user_options: None,
         overrides: Vec::new(),
-        plugin_env: false,
         project: None,
         env: Vec::new(),
     };

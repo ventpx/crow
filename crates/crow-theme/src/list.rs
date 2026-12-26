@@ -28,47 +28,6 @@ pub struct ThemeEntry {
 }
 
 impl ThemeEntry {
-    /// 从插件目录读取主题，插件主题的标识包含插件标识和主题路径。
-    ///
-    /// # Errors
-    ///
-    /// 路径超出插件目录、文件无法读取或主题无效时返回错误。
-    pub fn load_plugin(
-        root: &Path,
-        relative: &Path,
-        plugin: &str,
-    ) -> Result<(Self, Vec<String>), String> {
-        let path = crow_config::files::canonicalize(root.join(relative)).map_err(|error| {
-            if error.kind() == std::io::ErrorKind::NotFound {
-                t!(
-                    "settings-plugin-file-missing",
-                    path = relative.to_string_lossy()
-                )
-            } else {
-                error.to_string()
-            }
-        })?;
-        let root = crow_config::files::canonicalize(root).map_err(|error| error.to_string())?;
-        if !path.starts_with(&root) || !crow_backend::fs::is_file(&path) {
-            return Err(t!("settings-plugin-invalid-package").to_owned());
-        }
-        let text = crow_backend::fs::read_to_string(&path).map_err(|error| error.to_string())?;
-        let id = format!(
-            "plugin:{plugin}/{}",
-            relative.to_string_lossy().replace('\\', "/")
-        );
-        let (theme, warnings) = super::custom::parse_theme(&id, &text)?;
-        let entry = Self {
-            id: Cow::Owned(theme.id),
-            palette: Arc::new(theme.palette),
-            display_name: Some(theme.name),
-            tokens: theme.tokens,
-            base: theme.base,
-            path: None,
-        };
-        Ok((entry, warnings))
-    }
-
     /// 返回用户主题的文件；内置主题返回 `None`。
     pub fn path(&self) -> Option<&Path> {
         self.path.as_deref()
@@ -335,20 +294,6 @@ impl Themes {
             });
         }
         (themes, problems)
-    }
-
-    /// 返回加入插件主题的列表。用户主题在插件主题之前。
-    pub fn with_plugins(&self, entries: &[ThemeEntry]) -> Self {
-        let mut themes = self.clone();
-        for theme in entries {
-            let list = if theme.palette.dark {
-                &mut themes.dark
-            } else {
-                &mut themes.light
-            };
-            list.push(theme.clone());
-        }
-        themes
     }
 
     /// 返回对应外观的主题列表。

@@ -84,8 +84,6 @@ fn relative(path: &Path, value: &str) -> Result<PathBuf, String> {
 
 #[derive(Default)]
 struct Layers {
-    /// 只允许读取这一目录（已规范化）之内的文件，`None` 时不限制。
-    root: Option<PathBuf>,
     colors: BTreeMap<String, Json>,
     rules: Vec<Json>,
     kind: Option<String>,
@@ -94,27 +92,14 @@ struct Layers {
 }
 
 impl Layers {
-    /// 规范化 `path`。限定了目录而文件在目录之外时返回错误。
-    fn confine(&self, path: &Path) -> Result<PathBuf, String> {
-        let canonical = crow_config::files::canonicalize(path)
-            .map_err(|e| format!("{}: {e}", path.display()))?;
-        match &self.root {
-            Some(root) if !canonical.starts_with(root) => Err(format!(
-                "{}: {}",
-                path.display(),
-                t!("cmd-cli-plugin-import-outside")
-            )),
-            _ => Ok(canonical),
-        }
-    }
-
     fn load(
         &mut self,
         path: &Path,
         parents: &mut Vec<PathBuf>,
         budget: &mut usize,
     ) -> Result<(), String> {
-        let canonical = self.confine(path)?;
+        let canonical = crow_config::files::canonicalize(path)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
         if parents.len() >= 32 || parents.contains(&canonical) {
             return Err(format!(
                 "{}: {}",
@@ -155,7 +140,7 @@ impl Layers {
         }
         if let Some(tokens) = data.get("tokenColors") {
             if let Some(file) = tokens.as_str() {
-                let path = self.confine(&relative(path, file)?)?;
+                let path = relative(path, file)?;
                 self.rules.extend(sources::textmate(&path, budget)?);
             } else {
                 self.rules
@@ -276,21 +261,6 @@ pub fn convert(
     fallback_dark: bool,
 ) -> Result<Import, String> {
     convert_in(Layers::default(), path, source, fallback_dark)
-}
-
-/// 同 [`convert`]，但主题文件及其引用的文件都须位于目录 `root` 之内，解析符号链接之后也是。
-///
-/// # Errors
-///
-/// 路径超出 `root`、文件无法读取、格式无效或超过大小预算时返回原因。
-pub fn convert_inside(root: &Path, path: &Path, source: &Source) -> Result<Import, String> {
-    let root =
-        crow_config::files::canonicalize(root).map_err(|e| format!("{}: {e}", root.display()))?;
-    let layers = Layers {
-        root: Some(root),
-        ..Layers::default()
-    };
-    convert_in(layers, path, Some(source), source.dark)
 }
 
 fn convert_in(

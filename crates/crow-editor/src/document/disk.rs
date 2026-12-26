@@ -507,7 +507,6 @@ impl Document {
             self.lookup_defaults();
             self.revision += 1;
             self.columns = None;
-            self.plugin_changed();
         } else {
             self.opened_path = None;
         }
@@ -1102,10 +1101,9 @@ impl Document {
             self.set_language(name);
         }
         if self.path.as_ref() != Some(&path) {
-            self.clear_plugin_diagnostics();
+            self.clear_config_diagnostics();
             self.move_subscriptions(Some(&path));
             self.path = Some(path);
-            self.plugin_changed();
         }
     }
 

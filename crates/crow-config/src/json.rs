@@ -55,26 +55,6 @@ impl Json {
         Ok((value, parser.comments))
     }
 
-    /// 按 JSONC 解析文本，返回顶层对象中各键和右括号的位置，字节偏移对应原文（含开头的 BOM）。
-    ///
-    /// # Errors
-    ///
-    /// 文本格式错误或顶层不是对象时返回从 1 开始的行号。
-    pub(crate) fn object_layout(text: &str) -> Result<ObjectLayout, usize> {
-        let bom = if text.starts_with('\u{feff}') { 3 } else { 0 };
-        let (value, parser) = Self::parse_jsonc_in(text, Some(ObjectLayout::default()))
-            .map_err(|error| error.line)?;
-        let (Json::Object(_), Some(mut layout)) = (value, parser.layout) else {
-            return Err(1);
-        };
-        for (_, at) in &mut layout.keys {
-            *at += bom;
-        }
-        layout.end += bom;
-        layout.close += bom;
-        Ok(layout)
-    }
-
     /// 按 JSONC 解析文本，`layout` 不为空时记录顶层对象的位置。
     fn parse_jsonc_in(
         text: &str,

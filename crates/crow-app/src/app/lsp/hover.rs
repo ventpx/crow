@@ -4,7 +4,7 @@ use std::ops::Range;
 use std::sync::mpsc;
 use std::time::Instant;
 
-use crow_core::{Lines, Selection};
+use crow_core::Lines;
 use crow_lsp::{Hover, Markup, MarkupKind, PositionEncoding, Request};
 use crow_preview::image::{self, Pixels};
 use crow_preview::markdown::{Block, IMAGE_MARK, Inline};
@@ -51,8 +51,6 @@ pub(super) struct HoverState {
     cached: Option<(DocumentId, u64, usize, usize)>,
     /// 内联提示所属的服务器，同一位置上名字的说明须另行查询。
     inlay: Option<u64>,
-    /// 当前卡片显示的是插件命令的输出时，为命令启动时的选区，卡片依据它判断选区是否移动过。
-    command: Option<Selection>,
 }
 
 /// 一次服务器运行在当前查询中的应答。
@@ -286,7 +284,6 @@ impl App {
 
     /// 收起说明，并取消还未处理的悬停请求。
     pub(in crate::app) fn dismiss_lsp_hover(&mut self) {
-        self.lsp.hover.command = None;
         self.lsp.hover.image = None;
         if self.lsp.hover.anchor.take().is_some() {
             self.cancel_lsp(Lane::Hover);
@@ -323,11 +320,6 @@ impl App {
             self.dismiss_lsp_hover();
         }
         // 命令输出的卡片显示期间不发起新的悬停查询，以免卡片被取代。
-        if self.lsp.hover.command.is_some() {
-            self.lsp.hover.point = point;
-            self.lsp.hover.due = None;
-            return None;
-        }
 
         if self.lsp.hover.point != point {
             self.lsp.hover.point = point;
@@ -518,7 +510,7 @@ impl App {
                 .document(id)
                 .is_some_and(|d| d.lsp_attached_to(wake))
         };
-        if state.command.is_some() || state.inlay.is_some_and(attached) {
+        if state.inlay.is_some_and(attached) {
             return;
         }
         state.answers.retain(|a| attached(a.wake));
@@ -593,74 +585,6 @@ impl App {
         self.request_redraw();
     }
 
-    /// 在编辑区显示插件命令的输出 `text`，卡片附在选区末尾，没有选区时附在光标处。
-    ///
-    /// `(id, revision, selection)` 是命令启动时的文档、版本和选区，只有它们都与当前相同且焦点仍在
-    /// 编辑区时才显示，否则丢弃输出。输出中没有可显示的内容时也不显示。
-    pub(in crate::app) fn show_command_popup(
-        &mut self,
-        (id, revision, selection): (DocumentId, u64, Selection),
-        text: String,
-    ) {
-        if !self.command_popup_held(id, revision, selection) {
-            return;
-        }
-        let lines = markup_lines(&[Markup {
-            kind: MarkupKind::PlainText,
-            value: text,
-        }]);
-        if lines.is_empty() {
-            return;
-        }
-        self.dismiss_lsp_hover();
-        let at = selection.range().end;
-        let hover = &mut self.lsp.hover;
-        hover.anchor = Some(Anchor {
-            doc: id,
-            revision,
-            at,
-            word: None,
-        });
-        // 与内联提示的说明相同，同一位置之后的悬停查询不复用这段输出。
-        hover.cached = Some((id, revision, at, at));
-        hover.inlay = None;
-        hover.answers.clear();
-        hover.lines = lines;
-        hover.command = Some(selection);
-        self.request_redraw();
-    }
-
-    /// 核对插件命令输出的卡片：文档、版本或选区有变化，或焦点离开编辑区时收起。
-    pub(in crate::app) fn settle_command_popup(&mut self) {
-        let (Some(selection), Some(anchor)) = (self.lsp.hover.command, self.lsp.hover.anchor)
-        else {
-            return;
-        };
-        if !self.command_popup_held(anchor.doc, anchor.revision, selection) {
-            self.dismiss_lsp_hover();
-        }
-    }
-
-    /// 当前语言提示卡片是否正在显示插件命令的输出。
-    pub(crate) fn command_popup_active(&self) -> bool {
-        self.lsp.hover.command.is_some()
-    }
-
-    fn command_popup_held(&self, id: DocumentId, revision: u64, selection: Selection) -> bool {
-        self.focus == crate::app::Focus::Editor
-            && self.window.focused
-            && self.editor.active().is_some_and(|doc| {
-                doc.id == id && doc.revision == revision && doc.selection == selection
-            })
-    }
-
-    /// 收起插件命令输出的卡片，当前卡片不是命令输出时不处理。
-    pub(in crate::app) fn dismiss_command_popup(&mut self) {
-        if self.lsp.hover.command.is_some() {
-            self.dismiss_lsp_hover();
-        }
-    }
-
     /// 返回语言提示卡片的排版缓存。
     pub(crate) fn lsp_tip_layout(&self) -> &std::cell::RefCell<TipLayout> {
         &self.lsp.tip
@@ -676,7 +600,7 @@ impl App {
         let doc = self.editor.active()?;
         if doc.id != anchor.doc
             || doc.revision != anchor.revision
-            || !(doc.lsp_attached() || self.lsp.hover.command.is_some())
+            || !doc.lsp_attached()
             || self.lsp.hover.lines.is_empty()
             || (anchor.word.is_some() && !self.cursor_inside())
         {

@@ -344,16 +344,6 @@ impl App {
         }
     }
 
-    /// 在光标处插入 `snippet`，并选中其中的占位文字（有时）。
-    pub(in crate::app) fn insert_snippet(&mut self, snippet: Snippet) {
-        let length = snippet.text.chars().count();
-        self.run(Command::Paste(snippet.text));
-        if let (Some(range), Some(doc)) = (snippet.placeholder, self.editor.active()) {
-            let start = doc.selection.head.saturating_sub(length);
-            self.select(start + range.start, start + range.end);
-        }
-    }
-
     /// 磁盘上新建或恢复了文件 `paths`：更新文件树和快速打开的文件表。
     pub(in crate::app) fn files_created(&mut self, paths: Vec<PathBuf>) {
         if paths.is_empty() {
@@ -499,5 +489,16 @@ mod tests {
         );
         assert_eq!((doc.selection.from(), doc.selection.to()), (0, 4));
         assert_eq!(app.notices.text(), Some(t!("editor-paste-link-skipped")));
+    }
+}
+
+impl App {
+    pub(in crate::app) fn insert_snippet(&mut self, snippet: Snippet) {
+        let length = snippet.text.chars().count();
+        self.run(Command::Paste(snippet.text));
+        if let (Some(range), Some(doc)) = (snippet.placeholder, self.editor.active()) {
+            let start = doc.selection.head.saturating_sub(length);
+            self.select(start + range.start, start + range.end);
+        }
     }
 }

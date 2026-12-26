@@ -16,8 +16,7 @@ enum Recipient {
     Editor(Option<crow_editor::DocumentId>),
     Diff(crow_editor::DocumentId, Option<std::path::PathBuf>),
     Combined(crow_editor::DocumentId, Option<u32>),
-    PluginInput(Option<u64>, Option<usize>),
-    Page(Option<crow_editor::DocumentId>, Option<u64>),
+
     Terminal(Option<u16>),
     Dialog(Option<crow_layout::DialogPart>),
     Setting(Option<crow_layout::Setting>),
@@ -62,20 +61,7 @@ impl App {
                 },
                 None => Recipient::Editor(None),
             },
-            Focus::PluginInput => match self.overlays.plugin_input.as_ref() {
-                Some(dialog) => {
-                    let field = match dialog.focus {
-                        crow_layout::PluginInputPart::Field(index) => Some(index),
-                        _ => None,
-                    };
-                    Recipient::PluginInput(Some(dialog.instance), field)
-                }
-                None => Recipient::PluginInput(None, None),
-            },
-            Focus::PageField => match self.current_page_field_identity() {
-                Some((doc, revision)) => Recipient::Page(Some(doc), Some(revision)),
-                None => Recipient::Page(self.keyboard_page(), None),
-            },
+
             Focus::Terminal => Recipient::Terminal(self.terminal.tab().map(|tab| tab.id)),
             Focus::Dialog => Recipient::Dialog(
                 self.overlays
@@ -126,12 +112,6 @@ impl App {
         if self.overlays.alert.is_some() || self.overlays.project_icon_dialog.is_some() {
             return;
         }
-        if self.focus == Focus::Editor
-            && self.preview_has_focus()
-            && matches!(ime, Ime::Preedit(..) | Ime::Commit(_))
-        {
-            return;
-        }
         if self.ime.preedit.is_empty()
             && self.ime.field_preedit.is_empty()
             && self
@@ -176,9 +156,7 @@ impl App {
         }
         if matches!(ime, Ime::Preedit(..) | Ime::Commit(_)) {
             self.dismiss_shortcut_hints();
-            if self.plugins.is_some() {
-                self.keyboard_page_interaction();
-            }
+
             self.dismiss_hover_card();
             self.dismiss_lsp_hover();
         }
@@ -223,14 +201,11 @@ impl App {
     pub(in crate::app) fn insert_native_text(&mut self, text: String) {
         if self.overlays.alert.is_some()
             || self.overlays.project_icon_dialog.is_some()
-            || (self.focus == Focus::Editor && self.preview_has_focus())
             || !self.takes_text()
         {
             return;
         }
-        if self.plugins.is_some() {
-            self.keyboard_page_interaction();
-        }
+
         self.dismiss_hover_card();
         self.dismiss_lsp_hover();
         self.commit_text(text);
@@ -253,31 +228,6 @@ impl App {
             Focus::Terminal => self.terminal_commit(&text),
             _ => {}
         }
-    }
-
-    fn ime_awaiting_commit(&self) -> bool {
-        !self.ime.preedit.is_empty()
-            || !self.ime.field_preedit.is_empty()
-            || self
-                .ime
-                .empty_since
-                .is_some_and(|at| at.elapsed() < EMPTY_PREEDIT_GRACE)
-    }
-
-    /// 空组字事件可能先于提交到达；标签在此期间也不能被换成文件页面。
-    pub(in crate::app) fn awaiting_text_commit(&self, doc: crow_editor::DocumentId) -> bool {
-        self.ime_awaiting_commit() && self.ime.recipient == Some(Recipient::Editor(Some(doc)))
-    }
-
-    pub(in crate::app) fn awaiting_page_commit(&self) -> Option<crow_editor::DocumentId> {
-        if !self.ime_awaiting_commit() {
-            return None;
-        }
-        let Some(Recipient::Page(Some(doc), Some(revision))) = self.ime.recipient else {
-            return None;
-        };
-        self.current_page_field_identity()
-            .and_then(|(current, rev)| (current == doc && rev == revision).then_some(current))
     }
 
     /// 普通文本区中由组字暂时覆盖的选区，绘制和滚动共用同一起点。
@@ -326,15 +276,6 @@ impl App {
             return true;
         }
         match self.focus {
-            Focus::PluginInput => self.overlays.plugin_input.as_ref().is_some_and(|dialog| {
-                let crow_layout::PluginInputPart::Field(index) = dialog.focus else {
-                    return false;
-                };
-                dialog
-                    .fields
-                    .get(index)
-                    .is_some_and(|field| !field.disabled && !field.hidden && field.is_text_input())
-            }),
             Focus::SearchDialog | Focus::SearchMask | Focus::SearchExclude
                 if self.search_dialog_normal() =>
             {
@@ -348,7 +289,6 @@ impl App {
             {
                 false
             }
-            Focus::Editor if self.preview_has_focus() => false,
             Focus::Editor => self.editor.active().is_some_and(|doc| {
                 let diff = doc.diff.as_deref();
                 doc.edits_text()

@@ -35,10 +35,7 @@ impl Action {
             RecentNotices => "zuijindetishi zjdts",
             KeyboardShortcuts => "kuaijiejian kjj",
             RecordKeys => "luzhianjian lzaj",
-            NewPlugin => "chajianxinjianchajian cjxjcj xinjianchajian xjcj",
-            NewCodePlugin => "chajianxinjiandaimachajian cjxjdmcj xinjiandaimachajian xjdmcj",
-            EditSnippets => "bianjidaimapianduan bjdmpd",
-            EditProjectSnippets => "bianjixiangmudaimapianduan bjxmdmpd",
+
             NewFile => "xinjianwenjian xjwj",
             NewFileInCurrentFolder => "zaidangqianmuluxiaxinjianwenjian zdqmlxxjwj",
             NewFileInRoot => "zaigenmuluxinjianwenjian zgmlxjwj",
@@ -233,7 +230,7 @@ impl Action {
             ConvertIndentationToTabs => "jiangsuojinzhuanhuanweizhibiaofu jsjzhwzbf",
             DetectIndentation => "congneirongzhongjiancesuojinfangshi cnrzjcsjfs",
             ChangeEndOfLine => "genggaihangweixulie gghwxl",
-            InsertSnippet => "charudaimapianduan crdmpd",
+
             ChangeLanguageMode => "genggaiwenjiandeyuyan ggwjdyy",
             Fold => "zhedie zd",
             Unfold => "zhankai zk",
@@ -503,9 +500,6 @@ impl Action {
             ShowPreviewSource => "jinxianshiyuandaima jxsydm",
             ShowPreviewSplit => "fenlanxianshiyuandaimayuyulan flxsydmyyl",
             ShowPreviewOnly => "jinxianshiyulan jxsyl",
-            PreviewWith => "xuanzeyulanfangshi xzylfs",
-            RevealInPreview => "zaiyulanzhongxianshi zylzxs",
-            GoToSource => "zhuandaoyuandaima zdydm",
             ToggleReadOnly => "qiehuanzhidu qhzd",
             ToggleReadOnlyAll => "qiehuanquanbuzhidu qhqbzd",
         }

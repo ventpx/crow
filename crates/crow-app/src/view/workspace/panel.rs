@@ -94,13 +94,10 @@ pub(super) fn draw_view_tabs(app: &App, frame: &mut Frame<'_>) {
             SidebarView::Files => icons::files(frame, center(rect), scale, color, clip),
             SidebarView::Search => icons::search(frame, center(rect), scale, color, clip),
             SidebarView::Commit => icons::git(frame, center(rect), scale, color, clip),
-            SidebarView::Plugin(id) => {
-                app.draw_plugin_view_icon(frame, id, center(rect), color, clip)
-            }
         }
         let changed = match view {
             SidebarView::Commit => share >= 1.0 && app.commit_count_text().is_some(),
-            SidebarView::Plugin(id) => app.plugin_view_badge(id),
+
             _ => false,
         };
         if changed {
@@ -857,7 +854,7 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
     match app.pointer.hover {
         Hover::TerminalHeader(hit) => terminal_tips::header_tip(app, hit),
         Hover::BarButton(id) => app.bar_button_tooltip(id),
-        Hover::Status(crate::app::StatusItem::Plugin(serial)) => app.code_status_tooltip(serial),
+
         Hover::Start(_) | Hover::PickerRow(_) => super::start::recent_tooltip(app),
         // 状态栏中被截短的消息：提示全文。
         Hover::StatusMessage => Some((app.hits.status_message?, app.status_text()?.into_owned())),
@@ -888,10 +885,7 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
             );
             Some((rect, label))
         }
-        Hover::Status(item @ crate::app::StatusItem::PluginPanel(at)) => {
-            let rect = app.hits.status.iter().find(|(_, i)| *i == item)?.0;
-            Some((rect, app.plugin_panel_page_title(at)?))
-        }
+
         Hover::Status(item @ crate::app::StatusItem::Position) => {
             let rect = app.hits.status.iter().find(|(_, i)| *i == item)?.0;
             let label = match app.hex_active() {
@@ -1175,7 +1169,7 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
         Hover::RulerChange(hunk) => app.ruler_tip(hunk),
         Hover::Blame(line) => app.blame_tip(line),
         Hover::InlineBlame(line) => app.inline_blame_tip(line),
-        Hover::PluginNote(key) => app.plugin_note_tip(key),
+
         Hover::LatexStatus => Some((app.hits.latex_status, app.latex_status_tip()?)),
         Hover::LatexProblem(line) => app.latex_problem_tip(line),
         Hover::Change(target) => {
@@ -1287,13 +1281,11 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
                 ));
             }
             let title = doc.name();
-            let path = (doc.path.as_deref())
-                .or_else(|| {
-                    doc.diff
-                        .as_deref()
-                        .and_then(crow_editor::diff_view::DiffView::file_path)
-                })
-                .or_else(|| app.plugin_page_file(doc.id));
+            let path = (doc.path.as_deref()).or_else(|| {
+                doc.diff
+                    .as_deref()
+                    .and_then(crow_editor::diff_view::DiffView::file_path)
+            });
             let label = match path.and_then(std::path::Path::parent) {
                 Some(dir) => format!("{title}\n{}", crow_editor::display_path(dir, None)),
                 // 没有对应文件的标签（未命名文件、日志等）只在名称被截短时提示完整名称。
@@ -1319,7 +1311,7 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
                     let name = t!("workspace-tip-commit-changes", count = count);
                     with_key(&name, Some(Action::ShowCommit))
                 }
-                (SidebarView::Plugin(id), _) => app.plugin_view_title(id),
+
                 _ => view.label(),
             };
             Some((rect, label))

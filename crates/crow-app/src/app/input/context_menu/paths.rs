@@ -446,7 +446,6 @@ impl App {
             .map(|d| d.id)
             .collect();
         self.close_documents(&ids);
-        self.close_deleted_pages(&deleted);
         // 有未保存修改的已打开文件未随删除关闭：立刻标记磁盘已删除，标签栏显示删除线。
         for doc in &mut self.editor.documents {
             if in_deleted(doc) {

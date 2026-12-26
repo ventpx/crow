@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use crow_i18n::t;
 
 use crate::Json;
-use crate::plugin::authoring::{Lines, locate, tree};
-use crate::plugin::issue::{Spot, Step, display, suggestion};
+use crate::issue::{Spot, Step, display, suggestion};
+use crate::json_edit::{Lines, locate, tree};
 
 /// 一处配置问题。行列从 1 开始，列按 Unicode 标量计算。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,7 +27,7 @@ pub struct ConfigProblem {
     pub move_server: Option<String>,
     /// 无效的 LSP 选项范围；项目热重读时应保留该范围内的上次有效值。
     pub lsp_options_error: Option<LspOptionsError>,
-    /// 不是内置语言的语言 id：有插件提供这种语言时不算问题。
+    /// 配置中无法识别的语言标识。
     pub language: Option<String>,
 }
 
@@ -178,7 +178,6 @@ impl Problems<'_> {
         );
     }
 
-    /// 在字段名（`key` 为真）或值处记录无法识别的语言，`language` 为插件可能提供的语言 id。
     pub(crate) fn language(&mut self, message: String, key: bool, language: Option<String>) {
         self.record(
             message,

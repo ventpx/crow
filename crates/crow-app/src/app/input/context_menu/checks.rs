@@ -35,16 +35,6 @@ impl App {
                 _ => {}
             }
         }
-        if let (Some(MenuTarget::PreviewProviders(_, _, selected)), MenuCommand::PageOption(i)) =
-            (target, command)
-        {
-            return Some(*selected == Some(i));
-        }
-        if let (Some(MenuTarget::PageSelect(_, _, _, selected)), MenuCommand::PageOption(i)) =
-            (target, command)
-        {
-            return Some(selected.map(usize::from) == Some(i));
-        }
         if let Some(&MenuTarget::MarkdownBlock(element, _)) = target {
             return match command {
                 MenuCommand::MarkdownBlock(BlockOp::Convert(want)) => {
@@ -233,7 +223,7 @@ impl App {
                     .get(index)
                     .is_some_and(|q| q == current)
             }
-            MenuCommand::PluginPick(index) => return self.discover_checked(index),
+
             MenuCommand::SkipOnSave(i) => self.editor.languages().get(i).is_some_and(|l| {
                 self.config
                     .format_on_save_exclude
@@ -247,30 +237,7 @@ impl App {
                     .is_some_and(|(choice, _)| *choice == current)
             }
             MenuCommand::NamedTheme(dark, i) => self.theme_slot(dark) == i,
-            MenuCommand::PluginCategory(category) => {
-                self.settings.listed.plugin_category == category
-            }
-            MenuCommand::PluginChoice(index) => match target {
-                Some(MenuTarget::PluginChoice(row)) => self
-                    .plugin_setting(*row)
-                    .and_then(|(_, setting)| setting.options.get(index))
-                    .is_some_and(|option| {
-                        self.plugin_value(*row).and_then(crow_config::Json::as_str) == Some(option)
-                    }),
-                Some(MenuTarget::PluginInputChoice(field)) => self
-                    .overlays
-                    .plugin_input
-                    .as_ref()
-                    .and_then(|dialog| dialog.fields.get(*field))
-                    .is_some_and(|field| {
-                        field
-                            .spec
-                            .options
-                            .get(index)
-                            .is_some_and(|option| option == &field.choice)
-                    }),
-                _ => return None,
-            },
+
             MenuCommand::KeymapPreset(preset) => crow_keymap::current_preset() == preset,
             MenuCommand::Whitespace(i) => {
                 crow_config::RenderWhitespace::ALL.get(i)

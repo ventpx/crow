@@ -49,6 +49,25 @@ fn each_image_is_saved_to_a_new_file_and_old_ones_are_removed() {
 
 #[cfg(windows)]
 #[test]
+#[ignore = "requires a running WSL distribution named by CROW_TEST_WSL"]
+fn wsl_paste_round_trip() {
+    let distro = std::env::var("CROW_TEST_WSL").unwrap();
+    let cache = paste_dir(Some(&distro)).unwrap();
+    let home = cache.ancestors().nth(3).unwrap();
+    let tmp = tempfile::tempdir_in(home).unwrap();
+    let png = crow_editor::paste::encode_png(1, 1, &[12, 34, 56, 255]).unwrap();
+    let (file, _) = save(tmp.path(), ClipImage::Png(png.clone())).unwrap();
+    let (linux, _) = image_path(&file);
+    let result = std::process::Command::new("wsl.exe")
+        .args(["-d", &distro, "--exec", "cat", &linux])
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    assert_eq!(result.stdout, png);
+}
+
+#[cfg(windows)]
+#[test]
 fn wsl_image_path_uses_linux_shell_quoting() {
     let path = Path::new(r"\\wsl$\Ubuntu\home\me\a b.png");
     let (raw, text) = image_path(path);

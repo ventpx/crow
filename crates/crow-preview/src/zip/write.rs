@@ -123,14 +123,14 @@ mod tests {
         assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
         let repeated = "night ".repeat(200);
         let files: [(&str, &[u8], bool); 3] = [
-            ("plugin.json", b"{}", false),
+            ("config.json", b"{}", false),
             ("themes/night.json", repeated.as_bytes(), false),
             ("run.sh", "# 夜间".as_bytes(), true),
         ];
         let bytes = write(&files).unwrap();
         let zip = Archive::open(&bytes).unwrap();
         let names: Vec<&str> = zip.names().collect();
-        assert_eq!(names, ["plugin.json", "themes/night.json", "run.sh"]);
+        assert_eq!(names, ["config.json", "themes/night.json", "run.sh"]);
         for (index, &(name, content, executable)) in files.iter().enumerate() {
             assert_eq!(zip.read_at(index).unwrap().unwrap(), content);
             assert_eq!(zip.is_executable(index), executable, "{name}");

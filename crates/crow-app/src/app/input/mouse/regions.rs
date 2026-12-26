@@ -48,10 +48,6 @@ impl App {
             return Some(hit(&self.hits.outline, x, y).map_or(Hover::None, Hover::Outline));
         }
 
-        if let Some(index) = self.section_header_at(x, y) {
-            return Some(Hover::Section(index));
-        }
-
         // 提交视图：输入框之外按绘制时记下的位置找。
         if self.commit_shown() && y >= self.panel_rect().y {
             // 分隔条由 `Target::Splitter` 处理，写全名的那一行除外（见 `on_sidebar_splitter`）。
@@ -161,28 +157,10 @@ impl App {
             {
                 CursorIcon::Text
             }
-            Some(
-                SettingsPart::KeySearch | SettingsPart::PluginSearch | SettingsPart::SearchField,
-            ) => CursorIcon::Text,
-            Some(
-                SettingsPart::Link(_)
-                | SettingsPart::RequiredInstall(_)
-                | SettingsPart::Switch(_)
-                | SettingsPart::Action(_)
-                | SettingsPart::PluginBack
-                | SettingsPart::PluginMenu(_)
-                | SettingsPart::PluginDoc(..)
-                | SettingsPart::PluginUpdate(_)
-                | SettingsPart::PluginTab(_)
-                | SettingsPart::PluginSelect(_)
-                | SettingsPart::CommunityMenu(_)
-                | SettingsPart::CommunitySelect(_)
-                | SettingsPart::CommunityUrl(_)
-                | SettingsPart::MarketDetailTab(_)
-                | SettingsPart::InstalledDetailTab(_)
-                | SettingsPart::PluginSearchHit(_)
-                | SettingsPart::Browse(_),
-            ) => CursorIcon::Pointer,
+            Some(SettingsPart::KeySearch | SettingsPart::SearchField) => CursorIcon::Text,
+            Some(SettingsPart::Link(_) | SettingsPart::Switch(_) | SettingsPart::Action(_)) => {
+                CursorIcon::Pointer
+            }
             _ => CursorIcon::Default,
         };
         self.set_cursor_icon(icon);
@@ -223,9 +201,6 @@ impl App {
 
         // 鼠标点击之后不再显示键盘选中的底色。
         self.settings.keyboard = false;
-        if self.focus == Focus::PluginSearch && part != Some(SettingsPart::PluginSearch) {
-            self.set_focus(Focus::Settings);
-        }
 
         // 右边缘的滚动条：没有点到控件时按下即抓住滑块。
         if part.is_none()
@@ -252,10 +227,6 @@ impl App {
                 }
             }
             Some(SettingsPart::FontMenu(setting)) => self.settings_open_menu(setting),
-            Some(SettingsPart::Browse(setting)) => {
-                self.settings.selected = setting;
-                self.browse_plugin_setting(setting);
-            }
             Some(SettingsPart::Decrease(setting)) => {
                 self.settings.selected = setting;
                 self.settings_adjust(setting, false);
@@ -284,71 +255,10 @@ impl App {
                 self.settings.selected = setting;
                 self.settings_toggle(setting);
             }
-            Some(SettingsPart::Check(setting, index)) => {
-                self.settings.selected = setting;
-                self.toggle_plugin_check(setting, index);
-            }
             Some(SettingsPart::Action(setting)) => {
-                if setting.page() == crow_layout::SettingsPage::Plugins {
-                    self.settings.selected = setting;
-                }
                 self.settings_open_menu(setting);
             }
-            Some(part @ SettingsPart::PluginMenu(_)) => {
-                self.pointer.settings_plugin_pressed = Some(part);
-            }
-            Some(SettingsPart::PluginTab(tab)) => {
-                if self.settings.listed.plugin_tab != tab {
-                    self.show_plugin_tab(tab);
-                }
-            }
-            Some(SettingsPart::MarketDetailTab(tab)) => {
-                let prev = self.settings.listed.market_detail_tab;
-                if prev != tab {
-                    self.settings.listed.market_detail_tab = tab;
-                    self.switch_plugin_detail_tab(SettingsPart::MarketDetailTab(prev));
-                    let sel = self.settings.listed.selected_community;
-                    self.ensure_community_inline_readme(sel);
-                }
-            }
-            Some(SettingsPart::InstalledDetailTab(tab)) => {
-                let prev = self.settings.listed.installed_detail_tab;
-                if prev != tab {
-                    self.settings_leave_field();
-                    self.settings.listed.installed_detail_tab = tab;
-                    self.switch_plugin_detail_tab(SettingsPart::InstalledDetailTab(prev));
-                    let sel = self.settings.listed.selected_installed;
-                    self.prepare_installed_plugin_detail(sel);
-                }
-            }
-            Some(SettingsPart::PluginSelect(index)) => {
-                if self.settings.listed.selected_installed != index {
-                    self.settings_leave_field();
-                    self.settings.listed.selected_installed = index;
-                    self.reset_plugin_detail();
-                }
-                self.settings.selected = crow_layout::Setting::Plugin(index);
-                self.prepare_installed_plugin_detail(index);
-            }
-            Some(SettingsPart::CommunitySelect(index)) => {
-                if self.settings.listed.selected_community != index {
-                    self.settings.listed.selected_community = index;
-                    self.settings.listed.market_detail_tab = crow_layout::MarketDetailTab::Readme;
-                    self.reset_plugin_detail();
-                }
-                self.settings.selected = crow_layout::Setting::CommunityPlugin(index);
-                self.ensure_community_inline_readme(index);
-            }
-            Some(SettingsPart::CommunityUrl(index)) => self.open_community_plugin_url(index),
-            Some(SettingsPart::PluginBack) => {
-                self.close_plugin_settings();
-            }
-            Some(SettingsPart::PluginDoc(index, kind)) => self.open_plugin_doc_at(index, kind),
-            Some(SettingsPart::PluginUpdate(index)) => self.update_plugin_at(index),
-            Some(SettingsPart::PluginSearchHit(setting)) => {
-                self.open_plugin_search_hit(setting);
-            }
-            Some(SettingsPart::CommunityMenu(index)) => self.open_community_plugin_menu(index),
+
             Some(SettingsPart::Record) => self.toggle_recording(),
             Some(SettingsPart::Keymap) => self.open_keymap_menu(),
             Some(
@@ -365,11 +275,7 @@ impl App {
                 self.set_focus(Focus::KeySearch);
                 self.click_field(x, y);
             }
-            Some(SettingsPart::PluginSearch) => {
-                self.settings.selected = crow_layout::Setting::PluginSearch;
-                self.set_focus(Focus::PluginSearch);
-                self.click_field(x, y);
-            }
+
             Some(SettingsPart::SearchField) => {
                 self.settings_leave_field();
                 self.set_recording(false);
@@ -378,7 +284,6 @@ impl App {
             }
             Some(SettingsPart::Copy(setting)) => self.settings_copy_value(setting),
             Some(SettingsPart::Link(setting)) => self.settings_open_link(setting),
-            Some(SettingsPart::RequiredInstall(setting)) => self.run_required_install(setting),
             Some(SettingsPart::Install(crow_layout::Setting::LspCommand(id, slot))) => {
                 self.settings_install_lsp(id, slot);
             }
@@ -397,25 +302,6 @@ impl App {
         }
 
         self.request_redraw();
-    }
-
-    /// 指针仍在同一个插件行按钮上时执行该按钮。
-    pub(super) fn release_settings_plugin_button(&mut self) -> bool {
-        let Some(part) = self.pointer.settings_plugin_pressed.take() else {
-            return false;
-        };
-        let (x, y) = self.pointer.mouse;
-        if self.settings.open
-            && !self.overlays.has_dialog()
-            && !self.modal_open()
-            && self.settings_part_at(x, y) == Some(part)
-            && let SettingsPart::PluginMenu(index) = part
-        {
-            self.settings.selected = crow_layout::Setting::PluginActions(index);
-            self.open_plugin_menu(index);
-        }
-        self.request_redraw();
-        true
     }
 
     /// 是否已处理对快速打开面板的点击。
@@ -536,7 +422,6 @@ impl App {
                 SidebarView::Files => self.show_files(),
                 SidebarView::Search => self.show_global_search(false, None),
                 SidebarView::Commit => self.reopen_commit(),
-                SidebarView::Plugin(id) => self.show_plugin_view(id),
             }
 
             return true;
@@ -561,10 +446,6 @@ impl App {
                 return false;
             }
             self.click_outline(x, y);
-            return true;
-        }
-        if let Some(index) = self.section_header_at(x, y) {
-            self.toggle_section(index);
             return true;
         }
 

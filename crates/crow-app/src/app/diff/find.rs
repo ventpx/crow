@@ -22,7 +22,7 @@ impl App {
                 )
                 .is_none()
             });
-        !snapshot && !self.combined_active() && !self.preview_has_focus()
+        !snapshot && !self.combined_active()
     }
 
     /// 当前标签是否为可编辑的差异：替换在右侧对应的工作区文件中进行（见

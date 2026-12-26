@@ -9,7 +9,7 @@ mod lsp;
 pub use lsp::{LspInstall, LspInstallStatus};
 
 use crow_config::Json;
-use crow_config::plugin::Platform;
+use crow_config::tools::Platform;
 use crow_i18n::t;
 
 /// 一种安装方式：系统中有程序（包管理器）`via` 时，运行 `command`。

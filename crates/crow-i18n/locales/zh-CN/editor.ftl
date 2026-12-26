@@ -19,7 +19,6 @@ editor-page-previous-frame = 上一帧
 editor-page-next-frame = 下一帧
 editor-page-restart = 重新启动
 editor-page-show-log = 查看输出
-editor-page-gone = 此页面所属的插件已不可用。
 editor-welcome-open = 打开文件或目录
 editor-welcome-open-file = 打开文件
 editor-welcome-open-folder = 打开目录
@@ -293,7 +292,6 @@ editor-paste-copy-name = { $stem } 副本{ $ext }
 editor-paste-copy-name-numbered = { $stem } 副本 { $number }{ $ext }
 
 editor-show-hex = 以十六进制打开
-editor-search-marketplace = 在插件市场中搜索
 editor-encoding-hex = 十六进制
 hex-offset = 偏移
 hex-status-offset = 偏移 { $offset }

@@ -138,13 +138,6 @@ impl App {
     ///
     /// 没有事件循环（测试中）时不监视，测试直接把变化传给 [`App::apply_changes`]。
     pub(in crate::app) fn watch_folder(&mut self) {
-        if self.plugins_enabled() {
-            if self.plugins.is_none() {
-                self.plugins_config_changed();
-            } else {
-                self.load_project_plugins();
-            }
-        }
         let root = self.editor.root().map(Path::to_path_buf);
         if self.disk.watcher.as_ref().map(Watcher::root) == root.as_deref() {
             return;
@@ -228,9 +221,6 @@ impl App {
             };
             let watched = |w: &Watcher| w.root() == folder;
             if Some(folder.as_path()) == self.editor.root() {
-                if self.plugin_tracks_root() {
-                    watcher.track_root_entries(true);
-                }
                 self.disk.watcher = Some(watcher);
                 watching = true;
             } else if extra.contains(&folder) && !self.disk.extra_watchers.iter().any(watched) {
@@ -239,7 +229,6 @@ impl App {
             }
         }
         if watching {
-            self.plugin_root_changed(true, &[]);
             self.rescan_tree(|_| {});
             self.sync_documents(|_| true);
         }
@@ -270,14 +259,14 @@ impl App {
                 crow_i18n::t!("workspace-watch-limit", name = name),
             );
         }
-        if let Some((changes, root_changed)) = self
+        if let Some((changes, _)) = self
             .disk
             .watcher
             .as_ref()
             .map(Watcher::take_with_root_entries)
         {
             let origin = self.disk.watcher.as_ref().map(|w| w.root().to_path_buf());
-            self.apply_workspace_changes(changes, root_changed, origin.as_deref());
+            self.apply_workspace_changes(changes, origin.as_deref());
         }
         let limited: Vec<PathBuf> = (self.disk.extra_watchers.iter())
             .filter(|watcher| watcher.take_limit())
@@ -297,7 +286,7 @@ impl App {
             .map(|watcher| (watcher.root().to_path_buf(), watcher.take()))
             .collect();
         for (origin, changes) in extra {
-            self.apply_workspace_changes(changes, false, Some(&origin));
+            self.apply_workspace_changes(changes, Some(&origin));
         }
         None
     }
@@ -341,26 +330,16 @@ impl App {
     /// - 已打开的文档：从磁盘重新读取；有未保存修改的文档提示冲突。
     /// - 全局搜索结果：重新搜索变化涉及的文件。
     pub(in crate::app) fn apply_changes(&mut self, changes: Changes) {
-        self.apply_workspace_changes(changes, false, None);
+        self.apply_workspace_changes(changes, None);
     }
 
-    fn apply_workspace_changes(
-        &mut self,
-        changes: Changes,
-        root_changed: bool,
-        origin: Option<&Path>,
-    ) {
+    fn apply_workspace_changes(&mut self, changes: Changes, origin: Option<&Path>) {
         let root_rescan = changes.rescan
             && origin.is_none_or(|dir| {
                 self.editor
                     .root()
                     .is_some_and(|root| root.starts_with(dir) || dir.starts_with(root))
             });
-        let git_hosts = changes.git && self.plugin_tracks_git_hosts();
-        self.plugin_root_changed(
-            root_changed || root_rescan || changes.repository || git_hosts,
-            &changes.paths,
-        );
         if changes.is_empty() {
             return;
         }
@@ -392,18 +371,7 @@ impl App {
         if self.lsp_enabled() {
             self.lsp_projects_changed(changes.rescan, &changes.paths);
         }
-        if self.plugins_enabled()
-            && self.editor.root().is_some_and(|root| {
-                root_rescan
-                    || changes
-                        .paths
-                        .contains(&crow_config::project_config_path(root))
-            })
-        {
-            self.load_project_plugins();
-        }
-        self.snippet_paths_changed(root_rescan, &changes.paths);
-        self.code_files_changed(changes.rescan, &changes.paths, origin);
+
         let icon_changed = self.editor.root().is_some_and(|root| {
             root_rescan
                 || changes

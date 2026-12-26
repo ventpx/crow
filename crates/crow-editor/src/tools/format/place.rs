@@ -24,6 +24,19 @@ pub enum ToolPlace {
 }
 
 impl ToolPlace {
+    /// 返回当前工具运行环境的用户主目录。
+    pub fn home_dir(&self, dir: &Path) -> Option<PathBuf> {
+        match self {
+            Self::Local => std::env::home_dir(),
+            Self::Remote(target) if self.windows_programs() => {
+                let env = crate::remote_env::windows_env(dir)?;
+                let path = host_path::from_windows_text(env.get("USERPROFILE")?)?;
+                Some(crow_backend::virtual_path(target, &path))
+            }
+            Self::Remote(_) => crate::remote_env::home_dir(dir),
+        }
+    }
+
     /// 返回格式化 `file` 时工具运行的位置；只看路径，不访问磁盘。
     pub fn of(file: &Path) -> Self {
         match crow_backend::locate(file) {
@@ -85,13 +98,6 @@ impl ToolPlace {
             return Some(is_executable(path).then(|| path.to_path_buf()));
         }
         self.check_path(path, Metadata::is_executable)
-    }
-
-    /// 检查该位置上的路径 `path` 是否存在且是文件。外层 `None` 表示无法检查。要访问文件，在后台
-    /// 线程上调用。
-    pub(super) fn has_file(&self, path: &Path) -> Option<bool> {
-        let found = self.check_path(path, Metadata::is_file)?;
-        Some(found.is_some())
     }
 
     /// 按 `accept` 检查该位置上的路径 `path`，返回它在该位置上的写法，含义同

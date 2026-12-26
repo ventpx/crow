@@ -32,10 +32,6 @@ impl Action {
             | RecentNotices
             | KeyboardShortcuts
             | RecordKeys
-            | NewPlugin
-            | NewCodePlugin
-            | EditSnippets
-            | EditProjectSnippets
             | InstallShellCommand
             | UninstallShellCommand => Group::General,
             NewFile
@@ -195,7 +191,6 @@ impl Action {
             | DetectIndentation
             | ChangeEndOfLine
             | ChangeLanguageMode
-            | InsertSnippet
             | Fold
             | Unfold
             | ToggleFold
@@ -261,9 +256,6 @@ impl Action {
             | ShowPreviewSource
             | ShowPreviewSplit
             | ShowPreviewOnly
-            | PreviewWith
-            | RevealInPreview
-            | GoToSource
             | ToggleReadOnly
             | ToggleReadOnlyAll
             | LspStart
@@ -514,11 +506,7 @@ impl Action {
             Action::RemoteConnect | Action::RemoteDisconnect | Action::RemoteForwardPort => {
                 Some(Module::Remote)
             }
-            Action::InsertSnippet
-            | Action::NewPlugin
-            | Action::NewCodePlugin
-            | Action::EditSnippets
-            | Action::EditProjectSnippets => Some(Module::Plugins),
+
             Action::GoToImplementation
             | Action::GoToSupertypes
             | Action::GoToDeclaration

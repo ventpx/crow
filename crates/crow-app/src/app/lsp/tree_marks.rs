@@ -60,7 +60,7 @@ pub(super) struct TreeMarks {
 }
 
 impl App {
-    /// 返回文件 `path` 当前的诊断摘要（合并 LSP、插件与命令诊断，按已打开文档去重）。
+    /// 返回文件 `path` 当前的诊断摘要（合并 LSP、配置与命令诊断，按已打开文档去重）。
     pub(crate) fn file_diagnostics(&self, path: &Path) -> DiagSummary {
         self.ensure_tree_marks();
         self.lsp
@@ -109,13 +109,13 @@ impl App {
         }
     }
 
-    /// 汇总当前窗口所有来源的诊断（LSP、插件、终端运行命令），按文件计数并向上冒泡最高严重级别。
+    /// 汇总当前窗口所有来源的诊断（LSP、配置、终端运行命令），按文件计数并向上冒泡最高严重级别。
     fn build_tree_marks(&self) -> (HashMap<PathBuf, DiagSummary>, HashMap<PathBuf, Severity>) {
         let mut files: HashMap<PathBuf, DiagSummary> = HashMap::new();
         let mut open_paths: HashSet<PathBuf> = HashSet::new();
         let mut open_docs: HashSet<crate::app::DocumentId> = HashSet::new();
 
-        // 1. 已打开文档：`doc.diagnostics(...)` 已合并该文档的全部 LSP、插件与命令诊断。
+        // 1. 已打开文档：`doc.diagnostics(...)` 已合并该文档的全部 LSP、配置与命令诊断。
         for doc in self.editor.documents.iter().filter(|d| !d.is_pending()) {
             let Some(path) = &doc.path else { continue };
             open_paths.insert(path.clone());
@@ -159,10 +159,8 @@ impl App {
         }
         drop(hub);
 
-        // 3. 未打开文件的插件与终端运行命令诊断。
-        let unopened = (self.plugin_problem_items())
-            .chain(self.code_problem_items())
-            .chain(self.run_problem_items());
+        // 3. 未打开文件的终端运行命令诊断。
+        let unopened = self.run_problem_items();
         for (path, item) in unopened {
             if !open_paths.contains(path) {
                 record_all(&mut files, path, std::iter::once(item));

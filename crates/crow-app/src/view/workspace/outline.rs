@@ -54,28 +54,6 @@ pub(in crate::view) fn draw_outline(app: &mut App, frame: &mut Frame<'_>) {
     app.hits.outline = hits;
 }
 
-/// 绘制大纲下面的插件收缩栏：各栏的标题行，以及展开时的插件页面。
-pub(in crate::view) fn draw_sections(app: &mut App, frame: &mut Frame<'_>) {
-    for index in 0..app.panels.sections.placed.len() {
-        let section = &app.panels.sections.placed[index];
-        let body = section.body();
-        let clip = draw_base(app, frame, section.rect);
-        let band = header_band(section.header());
-        let hovered = app.pointer.hover == Hover::Section(index);
-        draw_title(
-            app,
-            frame,
-            (band, clip),
-            &section.title,
-            section.share,
-            hovered,
-        );
-        if let Some(doc) = app.section_page(index) {
-            crate::view::plugin_page::draw_panel(app, frame, doc, body);
-        }
-    }
-}
-
 /// 在文件树下方的 `section` 铺侧栏底色并画上沿的分隔线，返回裁剪区域。文件树滚到底时最后几行
 /// 延伸到这里，由底色遮住。
 fn draw_base(app: &App, frame: &mut Frame<'_>, section: Rect) -> Rect {

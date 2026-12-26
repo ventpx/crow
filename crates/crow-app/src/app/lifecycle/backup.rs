@@ -13,7 +13,6 @@ use crow_editor::backup::{self, Backups, Snapshot};
 use crow_editor::{Bookmarks, Document};
 
 use super::*;
-use crate::app::plugins::file_pages::FilePage;
 
 /// 文档修改后到写入备份之间的等待时间（内容不超过 [`BACKUP_SMALL`] 时）。
 ///
@@ -113,8 +112,6 @@ pub(crate) struct Restored {
     lock: Option<(PathBuf, Option<backup::Lock>)>,
     /// 各终端栏的份额和恢复出的编辑器标签，顺序与现场中的原始栏一致。
     terminal_groups: Vec<(f32, Option<DocumentId>)>,
-    /// 现场中的文件页面标签：先作为文本标签恢复的文档，以及要换成的插件页面。
-    pages: Vec<(DocumentId, FilePage)>,
 }
 
 /// 在丢弃找不到的文件、裁掉空窗格之前，把终端标签插回现场中的混合标签位置。
@@ -296,7 +293,6 @@ pub(crate) fn restore_prepared(
     editor: &mut Editor,
     session: Option<&Session>,
     prepared: Prepared,
-    plugins: bool,
 ) -> Restored {
     let Prepared {
         lock,
@@ -365,22 +361,7 @@ pub(crate) fn restore_prepared(
     for backup in saved {
         put_back(editor, backup);
     }
-    // 同一个文档在现场中出现不止一次时（文件同时开着文本标签）留作文本标签。
-    if let Some(session) = session.filter(|s| plugins && !s.page_tabs.is_empty()) {
-        let mut counts = HashMap::<DocumentId, usize>::new();
-        for &id in opened.iter().flatten() {
-            *counts.entry(id).or_default() += 1;
-        }
-        for page in &session.page_tabs {
-            if let Some(&Some(id)) = opened.get(page.tab)
-                && counts.get(&id) == Some(&1)
-            {
-                restored
-                    .pages
-                    .push((id, (page.plugin.clone(), page.page.clone())));
-            }
-        }
-    }
+
     editor.set_all_locked(session.is_some_and(|session| session.readonly_all));
     for path in session.iter().flat_map(|session| &session.readonly) {
         let at = |doc: &&mut Document| doc.path.as_deref() == Some(path.as_path());
@@ -455,10 +436,9 @@ pub(crate) fn restore_launch(
     editor: &mut Editor,
     session: Option<&Session>,
     root: Option<&Path>,
-    plugins: bool,
 ) -> Restored {
     let prepared = prepare_restore(editor.root(), session, root);
-    restore_prepared(editor, session, prepared, plugins)
+    restore_prepared(editor, session, prepared)
 }
 
 #[cfg(test)]
@@ -467,7 +447,7 @@ pub(crate) fn restore_at_launch(
     session: Option<&Session>,
     root: Option<&Path>,
 ) -> Restored {
-    restore_launch(editor, session, root, true)
+    restore_launch(editor, session, root)
 }
 
 /// 恢复之前在后台一并读好的备份正文和对应文件的上限（字节，按文件大小合计 64 MiB）。
@@ -559,8 +539,6 @@ impl App {
         if let Some(lock) = restored.lock {
             self.adopt_lock(lock);
         }
-        let pages = (restored.pages.into_iter()).map(|(id, page)| (id, Some(page)));
-        self.wait_for_pages(pages);
         for (id, file) in restored.backups {
             let Some(doc) = self.editor.document(id) else {
                 continue;
@@ -943,8 +921,7 @@ impl App {
         if !backed_up && !self.editor.has_tab(doc.id) {
             return None;
         }
-        let page_file = self.plugin_page_file(doc.id).map(Path::to_path_buf);
-        match doc.path.as_ref().or(page_file.as_ref()) {
+        match doc.path.as_ref() {
             // 文件在远端主机上时无法在界面线程判断是否存在，保留标签。
             Some(path)
                 if backed_up

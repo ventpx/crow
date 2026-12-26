@@ -7,15 +7,6 @@ use crate::app::workspace::project_icon::ICON_EXTENSIONS;
 /// 独立导入键位方案支持的文件扩展名（`JetBrains` XML 与 VS Code `keybindings.json`）。
 const KEYMAP_EXTENSIONS: &[&str] = &["xml", "json", "jsonc"];
 
-/// 插件路径选择结果填入的位置。
-#[derive(Debug, Clone)]
-pub enum PickField {
-    /// 插件对话框中的第几个字段。
-    Input(usize),
-    /// 插件设置页中的一项设置。
-    Setting(Box<crow_layout::Setting>),
-}
-
 /// 系统文件对话框的用途。
 #[derive(Debug, Clone)]
 pub enum Pick {
@@ -55,39 +46,6 @@ pub enum Pick {
     ImportKeymapFile,
     /// 导入 VS Code 的 JSON 或 JSONC 主题文件。
     ImportTheme,
-    /// 安装插件目录。
-    PluginFolder,
-    /// 登记开发插件的目录。
-    DevelopmentPluginFolder,
-    /// 安装插件压缩包。
-    PluginArchive,
-    /// 插件运行时输入选择已有文件。
-    PluginInputFile {
-        /// 选中的路径填入的位置。
-        field: PickField,
-        /// 起始目录。
-        dir: Option<PathBuf>,
-        /// 允许的扩展名列表。
-        extensions: Box<[String]>,
-    },
-    /// 插件运行时输入选择已有文件夹。
-    PluginInputFolder {
-        /// 选中的路径填入的位置。
-        field: PickField,
-        /// 起始目录。
-        dir: Option<PathBuf>,
-    },
-    /// 插件运行时输入选择保存文件路径。
-    PluginInputSaveFile {
-        /// 选中的路径填入的位置。
-        field: PickField,
-        /// 起始目录。
-        dir: Option<PathBuf>,
-        /// 默认文件名。
-        name: Box<str>,
-        /// 允许的扩展名列表。
-        extensions: Box<[String]>,
-    },
 }
 
 /// 系统文件对话框的选择模式。
@@ -109,23 +67,15 @@ impl Pick {
             | Pick::ProjectIcon
             | Pick::OpenProject
             | Pick::ImportTheme
-            | Pick::PluginArchive
             | Pick::ImportSettings
-            | Pick::ImportKeymapFile
-            | Pick::PluginInputFile { .. } => PickMode::OpenFile,
+            | Pick::ImportKeymapFile => PickMode::OpenFile,
             Pick::OpenFolder
-            | Pick::PluginFolder
-            | Pick::DevelopmentPluginFolder
             | Pick::FolderOf(_)
             | Pick::WslFolder(_)
             | Pick::WorktreeFolder
             | Pick::AddFolder
-            | Pick::Download(_)
-            | Pick::PluginInputFolder { .. } => PickMode::OpenFolder,
-            Pick::SaveAs(_)
-            | Pick::SaveProject
-            | Pick::ExportSettings
-            | Pick::PluginInputSaveFile { .. } => PickMode::SaveFile,
+            | Pick::Download(_) => PickMode::OpenFolder,
+            Pick::SaveAs(_) | Pick::SaveProject | Pick::ExportSettings => PickMode::SaveFile,
         }
     }
 
@@ -156,15 +106,10 @@ impl Pick {
             Pick::ProjectIcon => t!("cmd-change-project-icon"),
             Pick::ExportSettings => t!("cmd-export-settings"),
             Pick::ImportTheme => t!("theme-import-file"),
-            Pick::PluginFolder => t!("settings-plugin-pick-folder"),
-            Pick::DevelopmentPluginFolder => t!("settings-plugin-install-development"),
-            Pick::PluginArchive => t!("settings-plugin-pick-archive"),
+
             Pick::ImportSettings => t!("cmd-import-settings"),
             Pick::ImportKeymapFile => t!("settings-keys-import-file"),
             Pick::Download(_) => t!("menu-download"),
-            Pick::PluginInputFile { .. } => t!("settings-plugin-input-choose-file"),
-            Pick::PluginInputFolder { .. } => t!("settings-plugin-input-choose-folder"),
-            Pick::PluginInputSaveFile { .. } => t!("settings-plugin-input-save-file"),
         }
     }
 
@@ -179,21 +124,13 @@ impl Pick {
                 t!("workspace-project-icon-images"),
                 ICON_EXTENSIONS.to_vec(),
             )),
-            Pick::PluginArchive => Some((t!("settings-plugin-archive"), vec!["zip"])),
+
             Pick::ImportKeymapFile => {
                 Some((t!("settings-keys-keymap-files"), KEYMAP_EXTENSIONS.to_vec()))
             }
             Pick::ImportTheme => Some((t!("theme-import-files"), SETTINGS_EXTENSIONS.to_vec())),
             Pick::ImportSettings => Some((t!("settings-files"), SETTINGS_EXTENSIONS.to_vec())),
-            Pick::PluginInputFile { extensions, .. }
-            | Pick::PluginInputSaveFile { extensions, .. }
-                if !extensions.is_empty() =>
-            {
-                Some((
-                    t!("settings-plugin-input-filter"),
-                    extensions.iter().map(String::as_str).collect(),
-                ))
-            }
+
             _ => None,
         }
     }
@@ -212,13 +149,9 @@ impl App {
         let (name, dir) = match &kind {
             Pick::SaveAs(id) => {
                 let doc = self.editor.document(*id);
-                let page = self.plugin_page_file(*id);
-                let name = page.map_or_else(
-                    || self.save_name(*id),
-                    |p| crow_editor::display_name(p).into_owned(),
-                );
-                let dir = page
-                    .or_else(|| doc.and_then(|d| d.path.as_deref()))
+                let name = self.save_name(*id);
+                let dir = doc
+                    .and_then(|d| d.path.as_deref())
                     .and_then(|path| path.parent().map(Path::to_path_buf))
                     .or_else(|| self.editor.root().map(Path::to_path_buf));
                 (name, dir)
@@ -229,10 +162,7 @@ impl App {
             Pick::SaveProject => self.project_save_place(),
             Pick::ProjectIcon => (String::new(), self.editor.root().map(Path::to_path_buf)),
             Pick::ExportSettings => (EXPORTED_SETTINGS.to_owned(), None),
-            Pick::PluginInputFile { dir, .. } | Pick::PluginInputFolder { dir, .. } => {
-                (String::new(), dir.clone())
-            }
-            Pick::PluginInputSaveFile { dir, name, .. } => (name.to_string(), dir.clone()),
+
             Pick::Open
             | Pick::OpenFolder
             | Pick::WslFolder(_)
@@ -243,9 +173,6 @@ impl App {
             | Pick::ImportSettings
             | Pick::ImportKeymapFile
             | Pick::ImportTheme
-            | Pick::PluginFolder
-            | Pick::DevelopmentPluginFolder
-            | Pick::PluginArchive
             | Pick::Download(_) => (String::new(), None),
         };
 
@@ -303,7 +230,7 @@ impl App {
                     {
                         crate::app::lifecycle::closing::quit_abandoned();
                     }
-                    self.resume_page_close();
+                    self.resume_pending_close();
                 }
                 return;
             }
@@ -452,14 +379,8 @@ impl App {
             | Pick::OpenProject
             | Pick::ExportSettings
             | Pick::ImportTheme
-            | Pick::PluginFolder
-            | Pick::DevelopmentPluginFolder
-            | Pick::PluginArchive
             | Pick::ImportSettings
-            | Pick::ImportKeymapFile
-            | Pick::PluginInputFile { .. }
-            | Pick::PluginInputFolder { .. }
-            | Pick::PluginInputSaveFile { .. } => None,
+            | Pick::ImportKeymapFile => None,
         };
 
         let Some(path) = path else {
@@ -467,7 +388,7 @@ impl App {
                 if prompt.request == Some(CloseRequest::Quit) {
                     crate::app::lifecycle::closing::quit_abandoned();
                 }
-                self.resume_page_close();
+                self.resume_pending_close();
             }
             return;
         };
@@ -486,21 +407,12 @@ impl App {
             Pick::OpenProject => self.open_from_outside(&path),
             Pick::ExportSettings => self.export_settings(&path),
             Pick::ImportTheme => self.preview_theme_import(&path, None),
-            Pick::PluginFolder => self.prepare_plugin(path, false),
-            Pick::DevelopmentPluginFolder => self.register_plugin_folder(path),
-            Pick::PluginArchive => self.prepare_plugin(path, true),
+
             Pick::ImportSettings => self.import_settings(&path),
             Pick::ImportKeymapFile => self.import_keymap_file(&path),
-            Pick::PluginInputFile { field, .. }
-            | Pick::PluginInputFolder { field, .. }
-            | Pick::PluginInputSaveFile { field, .. } => match field {
-                PickField::Input(index) => self.plugin_input_picked(index, path),
-                PickField::Setting(setting) => self.plugin_setting_picked(*setting, path),
-            },
+
             Pick::SaveAs(id) => {
-                if self.editable_page(id) {
-                    self.save_page(id, Some(path), continuation);
-                } else if self.save_picked(id, path) {
+                if self.save_picked(id, path) {
                     if let Some(prompt) = continuation {
                         self.save_then_close(prompt);
                     }
@@ -508,7 +420,7 @@ impl App {
                     if prompt.request == Some(CloseRequest::Quit) {
                         crate::app::lifecycle::closing::quit_abandoned();
                     }
-                    self.resume_page_close();
+                    self.resume_pending_close();
                 }
             }
         }

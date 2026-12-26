@@ -32,7 +32,7 @@ fn terminal_image_paste_shortcuts() {
         let tab = app.terminal.tab_mut().unwrap();
         tab.cwd = cwd.as_bytes().to_vec();
         tab.wsl_distro = distro.map(String::from);
-        for key in ["ctrl+v", "ctrl+shift+v"] {
+        for key in ["alt+v", "ctrl+v", "ctrl+shift+v"] {
             let cache = tempfile::tempdir().unwrap();
             let cache = cache.path().join(key);
             DIR.set(Some(cache.clone()));
@@ -42,6 +42,42 @@ fn terminal_image_paste_shortcuts() {
             assert_eq!(std::fs::read(file.path()).unwrap(), png);
         }
     }
+}
+
+#[cfg(windows)]
+#[test]
+fn alt_v_image_paste_in_wsl_respects_terminal_and_clipboard() {
+    use crate::app::terminal::local_paste::DIR;
+    use crow_pty::protocol::Modes;
+    let (mut app, dir, _) = terminal_app("alt-v-image");
+    let key = crow_keymap::parse_spec("alt+v").unwrap().0;
+    let target = crow_backend::Target::wsl("Ubuntu").unwrap();
+    let tab = app.terminal.tab_mut().unwrap();
+    tab.set_remote_target(Some(target));
+    tab.modes.set(Modes::BRACKETED_PASTE, true);
+    app.clipboard.copied = Some("text".into());
+    assert!(!app.on_shortcut(key));
+    let png = crow_editor::paste::encode_png(1, 1, &[12, 34, 56, 255]).unwrap();
+    app.clipboard.copied_image = Some(png.clone());
+    let cache = tempfile::tempdir().unwrap();
+    DIR.set(Some(cache.path().to_owned()));
+    app.terminal.tab_mut().unwrap().process = "vim".into();
+    assert!(!app.on_shortcut(key));
+    app.terminal.tab_mut().unwrap().process.clear();
+    assert!(app.on_shortcut(key));
+    app.terminal
+        .tab_mut()
+        .unwrap()
+        .set_remote_target(Some(crow_backend::Target::new("server").unwrap()));
+    assert!(!app.on_shortcut(key));
+    DIR.set(None);
+    let mut files = std::fs::read_dir(cache.path()).unwrap();
+    assert_eq!(
+        std::fs::read(files.next().unwrap().unwrap().path()).unwrap(),
+        png
+    );
+    assert!(files.next().is_none());
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 fn terminal_app(name: &str) -> (App, PathBuf, DocumentId) {

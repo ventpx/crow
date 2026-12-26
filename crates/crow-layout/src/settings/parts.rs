@@ -17,38 +17,9 @@ pub enum SettingsPart {
     Field(Setting),
     /// 字体输入框右端的下拉按钮。
     FontMenu(Setting),
-    /// 插件文件或文件夹设置输入框右端的「浏览」按钮。
-    Browse(Setting),
     /// 开关。
     Switch(Setting),
-    /// 插件多选设置中的一个勾选框，参数为所在的设置行和选项的下标。
-    Check(Setting, usize),
-    /// 插件设置页标题行的菜单。
-    PluginMenu(usize),
-    /// 插件列表的筛选框。
-    PluginSearch,
-    /// 插件列表顶部的下划线标签（市场 / 已安装 / 设置）。
-    PluginTab(PluginTab),
-    /// 「已安装」左侧列表中选中某个插件（在右侧展示详情）。
-    PluginSelect(usize),
-    /// 「市场」左侧列表中选中某个社区插件（在右侧展示详情）。
-    CommunitySelect(usize),
-    /// 「市场」右侧详情中的仓库主页链接（`owner/repo ↗`）。
-    CommunityUrl(usize),
-    /// 「市场」右侧详情区的子标签（详情 / 仓库说明）。
-    MarketDetailTab(MarketDetailTab),
-    /// 「已安装」右侧详情区的子标签（概览 / 设置 / 快捷键 / 运行记录）。
-    InstalledDetailTab(InstalledDetailTab),
-    /// 插件设置页中返回插件列表的路径段。
-    PluginBack,
-    /// 插件设置页标题行中查看说明文件或更新日志的按钮，参数为安装列表中的序号。
-    PluginDoc(usize, PluginDoc),
-    /// 有可用更新的插件行中的「更新」按钮，参数为安装列表中的序号。
-    PluginUpdate(usize),
-    /// 打开插件设置页并定位到指定设置的搜索结果。
-    PluginSearchHit(Setting),
-    /// 社区插件行的菜单。
-    CommunityMenu(usize),
+
     /// 整行是按钮的一行，或点击后弹出菜单的值。
     Action(Setting),
     /// 某种语言名称下方的「安装方法…」，参数是所在的设置行。
@@ -57,15 +28,13 @@ pub enum SettingsPart {
     Copy(Setting),
     /// 点击后在浏览器中打开的链接。
     Link(Setting),
-    /// 插件页「需要的程序」一行中运行安装命令的「安装」，参数是所在的设置行。
-    RequiredInstall(Setting),
     /// 「快捷键」页的搜索框。
     KeySearch,
     /// 搜索框右端的「录制按键」。
     Record,
     /// 「快捷键」页「键位方案」一行的值：点击后弹出方案和导入的菜单。
     Keymap,
-    /// 「快捷键」页列表中的一行：点击后修改该行的快捷键，插件指定而不能修改的行除外。
+    /// 「快捷键」页列表中的一行：点击后修改该行的快捷键。
     KeyRow(crow_keymap::RowId),
     /// 悬停在一行上时出现的「编辑」。
     KeyEdit(crow_keymap::RowId),
@@ -97,19 +66,9 @@ impl SettingsLayout {
         if self.close.contains(x, y) {
             return Some(SettingsPart::Close);
         }
-        if self.plugin_back.is_some_and(|rect| rect.contains(x, y)) {
-            return Some(SettingsPart::PluginBack);
-        }
+
         if self.search.contains(x, y) {
             return Some(SettingsPart::SearchField);
-        }
-        if let Some(tools) = self.row(Setting::InstallPlugin) {
-            if plugins::plugin_search_rect(tools).contains(x, y) {
-                return Some(SettingsPart::PluginSearch);
-            }
-            if tools.control.contains(x, y) {
-                return Some(SettingsPart::Action(tools.setting));
-            }
         }
 
         if self.nav_body.contains(x, y)
@@ -128,11 +87,7 @@ impl SettingsLayout {
             SettingControl::Font if font_menu_button(row.control).contains(x, y) => {
                 Some(SettingsPart::FontMenu(row.setting))
             }
-            SettingControl::Command
-                if row.setting.is_plugin_path() && font_menu_button(row.control).contains(x, y) =>
-            {
-                Some(SettingsPart::Browse(row.setting))
-            }
+
             SettingControl::Font | SettingControl::Command => {
                 Some(SettingsPart::Field(row.setting))
             }
@@ -141,10 +96,6 @@ impl SettingsLayout {
                 Some(SettingsPart::Field(row.setting))
             }
             SettingControl::Switch => Some(SettingsPart::Switch(row.setting)),
-            SettingControl::Checks => Some(SettingsPart::Check(
-                row.setting,
-                plugins::plugin_check_at(row.control, y),
-            )),
             SettingControl::Action | SettingControl::Choice | SettingControl::Button => {
                 Some(SettingsPart::Action(row.setting))
             }
@@ -187,64 +138,4 @@ pub fn settings_thumb(area: Rect, scroll: f32, max: f32) -> Option<Rect> {
     let track = settings_track(area);
     let thumb = scrollbar_thumb(track, scroll, max + track.h)?;
     Some(Rect::new(track.x, thumb.y, track.w, thumb.h))
-}
-
-/// 插件目录中可以在只读的阅读标签中查看的文件。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PluginDoc {
-    /// 介绍（`OVERVIEW.md`，或与界面语言一致的 `OVERVIEW.zh-CN.md` 这类文件）。
-    Overview,
-    /// 说明文件（`README.md` 或 `README`）。
-    Readme,
-    /// 更新日志（`CHANGELOG.md`）。
-    Changelog,
-}
-
-impl PluginDoc {
-    /// 菜单项和按钮上的文字。
-    pub fn label(self) -> &'static str {
-        match self {
-            PluginDoc::Overview => t!("settings-plugin-view-overview"),
-            PluginDoc::Readme => t!("settings-plugin-view-readme"),
-            PluginDoc::Changelog => t!("settings-plugin-view-changelog"),
-        }
-    }
-}
-
-/// 说明按钮文字两侧的内边距。
-const DOC_BUTTON_PAD: f32 = 12.0;
-
-/// 相邻两个说明按钮之间的距离。
-const DOC_BUTTON_GAP: f32 = 8.0;
-
-/// 插件设置页标题行 `row` 中各说明按钮的矩形，按 `docs` 的顺序从左到右排列，右缘对齐 `right`。
-///
-/// 按钮宽度为 `measure` 量出的文字宽度加两侧内边距，在行中垂直居中。绘制和点击共用这份几何。
-pub fn plugin_doc_buttons(
-    row: Rect,
-    right: f32,
-    docs: &[PluginDoc],
-    mut measure: impl FnMut(&str) -> f32,
-) -> Vec<(PluginDoc, Rect)> {
-    let y = (row.y + (row.h - SETTINGS_CONTROL_H) / 2.0).round();
-    let mut x = right;
-    let mut buttons: Vec<_> = (docs.iter().rev())
-        .map(|&doc| {
-            let w = (measure(doc.label()) + DOC_BUTTON_PAD * 2.0).ceil();
-            x -= w;
-            let rect = Rect::new(x, y, w, SETTINGS_CONTROL_H);
-            x -= DOC_BUTTON_GAP;
-            (doc, rect)
-        })
-        .collect();
-    buttons.reverse();
-    buttons
-}
-
-/// 插件列表行中「更新」按钮的矩形：右缘对齐 `right`，宽度为文字宽度 `text_w` 加两侧内边距，
-/// 与开关所在的 `control` 垂直居中对齐。绘制和点击共用这份几何。
-pub fn plugin_update_button(control: Rect, right: f32, text_w: f32) -> Rect {
-    let w = (text_w + DOC_BUTTON_PAD * 2.0).ceil();
-    let y = (control.y + (control.h - SETTINGS_CONTROL_H) / 2.0).round();
-    Rect::new(right - w, y, w, SETTINGS_CONTROL_H)
 }

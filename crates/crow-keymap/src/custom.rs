@@ -1,8 +1,7 @@
 //! 用户改过的快捷键：按命令整组替换方案中的键，写在配置文件的 `keyboard.shortcuts` 中。
 //!
 //! 一个命令的键写成一个数组，空数组表示该命令不设快捷键；没写的命令沿用方案中的键。改过的键
-//! 在其生效范围内取代其他命令的同一个键。插件目标（见 [`parse_target`]）的条目原样保留，由插件
-//! 快捷键的合并使用，不进入键位表。
+//! 在其生效范围内取代其他命令的同一个键。
 
 use std::collections::BTreeMap;
 
@@ -17,8 +16,8 @@ pub type Keys = (Stroke, Option<Stroke>);
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Custom {
     entries: Vec<(Action, Vec<Keys>)>,
-    /// 插件目标的条目：命令名 → 配置文件中的按键写法。没有在设置中改动的条目写回时保持原样。
-    plugins: BTreeMap<String, Vec<String>>,
+    /// 保留无法识别的带命名空间的命令，写回时沿用原值。
+    retained: BTreeMap<String, Vec<String>>,
 }
 
 /// 快捷键错误及其所属的命令和按键序号。
@@ -54,10 +53,13 @@ pub fn locate_shortcuts(
 }
 
 impl Custom {
+    /// 重置内置命令的快捷键，保留未知配置项。
+    pub fn reset_all(&mut self) {
+        self.entries.clear();
+    }
     /// 读入配置文件中的 `shortcuts`（命令名 → 按键写法），返回改过的键和读入时的问题。
     ///
-    /// 不认识的命令名、写法不对的插件目标和写法不对的键记入问题后跳过。插件目标的条目原样保留，
-    /// 其中写法不对的键同样记入问题。插件是否提供该目标要等插件读入后判断。
+    /// 保留旧版本的命名空间条目，其余未知命令和无效按键记入问题。
     pub fn from_config(map: &BTreeMap<String, Vec<String>>) -> (Custom, Vec<ShortcutProblem>) {
         let mut custom = Custom::default();
         let mut problems = Vec::new();
@@ -67,23 +69,16 @@ impl Custom {
                 index,
                 message,
             };
-            let action = match parse_target(id) {
-                Target::Action(action) => Some(action),
-                Target::Plugin(_) => None,
-                Target::Unknown => {
+            let Some(action) = Action::from_id(id) else {
+                if id.contains(['.', ':']) {
+                    custom.retained.insert(id.clone(), specs.clone());
+                } else {
                     problems.push(problem(
                         None,
                         t!("config-shortcut-unknown-command", name = id.as_str()),
                     ));
-                    continue;
                 }
-                Target::Malformed => {
-                    problems.push(problem(
-                        None,
-                        t!("config-shortcut-invalid-target", name = id.as_str()),
-                    ));
-                    continue;
-                }
+                continue;
             };
             let mut keys = Vec::new();
             for (index, spec) in specs.iter().enumerate() {
@@ -100,12 +95,7 @@ impl Custom {
                     )),
                 }
             }
-            match action {
-                Some(action) => custom.set(action, keys),
-                None => {
-                    custom.plugins.insert(id.clone(), specs.clone());
-                }
-            }
+            custom.set(action, keys);
         }
         (custom, problems)
     }
@@ -115,42 +105,8 @@ impl Custom {
         let mut map: BTreeMap<String, Vec<String>> = (self.entries.iter())
             .map(|(action, keys)| (action.id(), specs(keys, os)))
             .collect();
-        map.extend(self.plugins.clone());
+        map.extend(self.retained.clone());
         map
-    }
-
-    /// 返回只含插件目标条目的副本：换用导入的键位时保留这些条目。
-    pub fn plugin_entries(&self) -> Custom {
-        Custom {
-            entries: Vec::new(),
-            plugins: self.plugins.clone(),
-        }
-    }
-
-    /// 把插件目标 `target` 的键改为 `keys`，空表示该目标不设快捷键。
-    pub fn set_plugin(&mut self, target: &str, keys: &[Keys], os: Os) {
-        self.plugins.insert(target.to_owned(), specs(keys, os));
-    }
-
-    /// 去掉插件目标 `target` 的条目，恢复插件指定的键。
-    pub fn reset_plugin(&mut self, target: &str) {
-        self.plugins.remove(target);
-    }
-
-    /// 从插件目标 `target` 的条目中去掉与 `keys` 抢同一个键的，没有该条目时不变。
-    pub fn release_plugin(&mut self, target: &str, keys: Keys, os: Os) {
-        let Some(list) = self.plugins.get_mut(target) else {
-            return;
-        };
-        let taken = |spec: &String| parse_spec(spec).is_some_and(|other| clashes(other, keys));
-        if !list.iter().any(taken) {
-            return;
-        }
-        let kept: Vec<Keys> = (list.iter())
-            .filter_map(|spec| parse_spec(spec))
-            .filter(|&other| !clashes(other, keys))
-            .collect();
-        *list = specs(&kept, os);
     }
 
     /// 把命令 `action` 的键改为 `keys`，空表示不设快捷键。

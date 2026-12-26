@@ -251,8 +251,3 @@ pub fn pause(frame: &mut Frame<'_>, center: (f32, f32), color: Color, clip: Rect
 pub fn stop(frame: &mut Frame<'_>, center: (f32, f32), color: Color, clip: Rect) {
     draw(frame, Icon::Stop, center, 13.0, RING_STROKE, color, clip);
 }
-
-/// 绘制插件页的包图标。
-pub fn package(frame: &mut Frame<'_>, center: (f32, f32), color: Color, clip: Rect) {
-    draw(frame, Icon::Cube, center, 13.0, RING_STROKE, color, clip);
-}

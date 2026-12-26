@@ -1,7 +1,6 @@
 //! Git 页中的「API 密钥」：保存到系统凭据存储，兼容配置文件中的 `ai.apiKey`。
 
 use super::*;
-use crate::app::plugins::secrets::{AppSecretChange, SecretsDone};
 use crate::app::settings::ai_key::effective;
 use crate::credentials::{self, AppSecret};
 
@@ -22,8 +21,7 @@ fn saving_the_api_key_moves_it_out_of_the_config_file() {
     app.open_settings();
     app.settings_show_page(SettingsPage::Git);
 
-    let failed = SecretsDone::app(AppSecret::AiApiKey, true, false, AppSecretChange::Failed);
-    app.receive_plugin_secrets(failed);
+    app.ai_key_checked((true, false, Some(false)));
     assert_eq!(used(&app).as_deref(), Some("sk-legacy"));
 
     app.settings_start_editing(row);

@@ -77,7 +77,6 @@ fn restored_session(session: &Session, present: &[usize]) -> (Editor, Restored) 
             files,
             ..Prepared::default()
         },
-        true,
     );
     (editor, restored)
 }

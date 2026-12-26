@@ -5,23 +5,19 @@
 //! 全部输入。工具不支持时返回 [`FormatError`]，不会修改文档。
 
 pub(super) mod command;
-mod discover;
 mod fragment;
 mod install;
 pub mod json;
 mod large;
 mod place;
-mod required;
 mod temp;
 mod tools;
 
 pub use crate::tools::shell::Cancel;
-pub use discover::{Listed, Places};
 pub use install::{
     LspInstall, LspInstallStatus, guide as install_guide, knows as knows_how_to_install,
 };
 pub use place::ToolPlace;
-pub use required::ProgramDirs;
 pub use tools::{Auto, PRESETS, Preset, Survey, presets, presets_for};
 pub(crate) use tools::{find_in_bins, find_in_project};
 
@@ -191,8 +187,6 @@ pub enum Program {
 /// 确定计划要逐级检查项目中的文件，与运行一样在后台线程上进行。
 #[derive(Debug, Clone)]
 pub struct Plan {
-    /// Windows 插件工具按完整文件名查找。
-    exact_program: bool,
     /// 拆分后的命令参数，占位符尚未替换；第一个是程序。
     args: Vec<String>,
     /// 只格式化这一区段；为 `None` 时处理整个文件。
@@ -249,24 +243,6 @@ impl Plan {
         Survey::default().plan(task, language, file, root, configured)
     }
 
-    /// 为插件指定的命令创建计划。
-    ///
-    /// `bins` 是插件指定的存放程序的目录，为 `None` 时查看默认的目录。
-    ///
-    /// # Errors
-    ///
-    /// 命令无法解析或不适用于文档时返回错误。
-    pub fn for_plugin(
-        task: Task,
-        language: &Language,
-        file: &Path,
-        root: Option<&Path>,
-        command: &str,
-        bins: Option<&[String]>,
-    ) -> Result<Plan, FormatError> {
-        Survey::default().plan_plugin(task, language, file, root, command, bins)
-    }
-
     /// 用 `command` 创建格式化 `file` 的计划。
     ///
     /// 命令中的程序只写了名字时，给出 `survey` 则通过 [`tools::find_in_project_mode`] 先在项目中
@@ -281,35 +257,24 @@ impl Plan {
         file: &Path,
         root: Option<&Path>,
         survey: Option<&mut Survey>,
-        origin: Origin<'_>,
     ) -> Result<Plan, FormatError> {
-        let (plugin, bins) = match origin {
-            Origin::Settings => (false, None),
-            Origin::Plugin(bins) => (true, bins),
-        };
         let dir = file.parent().unwrap_or(Path::new("/"));
         let home = command_home(command, file);
         let mut args = command::split(command, home.as_deref()).map_err(FormatError::Failed)?;
         let place = ToolPlace::of(file);
-        if !plugin {
-            command::expand_crow_dir(&mut args, &place)?;
-        }
+
         let Some(name) = args.first_mut().filter(|name| !name.is_empty()) else {
             return Err(FormatError::Failed(t!("format-command-empty").to_owned()));
         };
-        let exact_program = plugin && place.windows_programs();
-        if exact_program {
-            *name = crow_config::plugin::windows_program(name).into_owned();
-        }
         let program = if name.contains(['/', '\\']) {
-            place.command_path(name, root.unwrap_or(dir), exact_program)
+            place.command_path(name, root.unwrap_or(dir), false)
         } else {
             None
         };
         let program = program.unwrap_or_else(|| {
-            match survey.and_then(|survey| {
-                tools::find_in_project_mode(survey, name, dir, exact_program, bins)
-            }) {
+            match survey
+                .and_then(|survey| tools::find_in_project_mode(survey, name, dir, false, None))
+            {
                 Some((path, folder)) => Program::Project {
                     path,
                     folder,
@@ -320,7 +285,6 @@ impl Plan {
         });
 
         Ok(Plan {
-            exact_program,
             args,
             range: None,
             program,
@@ -331,11 +295,6 @@ impl Plan {
             task: Task::Format,
             fragment: false,
         })
-    }
-
-    /// 是否按 Windows 插件规则查找程序。
-    pub fn exact_program(&self) -> bool {
-        self.exact_program
     }
 
     /// 是否要等到运行前才能确定工具：项目里看不出用什么工具，需要看装了哪个
@@ -365,15 +324,8 @@ impl Plan {
                 // 预设的命令都是预先写好的，一定能拆分。使用系统中安装的程序，不去项目里找
                 // （项目自带的程序运行前必须先询问用户）。
                 let auto = Some((preset.name, None));
-                let mut plan = Plan::with_command(
-                    preset.command,
-                    auto,
-                    &self.file,
-                    None,
-                    None,
-                    Origin::Settings,
-                )
-                .ok()?;
+                let mut plan =
+                    Plan::with_command(preset.command, auto, &self.file, None, None).ok()?;
                 plan.language = self.language;
                 plan.task = self.task;
                 if let Some(range) = &self.range
@@ -499,27 +451,7 @@ impl Survey {
         root: Option<&Path>,
         configured: Option<&str>,
     ) -> Result<Plan, FormatError> {
-        self.plan_mode(task, language, file, root, configured, Origin::Settings)
-    }
-
-    /// 选择插件指定的工具，共用本次项目文件查询。
-    ///
-    /// `bins` 是插件指定的存放程序的目录，为 `None` 时查看默认的目录。
-    ///
-    /// # Errors
-    ///
-    /// 命令无法解析或不适用于文档时返回错误。
-    pub fn plan_plugin(
-        &mut self,
-        task: Task,
-        language: &Language,
-        file: &Path,
-        root: Option<&Path>,
-        command: &str,
-        bins: Option<&[String]>,
-    ) -> Result<Plan, FormatError> {
-        let origin = Origin::Plugin(bins);
-        self.plan_mode(task, language, file, root, Some(command), origin)
+        self.plan_mode(task, language, file, root, configured)
     }
 
     fn plan_mode(
@@ -529,7 +461,6 @@ impl Survey {
         file: &Path,
         root: Option<&Path>,
         configured: Option<&str>,
-        origin: Origin<'_>,
     ) -> Result<Plan, FormatError> {
         if language.id == "text" {
             return Err(FormatError::Unavailable(
@@ -577,21 +508,12 @@ impl Survey {
         };
         // 运行前才确定工具时，使用系统中安装的程序，不在项目中查找（见 `Plan::settle`）。
         let survey = guesses.is_empty().then_some(self);
-        let mut plan = Plan::with_command(command, auto, file, root, survey, origin)?;
+        let mut plan = Plan::with_command(command, auto, file, root, survey)?;
         plan.language = language.name;
         plan.task = task;
         plan.guesses = guesses;
         Ok(plan)
     }
-}
-
-/// 命令的来源。
-#[derive(Debug, Clone, Copy)]
-enum Origin<'a> {
-    /// 用户设置或预设。
-    Settings,
-    /// 插件，附带插件指定的存放程序的目录。
-    Plugin(Option<&'a [String]>),
 }
 
 /// 返回展开命令 `command` 中开头的 `~/` 所用的主目录：文件 `file` 在远端主机上时是那台主机上
@@ -840,11 +762,6 @@ impl Formatter {
         plan.settle(|name| self.has_at(&place, name))
     }
 
-    /// 检查按完整文件名查找的插件程序，需在后台线程调用。
-    pub fn exact_installed(&self, plan: &Plan) -> Option<bool> {
-        self.locate_for(plan).map(|path| path.is_some())
-    }
-
     /// 检查计划中以路径指定的程序是否可用，需在后台线程调用。
     pub fn path_installed(&self, plan: &Plan) -> Option<bool> {
         let (Program::Project { path, .. } | Program::Path(path)) = &plan.program else {
@@ -860,15 +777,6 @@ impl Formatter {
         let place = ToolPlace::of(&plan.file);
         match &plan.program {
             Program::Project { path, .. } | Program::Path(path) => place.locate_path(path),
-            Program::Search(name) if plan.exact_program => match place {
-                ToolPlace::Local => Some(self.0.shell.find_exact(name)),
-                ToolPlace::Remote(target) => crate::remote_env::find_programs_mode(
-                    &target,
-                    std::slice::from_ref(name),
-                    true,
-                )?
-                .pop(),
-            },
             Program::Search(name) => self.find_for(&place, name),
         }
     }

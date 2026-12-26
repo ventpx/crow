@@ -6,6 +6,7 @@
 
 pub(crate) mod animation;
 pub(crate) mod bar_buttons;
+pub(crate) mod button_location;
 pub(crate) mod debug;
 pub(crate) mod diff;
 pub(crate) mod document_icons;
@@ -15,10 +16,12 @@ mod focus;
 pub(crate) mod git;
 pub(crate) mod hits;
 mod hover;
+mod icon_rasters;
 mod input;
 mod lifecycle;
 pub(crate) mod lsp;
-pub(crate) mod plugins;
+mod platforms;
+
 pub(crate) mod preview;
 mod release_notes;
 pub(crate) mod remote;
@@ -49,7 +52,7 @@ pub use editor::folding::FoldMotion;
 pub(crate) use editor::folding::fold_column;
 pub use editor::format::{FormatState, ToolAnswer};
 pub use editor::hint::NameHint;
-pub(crate) use editor::scrollbar::{Reveal, ScrollArea, Scrollbars, ThumbLook};
+pub(crate) use editor::scrollbar::{ScrollArea, Scrollbars, ThumbLook};
 pub use editor::sticky::StickyRow;
 pub(crate) use editor::sticky::{place_sticky_rows, sticky_limit};
 pub use focus::Focus;
@@ -90,12 +93,12 @@ pub(crate) use lifecycle::title_bar::resize_cursor;
 pub use lifecycle::title_bar::{WindowControl, WindowControls};
 pub(crate) use lifecycle::wallpaper::Layer as WallpaperLayer;
 use lifecycle::window::frame_interval;
-pub(crate) use plugins::rulers;
+
 pub(crate) use scroll::ScrollTarget;
 pub(crate) use settings::about::UpdateAction;
 pub(crate) use settings::shortcuts::KeyEdit;
-pub(crate) use settings::{CommunityInlineReadme, exclude_text, rulers_text};
 pub use settings::{DialogCache, SettingsState};
+pub(crate) use settings::{exclude_text, rulers_text};
 pub(crate) use status::install_extension_languages;
 pub(crate) use status::language_picker::LanguageRow;
 pub use status::motion::{StatusEntry, StatusKey, StatusMotion, StatusRow};
@@ -165,6 +168,8 @@ type OrderedTask = Box<dyn FnOnce() + Send>;
 /// 后台线程和系统回调（面板、菜单、提示框）送回事件循环的事件。
 #[derive(Debug)]
 pub enum UserEvent {
+    /// 系统凭据库返回的密钥状态，不包含密钥内容。
+    AiKeyChecked((bool, bool, Option<bool>)),
     /// 已在后台解析待移动文档的路径。
     TabsResolved(crate::crow::WindowKey, Vec<crate::crow::MovingTab>),
     /// 语言服务器有事件等待本窗口处理。
@@ -176,12 +181,7 @@ pub enum UserEvent {
 
     /// 打开或另存为面板已关闭；取消时路径为 `None`。
     Picked(Pick, Option<PathBuf>),
-    /// 插件请求的打开面板已关闭：选中的路径，取消时为空，面板不可用时为原因（没有桌面门户时
-    /// 原因为 `None`）。
-    PluginFiles(
-        Box<crate::app::plugins::code::FilesAsk>,
-        Result<Vec<PathBuf>, Option<String>>,
-    ),
+
     /// 后台启动浏览器的结果以及打开网页时是否有未保存的修改。
     BrowserOpened(std::io::Result<()>, bool),
     /// 全局搜索产生了新结果，或已搜索完成。
@@ -256,60 +256,7 @@ pub enum UserEvent {
     WindowControlsChanged(WindowControls),
     /// 后台读取主题目录的开始时刻、主题列表和读取中遇到的问题。
     ThemesLoaded(Instant, Box<(Themes, Vec<String>)>),
-    /// 后台已读取本机插件目录（含启动时刻与刷新序号）。
-    PluginsLoaded(Instant, u64, Arc<plugins::PluginCatalog>),
-    /// 本机插件目录需要重新读取。
-    RefreshPlugins,
-    /// 后台插件命令已结束。
-    PluginCommandFinished(Box<plugins::background::PluginCommandFinished>),
-    /// 后台插件命令运行途中有了待写入输出记录的行。
-    PluginCommandOutput,
-    /// 代码插件的进程有消息等待处理，值为插件标识。
-    CodePlugin(String),
-    /// 后台已启动代码插件的进程，或确认无法启动。
-    CodePluginStarted(Box<plugins::code::CodeStarted>),
-    /// 凭据线程已完成插件机密设置的读写。
-    PluginSecrets(Box<plugins::secrets::SecretsDone>),
-    /// 项目根目录的名称表已读出。
-    PluginRootEntries(Box<plugins::RootEntries>),
-    /// 大文件的主选区已读出。
-    PluginLargeSelection(plugins::LargeSelection),
-    /// 插件按钮的图标已栅格化。
-    PluginIcons(plugins::IconResult),
-    /// 后台已读取当前项目中的插件设置。
-    ProjectPlugins(Box<plugins::ProjectPlugins>),
-    /// 后台已读出用户或项目的片段文件。
-    SnippetFiles(Box<plugins::SnippetFiles>),
-    /// 窗口中的插件词法状态已改变。
-    PluginSyntaxChanged,
-    /// 用户已确认插件的权限。
-    PluginApproved(Box<plugins::PluginApproval>),
-    /// 后台已检查选中的安装来源。
-    PluginPrepared(Box<Result<plugins::PluginFound, String>>),
-    /// 用户已确认替换已安装的插件。
-    PluginReplace(Box<plugins::InstallPlugin>),
-    /// 用户已确认移除插件。
-    PluginRemove(PathBuf),
-    /// 后台已完成插件目录中的操作。
-    PluginOperation(Box<Result<plugins::PluginOperation, String>>),
-    /// 后台已完成加锁的插件目录操作（完成后释放对应插件的 FS 锁）。
-    PluginFsOperation(String, Box<Result<plugins::PluginOperation, String>>),
-    /// 安装前重新取得的索引，先应用撤销记录，再下载归档。
-    PluginRegistryLoaded(u64, Box<plugins::CommunityOutcome>),
-    /// 后台已完成插件 Git 仓库克隆和校验。
-    PluginGitFinished(u64, Box<plugins::PluginGitOutcome>),
-    /// 用户已同意从 Crow 官方获取插件列表。
-    CommunityPluginsAllowed,
-    /// 用户确认安装指定的已弃用版本。
-    InstallDeprecated(String, String),
-    /// 后台已完成社区插件列表的获取和解析。
-    CommunityPluginsLoaded(u64, Box<plugins::CommunityOutcome>),
-    /// 后台已完成从 Git 安装的插件的更新检查。
-    PluginUpdatesChecked(Box<plugins::PluginUpdateReport>),
-    /// 「全部更新」中的一个插件已结束，开始下一个。
-    PluginUpdateNext,
-    /// 社区插件仓库的说明已取回，或要在阅读标签中显示插件的更新日志。
-    PluginDoc(Box<plugins::PluginDocEvent>),
+
     /// 已读取导入主题的扩展清单或配色文件。
     ThemeImportReady,
     /// 字体菜单中的一批字体名已读出字形。
@@ -388,14 +335,7 @@ pub enum UserEvent {
     FocusFolder(PathBuf),
     /// 保存磁盘上已被修改的文档时，提示框上选择了是否覆盖。
     Overwrite(DocumentId, OverwriteChoice),
-    /// 插件命令准备保存时，用户已回应覆盖提示。
-    PluginCommandOverwrite(DocumentId, OverwriteChoice),
-    /// 用户已回答插件命令的运行确认，参数为是否运行。
-    PluginCommandConfirmed(bool),
-    /// 已在后台查找插件命令引用的最近目录。
-    PluginNearest(Box<plugins::nearest::NearestFound>),
-    /// 已在后台查找插件需要的程序。
-    PluginRequires(Box<plugins::requires::RequiresFound>),
+
     /// 用户确认放弃未保存的修改，按指定编码重新打开文档。
     ReopenEncoding(DocumentId, crow_editor::Encoding),
     /// 用户确认放弃未保存的修改，改按十六进制查看文档。
@@ -691,22 +631,7 @@ enum Drag {
     MarkdownBlock,
     /// 拖动预览中图片的把手调整大小（`App::drag_image_resize`）。
     ImageResize,
-    /// 仅在按下时所在的页面节点内扩展选区。
-    PageText {
-        doc: DocumentId,
-        code: Option<u64>,
-    },
-    /// 拖动插件页面动画的进度条。
-    PageScrub {
-        doc: DocumentId,
-        rect: Rect,
-    },
-    /// 拖动插件页面中的滑钮，记录完整轨道和所选滑钮。
-    PageSlider {
-        doc: DocumentId,
-        rect: Rect,
-        high: bool,
-    },
+
     /// 在表格中拖选单元格（`App::drag_table`）。
     TableCells,
     /// 拖动图片预览中的图片（`App::drag_picture`）；`at` 是上一次的鼠标位置（窗口坐标）。
@@ -726,11 +651,7 @@ enum Drag {
         start: f32,
         size: f32,
     },
-    /// 拖动编辑区与插件面板之间的间距：按下时的横坐标和面板当时的宽度（逻辑像素）。
-    PluginPanelDivider {
-        start: f32,
-        size: f32,
-    },
+
     /// 拖动 Git 面板的上沿：按下时的纵坐标、面板当时的高度（逻辑像素）。
     GitPanelDivider {
         start: f32,
@@ -748,12 +669,7 @@ enum Drag {
         start: f32,
         size: f32,
     },
-    /// 拖动文件树下方一个插件收缩栏的上沿：第几栏、按下时的纵坐标、页面当时的高度（逻辑像素）。
-    SectionDivider {
-        index: usize,
-        start: f32,
-        size: f32,
-    },
+
     /// 拖动提交视图中提交历史、工作树或储藏区域的上沿分隔线：区域、按下时纵坐标、区域当时的高度
     /// （逻辑像素）。
     CommitDrawerDivider {
@@ -941,14 +857,9 @@ pub struct App {
     pub(crate) remote_projects: workspace::exclude::RemoteProjects,
     /// 当前生效的配置。
     pub config: Config,
-    /// 窗口共用的 SVG 位图缓存，关闭插件时内置图标仍可用。
-    icon_rasters: std::sync::OnceLock<Arc<Mutex<plugins::Rasters>>>,
-    /// 本窗口的插件状态，模块关闭时为空。
-    pub(crate) plugins: Option<Box<plugins::Plugins>>,
-    /// 插件命令运行记录与机密缓存。
-    pub(crate) plugin_runtime: plugins::PluginRuntime,
-    /// 等插件读好之后换成文件页面的文本标签。
-    pub(crate) page_waits: plugins::file_pages::PageWaits,
+    /// 窗口共用的 SVG 位图缓存。
+    icon_rasters: std::sync::OnceLock<Arc<Mutex<icon_rasters::Rasters>>>,
+
     /// 配置与状态文件的写回：文件的路径、配置文件当前的内容和配置的版本号。
     pub(crate) store: settings::Store,
     /// 最近打开的目录和各目录的现场。
@@ -1318,7 +1229,7 @@ impl App {
         let inline_blame = matches!(hover, Hover::InlineBlame(_));
         let dismissed = dismissed || inline_blame;
         self.overlays.tooltip.blame_anchor = inline_blame.then_some(self.mouse());
-        let tipped = hover.has_tooltip() || recent_row || self.page_tip().is_some();
+        let tipped = hover.has_tooltip() || recent_row;
         self.overlays.tooltip.since = (tipped && !dismissed).then(Instant::now);
         self.overlays.tooltip.pointer_x = self.mouse().0;
         self.overlays.tooltip.shown = false;
@@ -1351,7 +1262,7 @@ impl App {
         self.pointer.deferred_press = None;
         self.pointer.close_pressed = None;
         self.pointer.control_pressed = None;
-        self.pointer.settings_plugin_pressed = None;
+
         self.pointer.expand_tab = None;
         self.end_pane_hold_after_press();
     }
@@ -1412,5 +1323,80 @@ impl App {
         if searching {
             self.follow_find_viewport();
         }
+    }
+}
+
+impl App {
+    /// 内置视图数量只取决于仓库状态。
+    pub(in crate::app) fn sidebar_view_count(&self) -> usize {
+        crow_layout::BASE_VIEWS.len() + usize::from(self.git.root.is_some())
+    }
+
+    /// 按显示比例排布侧栏视图，提交视图淡出时仍参与排版。
+    pub(crate) fn sidebar_tabs(&self) -> impl Iterator<Item = (Rect, SidebarView)> + Clone + '_ {
+        let commit = self.view_tab_share(SidebarView::Commit);
+        let views = crow_layout::BASE_VIEWS.into_iter().map(|v| (v, 1.0)).chain(
+            (self.git.root.is_some() || commit > 0.0).then_some((SidebarView::Commit, commit)),
+        );
+        crow_layout::view_tabs(self.layout.sidebar_button, self.layout.sidebar, views)
+    }
+
+    /// 指针所在的侧栏视图。
+    pub(in crate::app) fn sidebar_tab_at(&self, x: f32, y: f32) -> Option<SidebarView> {
+        self.sidebar_tabs()
+            .find_map(|(rect, view)| rect.contains(x, y).then_some(view))
+    }
+
+    pub(crate) fn word_wrap_on(&self) -> bool {
+        self.config.word_wrap == Some(true)
+    }
+    fn toggle_word_wrap(&mut self) {
+        self.settings_toggle(crow_layout::Setting::WordWrap);
+    }
+    pub(crate) fn can_show_preview(&self) -> bool {
+        self.editor
+            .active()
+            .is_some_and(crow_editor::Document::can_preview)
+    }
+    pub(crate) fn display_mode(&self) -> Option<crow_editor::PreviewMode> {
+        self.editor
+            .active()
+            .map(crow_editor::Document::preview_mode)
+    }
+    pub(crate) fn tab_hint(&self, index: usize) -> Option<String> {
+        crate::app::workspace::tab_names::tab_folder(self.editor.tabs(), index)
+    }
+    fn insert_field_text(&mut self, text: &str) {
+        self.edit_field(|field| field.insert(text));
+    }
+
+    pub(in crate::app) fn dialog_cursor_icon(
+        &self,
+        x: f32,
+        y: f32,
+    ) -> Option<winit::window::CursorIcon> {
+        if self.overlays.form_dialog.is_some() {
+            let in_field = if self.picker_chooses_form_base() {
+                crate::app::workspace::picker::picker_parts(self, self.layout.picker)
+                    .bar
+                    .contains(x, y)
+            } else {
+                self.dialog_part_at(x, y) == Some(crow_layout::DialogPart::Branch)
+            };
+            return Some(if in_field {
+                winit::window::CursorIcon::Text
+            } else {
+                winit::window::CursorIcon::Default
+            });
+        }
+        None
+    }
+}
+
+pub(crate) fn rulers<'a>(config: &'a Config, doc: &'a crow_editor::Document) -> &'a [usize] {
+    if config.editor_rulers.is_empty() {
+        doc.editor_defaults().rulers.as_deref().unwrap_or_default()
+    } else {
+        &config.editor_rulers
     }
 }

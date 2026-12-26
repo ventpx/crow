@@ -40,14 +40,12 @@ use crow_theme::SCROLLBAR_HIT;
 ///   [`panel::draw_view_tabs`]；
 /// - 第二行：左边是项目和分支的上下文栏（[`draw_context_bar`]，三个视图都一样），
 ///   右端是当前视图的工具按钮；
-/// - 下面是当前视图：文件树（底部是可以展开的大纲和插件的收缩栏，见 [`outline::draw_outline`]、
+/// - 下面是当前视图：文件树（底部是可以展开的大纲，见 [`outline::draw_outline`]、
 ///   [`outline::draw_sections`]）、全局搜索
-///   面板、提交视图或插件的侧栏页面。
+///   面板、提交视图。
 pub(in crate::view) fn draw_sidebar(app: &mut App, frame: &mut Frame<'_>) {
     panel::draw_view_tabs(app, frame);
-    if app.panels.sidebar.view != SidebarView::Files {
-        app.hits.plugin_sidebar.clear();
-    }
+    if app.panels.sidebar.view != SidebarView::Files {}
 
     if app.panels.sidebar.view == SidebarView::Search {
         let right = if app.editor.workspace.is_some() {
@@ -69,23 +67,12 @@ pub(in crate::view) fn draw_sidebar(app: &mut App, frame: &mut Frame<'_>) {
         return;
     }
 
-    if let SidebarView::Plugin(_) = app.panels.sidebar.view {
-        let (bar, right) = (
-            ContextBar::new(app, frame),
-            app.layout.sidebar_header.right() - 8.0,
-        );
-        draw_context_bar(app, frame, &bar, right);
-        crate::view::plugin_page::draw_sidebar(app, frame);
-        return;
-    }
-
     draw_project_header(app, frame);
     open_editors::draw_open_editors(app, frame);
     draw_tree(app, frame);
     if !app.outline_docked() {
         outline::draw_outline(app, frame);
     }
-    outline::draw_sections(app, frame);
 }
 
 /// 绘制提交视图：标题行左边是上下文栏，右端是工具按钮，下面是工作区的改动。
@@ -104,15 +91,11 @@ fn draw_project_header(app: &mut App, frame: &mut Frame<'_>) {
     let header = app.layout.sidebar_header;
     let bar = ContextBar::new(app, frame);
 
-    // 侧栏变窄时先收工具栏、后截名字：为完整的项目名留出宽度（分支不占宽度：放不下时不再绘制，
-    // 状态栏里始终显示），工具栏放不下时从右向左把按钮收进「⋯」菜单；只剩「⋯」时才截短名字，
-    // 项目名截到最小宽度（`TREE_NAME_MIN`）为止，它是切换目录的入口，必须始终可点击。插件按钮与
-    // 项目名一起留出宽度。
     let name_min = bar.left + bar.name_offset() + TREE_NAME_MIN;
-    let plugins = crate::view::bar_buttons::sidebar_buttons_width(app);
+
     (app.hits.tree_tools, app.hits.tree_more) = if bar.opened {
         let only_more = header.right() - 8.0 - BUTTON_SMALL - 4.0;
-        let name_right = (bar.left + bar.project_full() + plugins + 8.0)
+        let name_right = (bar.left + bar.project_full() + 8.0)
             .min(only_more)
             .max(name_min);
         tree_tools(header, name_right)
@@ -128,13 +111,7 @@ fn draw_project_header(app: &mut App, frame: &mut Frame<'_>) {
         .or(app.hits.tree_more.map(|more| more.x))
         .map_or(header.right() - 8.0, |x| x - BUTTON_GAP);
 
-    let room = (name_min, right);
-    let hits = crate::view::bar_buttons::draw_sidebar_buttons(app, frame, header, room);
-    let right = hits.last().map_or(right, |&(button, _)| button.x) - (4.0 - BUTTON_GAP);
-    if app.hits.plugin_sidebar != hits {
-        app.hits.plugin_sidebar = hits;
-        app.refresh_plugin_shown();
-    }
+    let right = right - (4.0 - BUTTON_GAP);
 
     draw_context_bar(app, frame, &bar, right);
     draw_tree_tools(app, frame);
@@ -602,7 +579,7 @@ fn draw_tree(app: &mut App, frame: &mut Frame<'_>) {
 /// 返回名称可以画到的横坐标：有 Git 状态时停在状态之前。
 fn name_limit(app: &App, entry: &Entry) -> f32 {
     let right = app.layout.tree.right();
-    match app.file_change(&entry.path) {
+    match app.git.change_of(&entry.path) {
         Some(_) => right - 16.0 - GIT_DOT - 6.0,
         None => right - 12.0,
     }
@@ -752,7 +729,7 @@ fn draw_tree_entry(
     // 右端的 Git 状态与诊断计数：文件最右是带颜色的 Git 字母（M、U、A……），目录有改动时显示圆点；
     // 含 Error / Warning 诊断的文件在 Git 状态左侧显示紧凑圆角计数徽标。名称会被右端标记截断的行在
     // 悬停时隐藏这些标记，以完整显示名称；放不下的部分继续绘制在编辑区上方。
-    let change = app.file_change(&entry.path);
+    let change = app.git.change_of(&entry.path);
     let letter = change
         .filter(|_| entry.kind != EntryKind::Dir)
         .map(|c| c.letter().to_string());
@@ -1045,11 +1022,9 @@ fn shows_current(app: &App, entry: &Entry) -> bool {
 /// 文件树中的行与放不下时在编辑区上方继续绘制的部分共用该颜色，使两段颜色连续。
 fn tree_entry_color(app: &App, entry: &Entry) -> Color {
     let p = &app.palette;
-    let color = match app.file_change(&entry.path) {
+    let color = match app.git.change_of(&entry.path) {
         Some(change) => git_color(p, change),
-        // 被 Git 忽略或插件标为不受版本管理的条目（`target/`、`node_modules/` 及其中的项）
-        // 用淡色绘制，表示其不受版本控制。
-        None if app.file_ignored(&entry.path) => p.text_dim,
+        None if app.git.is_ignored(&entry.path) => p.text_dim,
         None => p.text,
     };
     // 剪切了、还没粘贴的项绘制得更淡；合并显示的目录逐级判断（见 `draw_chain`）。

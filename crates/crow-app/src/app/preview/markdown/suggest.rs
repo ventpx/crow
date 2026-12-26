@@ -114,12 +114,10 @@ impl App {
         let now = self.editor.active().map(|d| (d.id, d.revision));
         if let Some((id, _, Kind::LanguageServer)) = self.preview.markdown.suggest.at {
             if now.is_some_and(|(active, _)| active == id)
-                && self.editor.active().is_some_and(|doc| {
-                    doc.lsp_attached()
-                        || self.snippets_for_language(doc.highlighter.language().id)
-                        || self.code_completion_declared(doc)
-                        || self.is_manifest(doc.id)
-                })
+                && self
+                    .editor
+                    .active()
+                    .is_some_and(|doc| doc.lsp_attached() || self.is_config_document(doc.id))
                 && self.focus == Focus::Editor
             {
                 return;
@@ -381,7 +379,6 @@ impl App {
         } else if kind == Kind::LanguageServer
             && matches!(key, Key::Named(NamedKey::ArrowDown | NamedKey::ArrowUp))
         {
-            self.note_completion_selection_moved();
         }
         self.request_redraw();
         true

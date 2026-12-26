@@ -25,22 +25,16 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame<'_>) {
             Some(percent) => t!("workspace-remote-dialog-downloading", percent = percent),
             None => app.form_plan(dialog).confirm.to_owned(),
         }),
-        FormKind::PluginGit(ref form) if form.is_registry() && dialog.running.is_some() => {
-            Some(t!("settings-plugin-registry-downloading").to_owned())
-        }
-        FormKind::Clone(_) | FormKind::PluginGit(_) if dialog.running.is_some() => {
+
+        FormKind::Clone(_) if dialog.running.is_some() => {
             Some(t!("git-clone-progress", percent = 100))
         }
         FormKind::Clone(_) => Some(t!("git-clone-button").to_owned()),
-        FormKind::PluginGit(_) => Some(app.form_plan(dialog).confirm.to_owned()),
+
         _ => None,
     });
     if let Some(text) = confirm {
-        let spinner = app.overlays.form_dialog.as_ref().is_some_and(|dialog| {
-            dialog.running.is_some()
-                && matches!(&dialog.kind, FormKind::PluginGit(form) if form.is_registry())
-        });
-        let w = fitted_button_w(frame, app.fonts.ui, &text) + if spinner { 18.0 } else { 0.0 };
+        let w = fitted_button_w(frame, app.fonts.ui, &text);
         app.track_confirm_width(w.ceil());
     }
     let layout = app.dialog_layout();
@@ -169,7 +163,7 @@ fn draw_card(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
         | FormKind::AddRepository => {
             return draw_question(app, frame, layout);
         }
-        FormKind::Clone(_) | FormKind::PluginGit(_) | FormKind::NewPlugin { .. } => {
+        FormKind::Clone(_) => {
             return draw_clone(app, frame, layout);
         }
         FormKind::Rebase(form) if form.message_only() => {
@@ -1147,41 +1141,13 @@ fn draw_clone(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
     );
     let running = dialog.running.is_some();
     let (title, placeholder, first) = match &dialog.kind {
-        FormKind::PluginGit(form) if form.is_registry() => (
-            if form.update.is_empty() {
-                t!("settings-plugin-registry-install")
-            } else {
-                t!("settings-plugin-registry-update")
-            },
-            "",
-            t!("settings-plugin-registry-selection"),
-        ),
-        FormKind::PluginGit(form) => (
-            if !form.update.is_empty() {
-                t!("settings-plugin-git-update-title")
-            } else {
-                t!("settings-plugin-git-title")
-            },
-            t!("settings-plugin-git-url-placeholder"),
-            t!("git-clone-url"),
-        ),
-        FormKind::NewPlugin { code } => (
-            if *code {
-                t!("settings-plugin-new-code-title")
-            } else {
-                t!("settings-plugin-new-title")
-            },
-            t!("settings-plugin-new-id-placeholder"),
-            t!("settings-plugin-new-id"),
-        ),
         _ => (
             t!("git-clone-title"),
             t!("git-clone-url-placeholder"),
             t!("git-clone-url"),
         ),
     };
-    let plugin_git = matches!(dialog.kind, FormKind::PluginGit(_));
-    let new_plugin = matches!(dialog.kind, FormKind::NewPlugin { .. });
+
     let card = layout.card;
     frame.rounded(card, RADIUS_CARD, p.editor_bg);
     let header = layout.header;
@@ -1203,27 +1169,10 @@ fn draw_clone(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
         t!("common-dialog-name"),
         t!("common-dialog-location"),
     ];
-    if plugin_git {
-        let label = layout.labels[0];
-        ui_text_small(frame, app, label.x, label, first, p.text_muted, card);
-    } else {
+    {
         draw_labels(app, frame, layout, labels);
     }
-    let registry_label = match &dialog.kind {
-        FormKind::PluginGit(form) => form.registry_label(),
-        _ => None,
-    };
-    if let Some(label) = &registry_label {
-        ui_text(
-            frame,
-            app,
-            layout.branch.x,
-            layout.branch,
-            label,
-            p.text,
-            layout.branch,
-        );
-    } else {
+    {
         draw_field(
             app,
             frame,
@@ -1235,11 +1184,7 @@ fn draw_clone(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
         );
     }
     if layout.second.w > 0.0 {
-        let hint = if new_plugin {
-            t!("settings-plugin-new-name-placeholder").to_owned()
-        } else {
-            app.clone_name_hint()
-        };
+        let hint = { app.clone_name_hint() };
         draw_field(
             app,
             frame,
@@ -1262,29 +1207,14 @@ fn draw_clone(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
         true,
         hover,
     );
-    // 克隆中主按钮显示总进度：按比例铺强调色；进度还没开始（远端计数、压缩）时写「正在克隆…」。
-    // 新建插件没有进度，生成期间主按钮置灰。
-    let progress = if new_plugin {
-        None
-    } else if plugin_git {
-        app.plugin_git_progress()
-    } else {
-        app.clone_progress()
-    };
+    let progress = app.clone_progress();
     match progress.filter(|_| running) {
         Some(percent) => {
             let text = t!("git-clone-progress", percent = percent);
             let fraction = f32::from(percent) / 100.0;
             draw_progress_button(app, frame, layout.confirm, &text, fraction);
         }
-        None if running && !new_plugin => {
-            let confirm = if registry_label.is_some() {
-                t!("settings-plugin-registry-downloading")
-            } else {
-                t!("git-clone-running")
-            };
-            draw_busy_pill(app, frame, layout.confirm, confirm);
-        }
+
         None => {
             let enabled = plan.enabled && !running;
             draw_action(

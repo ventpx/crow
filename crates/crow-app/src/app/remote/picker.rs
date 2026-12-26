@@ -27,7 +27,7 @@ use winit::keyboard::{Key, NamedKey};
 
 use super::{After, parse_destination};
 use crate::app::animation::Card;
-use crate::app::workspace::files::{Pick, PickField};
+use crate::app::workspace::files::Pick;
 use crate::app::workspace::project::opens_on_host;
 use crate::app::{App, Focus, UserEvent};
 use crate::field::TextField;
@@ -76,9 +76,7 @@ impl Purpose {
             Purpose::Open | Purpose::Terminal => Verb::Open,
             Purpose::Add => Verb::Add,
             Purpose::Pick(Pick::AddFolder) => Verb::Add,
-            Purpose::Pick(
-                Pick::WorktreeFolder | Pick::Download(_) | Pick::PluginInputFolder { .. },
-            ) => Verb::Select,
+            Purpose::Pick(Pick::WorktreeFolder | Pick::Download(_)) => Verb::Select,
             Purpose::Pick(_) => Verb::Open,
         }
     }
@@ -418,28 +416,6 @@ impl App {
         self.show_remote_picker(Stage::Browse { target, home, dir }, purpose);
     }
 
-    /// 从主机 `target` 上的目录 `dir` 开始浏览，选中的目录填入插件输入字段 `field`。
-    pub(in crate::app) fn browse_remote_for_plugin_input(
-        &mut self,
-        target: Target,
-        dir: String,
-        field: usize,
-    ) {
-        let dir = if dir.is_empty() { "/".to_owned() } else { dir };
-        let pick = Pick::PluginInputFolder {
-            field: PickField::Input(field),
-            dir: None,
-        };
-        self.show_remote_picker(
-            Stage::Browse {
-                target: Some(target),
-                home: String::new(),
-                dir,
-            },
-            Purpose::Pick(pick),
-        );
-    }
-
     /// 在面板中选本机的目录或文件，选定后交给面板种类 `kind` 原来的流程（`App::on_picked`），
     /// 代替不可用的系统面板。从 `kind` 指定的目录开始，没有指定时从主目录开始。
     ///
@@ -451,7 +427,7 @@ impl App {
         let home = home.unwrap_or_default();
         let start = match &kind {
             Pick::FolderOf(dir) => dir.to_str().unwrap_or(&home),
-            Pick::PluginInputFolder { dir: Some(dir), .. } => dir.to_str().unwrap_or(&home),
+
             _ => &home,
         };
         // 与目录阶段的写法一致：根目录以外不以 `/` 结尾。
@@ -460,9 +436,7 @@ impl App {
         if let Some(dialog) = self.overlays.form_dialog.take() {
             self.overlays.parked_dialog = Some(dialog);
         }
-        if let Some(dialog) = self.overlays.plugin_input.take() {
-            self.overlays.parked_plugin_input = Some(dialog);
-        }
+
         self.show_remote_picker(Stage::Browse { target, home, dir }, Purpose::Pick(kind));
     }
 

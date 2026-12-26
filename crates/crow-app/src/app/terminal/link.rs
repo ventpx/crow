@@ -11,9 +11,9 @@ use std::path::{Path, PathBuf};
 use super::App;
 use super::helper::{bytes_path, reported_path};
 use super::locate::{locations, position, url_across};
-use super::tab::{TermTab, cells_text, col_at, logical_text};
+use super::tab::{TermTab, cells_text};
 use crate::app::NoticeKind;
-use crate::app::plugins::problems::char_column;
+
 use crate::system;
 use cpui_render::Rect;
 use crow_editor::goto::{self, TargetPos};
@@ -28,12 +28,6 @@ pub(crate) enum Target {
     File {
         path: PathBuf,
         line: Option<usize>,
-        col: Option<usize>,
-    },
-    /// 插件问题匹配器认出的文件位置。行号从 1 起，列号是行内从 1 起的 UTF-8 字节数。
-    Problem {
-        path: PathBuf,
-        line: usize,
         col: Option<usize>,
     },
 }
@@ -238,9 +232,7 @@ fn link_at(
     exists: &dyn Fn(&Path, bool) -> bool,
 ) -> Option<(usize, usize, Target)> {
     let text = tab.line(line)?;
-    if let Some(link) = plugin_problem_at(tab, logical_text(text), col) {
-        return Some(link);
-    }
+
     if let Some(link) = osc8_at(tab, text, col, root) {
         return link;
     }
@@ -293,29 +285,6 @@ fn link_at(
             path,
             line: found.line,
             col: found.col,
-        },
-    ))
-}
-
-fn plugin_problem_at(tab: &TermTab, text: &str, col: usize) -> Option<(usize, usize, Target)> {
-    use crate::app::plugins::{problems::resolve_path, program_platform};
-
-    let run = tab.run.as_ref()?;
-    let patterns = &run.plugin.as_ref()?.command.problem_patterns;
-    let problem = patterns.iter().find_map(|pattern| pattern.captures(text))?;
-    let end = col_at(text, text.len());
-    if col >= end {
-        return None;
-    }
-    let cwd = run.working_directory();
-    let path = resolve_path(&cwd, program_platform(Some(&cwd)), problem.file)?;
-    Some((
-        0,
-        end,
-        Target::Problem {
-            path,
-            line: problem.line,
-            col: problem.column,
         },
     ))
 }
@@ -382,7 +351,6 @@ impl App {
         let (path, line, col) = match &link.target {
             Target::Url(url) => return Some((anchor, url.clone())),
             Target::File { path, line, col } => (path, *line, *col),
-            Target::Problem { path, line, col } => (path, Some(*line), *col),
         };
         let relative = self.relative_path(path);
         let mut text = relative.unwrap_or_else(|| path.display().to_string());
@@ -416,9 +384,7 @@ impl App {
                     );
                 }
             }
-            Target::File { path, .. } | Target::Problem { path, .. }
-                if reveal || self.is_folder(&path) =>
-            {
+            Target::File { path, .. } if reveal || self.is_folder(&path) => {
                 self.reveal_path(&path);
             }
             Target::File { path, line, col } => {
@@ -428,14 +394,6 @@ impl App {
                 } else {
                     self.open_path(&path);
                 }
-            }
-            Target::Problem { path, line, col } => {
-                self.open_path_then(&path, move |app| {
-                    let byte = col.unwrap_or(1) - 1;
-                    let col = (app.editor.active())
-                        .map_or(byte, |doc| char_column(doc.text(), line - 1, byte));
-                    app.go_to(line - 1, col, 0);
-                });
             }
         }
         self.request_redraw();

@@ -76,7 +76,7 @@ fn config_notice_opens_the_reported_file_and_nested_value() {
     assert_eq!(doc.path.as_ref(), Some(&path));
     assert_eq!(doc.selection.from(), offset);
     assert_eq!(
-        doc.plugin_diagnostics(0..usize::MAX)
+        doc.config_diagnostics(0..usize::MAX)
             .next()
             .unwrap()
             .0

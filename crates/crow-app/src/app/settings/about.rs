@@ -109,7 +109,6 @@ impl App {
             return self.settings_open_release_notes();
         }
         let url = match setting {
-            Setting::PluginRequired(..) => self.plugin_required_url(setting),
             _ => crow_layout::about_link(setting),
         };
         let Some(url) = url else {

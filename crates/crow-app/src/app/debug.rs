@@ -23,7 +23,6 @@ use super::*;
 use crate::app::lifecycle::alert::AlertButton;
 
 pub(crate) use draft::{Added, Draft, Drafted};
-pub(crate) use launch::Adapter;
 use launch::{host_text, launch_arguments};
 pub(crate) use panel::{CONSOLE_PAD, DebugHit, DebugPanel, PANE_PAD, PANE_TITLE};
 pub(crate) use session::{Node, Row, State};
@@ -260,15 +259,7 @@ impl App {
             return false;
         };
         let language = doc.highlighter.language().id;
-        let folder = doc.path.as_deref().and_then(Path::parent);
         (dap::ADAPTERS.iter()).any(|adapter| adapter.languages.contains(&language))
-            || self
-                .contributions()
-                .zip(folder)
-                .is_some_and(|(all, folder)| {
-                    (all.debug_adapters(folder))
-                        .any(|adapter| adapter.languages.iter().any(|id| id == language))
-                })
     }
 
     /// 能否开始或继续调试：程序运行途中或正在执行调试前构建时不能。
@@ -288,7 +279,7 @@ impl App {
         let workspace = self.editor.workspace.as_ref();
         let folder = (workspace.and_then(|workspace| workspace.folder_of(path)))
             .or_else(|| path.parent())?;
-        let adapter = self.debug_adapters(folder).find(|adapter| {
+        let adapter = self.debug_adapters().find(|adapter| {
             adapter.runs_file.is_some() && adapter.languages.iter().any(|id| id == language)
         })?;
         let program = crow_config::Json::String(adapter.runs_file?);
@@ -499,7 +490,7 @@ impl App {
     /// 启动适配器，打开调试面板。
     fn open_debug_session(&mut self, entry: DebugEntry) {
         let Some(adapter) = self
-            .debug_adapters(&entry.folder)
+            .debug_adapters()
             .find(|a| a.name == entry.config.adapter)
         else {
             let name = entry.config.adapter.as_str();

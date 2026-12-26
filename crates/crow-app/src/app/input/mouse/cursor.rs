@@ -34,12 +34,6 @@ impl App {
             self.set_cursor_icon(icon);
             return;
         }
-        if matches!(self.pointer.drag, Drag::PageText { .. })
-            || matches!(self.pointer.drag, Drag::Field) && self.focus == Focus::PageField
-        {
-            self.set_cursor_icon(CursorIcon::Text);
-            return;
-        }
         if matches!(self.pointer.drag, Drag::DiffSplit { .. }) {
             self.set_cursor_icon(CursorIcon::ColResize);
             return;
@@ -184,16 +178,9 @@ impl App {
             || self.over_diff_text(x, y))
             && x < self.layout.editor.right() - SCROLLBAR_HIT
             || self.over_merge_side_text(x, y))
-            && matches!(
-                target,
-                Target::Editor | Target::InlineBlame(_) | Target::PluginNote(_)
-            );
+            && matches!(target, Target::Editor | Target::InlineBlame(_));
         // 日志详情中可选择的文字上（不含可点击的提交号和文件）显示文本光标。
         let in_field = self.field_at(x, y).is_some()
-            || matches!(target, Target::PluginPage(at) if self.page_hit_is_field(at))
-            || (self.plugins.is_some()
-                && matches!(target, Target::None | Target::Editor | Target::Tree(_))
-                && self.page_text_hovered())
             || matches!(
                 self.pointer.drag,
                 Drag::LogText
@@ -231,12 +218,10 @@ impl App {
             }
         } else if matches!(
             self.pointer.drag,
-            Drag::OutlineDivider { .. }
-                | Drag::SectionDivider { .. }
-                | Drag::CommitDrawerDivider { .. }
+            Drag::OutlineDivider { .. } | Drag::CommitDrawerDivider { .. }
         ) || matches!(
             self.pointer.hover,
-            Hover::OutlineDivider | Hover::SectionDivider(_) | Hover::CommitDrawerDivider(_)
+            Hover::OutlineDivider | Hover::CommitDrawerDivider(_)
         ) {
             CursorIcon::RowResize
         } else if let Some(axis) = self.pane_divider_axis() {
@@ -285,10 +270,6 @@ impl App {
             } else {
                 CursorIcon::RowResize
             }
-        } else if matches!(self.pointer.drag, Drag::PluginPanelDivider { .. })
-            || self.pointer.hover == Hover::PluginPanelDivider
-        {
-            CursorIcon::ColResize
         } else if self.split_divider_active() {
             if self.split_position().vertical() {
                 CursorIcon::RowResize
@@ -333,10 +314,8 @@ impl App {
                 )
         ) || matches!(target, Target::BlameOpen(_))
             || matches!(target, Target::InlineBlame(_)) && self.command_held()
-            || matches!(target, Target::PluginNote(key) if self.plugin_note_clickable(key))
             || self.terminal.link.is_some()
             || self.pointer.link.is_some()
-            || self.page_link_hovered()
             || matches!(target, Target::Panel(Hover::Panel(PanelButton::OpenFolder)))
         {
             // 提交图中的线可点击（沿线跳转）；终端中命令块的色带和吸顶的命令行同样可点击。

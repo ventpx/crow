@@ -20,19 +20,19 @@ pub const PICKER_ROW: f32 = 24.0;
 pub const PICKER_PAD: f32 = 6.0;
 /// 位置浮窗（定义、用法、书签）底栏的高度（逻辑像素）：显示选中项的完整路径。
 pub const PLACES_FOOTER: f32 = 28.0;
-/// 标签栏和插件工具栏上内置按钮的数量，不含预览切换和「移至面板」。
+/// 栏上按钮的数量。
 pub const BAR_BUTTONS: usize = 3;
 
 mod dialog;
 mod overlays;
-mod plugin_input;
+
 mod settings;
 mod workspace;
 mod wrap;
 
 pub use dialog::*;
 pub use overlays::*;
-pub use plugin_input::*;
+
 pub use settings::*;
 pub use workspace::panel::*;
 pub use workspace::sidebar::*;
@@ -71,12 +71,13 @@ pub struct Layout {
     pub controls: Rect,
     /// 顶栏中放置标签和新建按钮的区域。
     pub tabs: Rect,
-    /// 前台窗格标签栏下方的插件工具栏，没有可见按钮时高度为 0。
-    pub plugin_toolbar: Rect,
+    /// 编辑区上方的工具栏。
+    pub toolbar: Rect,
+
     /// 标签栏右端切换「源代码 / 分栏 / 预览」的三个按钮（仅 SVG 等可预览的文件有，见
     /// [`preview_segments`]）；没有时为空矩形，由 `App::relayout` 放置。
     pub preview: Rect,
-    /// 标签栏右端和插件工具栏上的内置按钮，不显示的为空矩形，由 `App::relayout` 放置。
+    /// 栏上各按钮的位置。
     pub bar_buttons: [Rect; BAR_BUTTONS],
     /// 终端或日志标签在标签栏右端的「移至面板」按钮；当前标签不是两者时为空矩形。
     pub terminal_return: Rect,
@@ -113,10 +114,7 @@ pub struct Layout {
     pub other_terminal: Rect,
     /// 编辑区和另一侧终端面板之间的间距，拖动时调整该面板尺寸。
     pub other_terminal_divider: Rect,
-    /// 窗口最右边的插件面板卡片，收起时尺寸为 0。由 `App::relayout` 计算。
-    pub plugin_panel: Rect,
-    /// 编辑区和插件面板之间的间距，拖动时调整面板宽度。
-    pub plugin_panel_divider: Rect,
+
     /// 编辑区一栏（顶栏那一行连同下面的编辑区），终端面板最大化时铺满这一栏；面板关闭时尺寸
     /// 为 0。
     pub column: Rect,
@@ -127,6 +125,23 @@ pub struct Layout {
 }
 
 impl Layout {
+    /// 在编辑区上沿为工具栏留出空间。
+    pub fn reserve_toolbar(&mut self) {
+        let editor = self.editor;
+        let h = (BUTTON_SMALL + BUTTON_GAP).min(editor.h);
+        if h <= 0.0 || editor.w <= 0.0 {
+            return;
+        }
+        self.toolbar = Rect::new(editor.x, editor.y, editor.w, h);
+        for content in [&mut self.editor, &mut self.gutter, &mut self.text] {
+            content.y += h;
+            content.h -= h;
+        }
+        if self.search.h > 0.0 {
+            self.search.y += h;
+        }
+    }
+
     /// 根据窗口大小和界面状态计算各区域的位置。
     ///
     /// - `width`、`height`：窗口的逻辑大小。
@@ -242,7 +257,8 @@ impl Layout {
             controls: Rect::default(),
             controls_left: Rect::default(),
             tabs,
-            plugin_toolbar: Rect::default(),
+            toolbar: Rect::default(),
+
             preview: Rect::default(),
             bar_buttons: [Rect::default(); BAR_BUTTONS],
             terminal_return: Rect::default(),
@@ -261,28 +277,10 @@ impl Layout {
             terminal_divider: Rect::default(),
             other_terminal: Rect::default(),
             other_terminal_divider: Rect::default(),
-            plugin_panel: Rect::default(),
-            plugin_panel_divider: Rect::default(),
+
             column: Rect::default(),
             git_panel: Rect::default(),
             git_divider: Rect::default(),
-        }
-    }
-
-    /// 在前台窗格的编辑区上沿留出插件工具栏，保持编辑区下沿不变。
-    pub fn reserve_plugin_toolbar(&mut self) {
-        let editor = self.editor;
-        let h = PLUGIN_TOOLBAR_HEIGHT.min(editor.h);
-        if h <= 0.0 || editor.w <= 0.0 {
-            return;
-        }
-        self.plugin_toolbar = Rect::new(editor.x, editor.y, editor.w, h);
-        for content in [&mut self.editor, &mut self.gutter, &mut self.text] {
-            content.y += h;
-            content.h -= h;
-        }
-        if self.search.h > 0.0 {
-            self.search.y += h;
         }
     }
 
@@ -596,8 +594,6 @@ pub fn in_control_column(controls: &[Rect], gap: f32, x: f32) -> bool {
 /// 可以拖动的滚动条。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scrollbar {
-    /// 页面或其容器的滚动条，按显示实例区分。
-    Page(u64),
     /// 编辑区的竖直滚动条。
     Editor,
     /// 编辑区的水平滚动条。

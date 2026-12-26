@@ -83,22 +83,6 @@ const WARNING_MARK: char = '\u{E001}';
 /// 一个图标记号所占的宽度（逻辑像素）：与前文的间距 8、图标 11、图标与条数的间距 3。
 const MARK_ADVANCE: f32 = 22.0;
 
-/// 返回状态栏一组文字项按稳定数字宽度计的预留宽度（含项间距），用于窄窗口下优先保留内置状态。
-fn group_reserve(
-    frame: &mut Frame<'_>,
-    size: f32,
-    entries: &[(StatusKey, String, Option<StatusItem>)],
-) -> f32 {
-    if entries.is_empty() {
-        return 0.0;
-    }
-    let widest = widest_digit(frame, size);
-    entries
-        .iter()
-        .map(|(key, text, item)| entry_width(frame, size, widest, *key, text, *item).1 + STATUS_GAP)
-        .sum()
-}
-
 fn widest_digit(frame: &mut Frame<'_>, size: f32) -> char {
     ('0'..='9')
         .map(|digit| {
@@ -484,7 +468,6 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
     let mut status_hits = std::mem::take(&mut app.hits.status);
     status_hits.clear();
 
-    let small = app.fonts.ui_small;
     let markdown_preview = doc.filter(|doc| {
         doc.preview_mode() == crow_editor::PreviewMode::Preview
             && doc.preview_kind() == Some(crow_editor::PreviewKind::Markdown)
@@ -653,65 +636,12 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
         })
         .unwrap_or_default();
 
-    // 窄窗口下先收起插件项，为 Crow 自身的状态项保留空间。
-    let mut builtin_reserve = CRUMB_PAD;
     let show_run = app.terminal_enabled() && app.editor.root().is_some();
-    if show_run {
-        let slots = if app.run.current().is_none() {
-            1.0
-        } else if app.run_config_running() {
-            3.0
-        } else {
-            2.0
-        };
-        builtin_reserve += slots * (ICON_BUTTON_W + ITEM_GAP);
-    }
-    if let Some((label, ..)) = super::terminal::debug_status_badge(app) {
-        builtin_reserve +=
-            frame.measure(Font::ui(small), &label) + super::terminal::STATUS_CHROME + 6.0;
-    }
-    if lock_doc.is_some() {
-        builtin_reserve += ICON_BUTTON_W + ITEM_GAP;
-    }
-    builtin_reserve += group_reserve(frame, small, &update_items);
-    builtin_reserve += group_reserve(frame, small, &branch_items) * share;
-    builtin_reserve += group_reserve(frame, small, &picture_items);
-    builtin_reserve += group_reserve(frame, small, &pdf_items);
-    builtin_reserve += group_reserve(frame, small, &doc_items);
-    for (text, locked) in &flags {
-        let icon_w = if *locked { 13.0 } else { 0.0 };
-        builtin_reserve += frame.measure(Font::ui(small), text) + icon_w + 16.0 + ITEM_GAP;
-    }
-    let plugin_min_x = bar.x + MIN_RIGHT_X + builtin_reserve;
 
-    // 图标按钮在最右边：内置按钮的顺序见 `STATUS`，其后是插件面板开关和插件按钮。
     let button_hits = super::bar_buttons::draw_status_builtins(app, frame, bar, &mut right);
-    draw_plugin_panel_toggles(app, frame, bar, &mut right, plugin_min_x, &mut status_hits);
-    let mut plugin_hits = std::mem::take(&mut app.hits.plugin_status);
-    let changed = super::bar_buttons::draw_status_buttons(
-        app,
-        frame,
-        bar,
-        &mut right,
-        ITEM_GAP,
-        plugin_min_x,
-        &mut plugin_hits,
-    );
-    // 代码插件的文字项默认紧挨着插件按钮，左对齐的排在右侧一组的开头（见下方）。
-    super::bar_buttons::draw_status_texts(
-        app,
-        frame,
-        bar,
-        &mut right,
-        ITEM_GAP,
-        plugin_min_x,
-        false,
-        &mut status_hits,
-    );
+
     draw_debug_status(app, frame, bar, &mut right, &mut status_hits);
 
-    // 只读开关位于远程/插件按钮左侧；文档因自身的状态而只读时不显示。
-    // 只看 Markdown 预览时没有文本，同一个开关也显示（包括开启「全部只读」时，便于关闭）。
     if let Some(doc) = lock_doc
         && let Some((pill, center)) = icon_slot(bar, &mut right, 1.0)
     {
@@ -837,18 +767,6 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
             right = chip_right - CRUMB_PAD;
         }
     }
-    let mut pill_right = right + CRUMB_PAD;
-    super::bar_buttons::draw_status_texts(
-        app,
-        frame,
-        bar,
-        &mut pill_right,
-        ITEM_GAP,
-        bar.x + MIN_RIGHT_X,
-        true,
-        &mut status_hits,
-    );
-    right = pill_right - CRUMB_PAD;
 
     let left = Rect::new(bar.x, bar.y, (right - 16.0 - bar.x).max(0.0), bar.h);
     let mut x = bar.x + 14.0;
@@ -956,11 +874,6 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
     app.hits.crumbs = hits;
     app.hits.status = status_hits;
     app.hits.status_buttons = button_hits;
-    // 状态栏的插件按钮在绘制时才排好，排布变化时插件设置页「按钮与命令」一组随之更新。
-    app.hits.plugin_status = plugin_hits;
-    if changed {
-        app.refresh_plugin_shown();
-    }
 }
 
 /// 在状态栏所在的一行绘制 Vim 模式的命令行或查找：开头是 `:`、`/` 或 `?`，其后是输入框。
@@ -988,7 +901,6 @@ fn draw_command_line(app: &mut App, frame: &mut Frame<'_>) {
     app.hits.status = Vec::new();
     app.hits.status_message = None;
     app.hits.status_buttons.clear();
-    app.hits.plugin_status.clear();
 }
 
 /// 状态栏上的分支：分支名（分离头指针时是提交号），和上游有差异时加上落后的 `↓N`、领先的
@@ -1163,30 +1075,4 @@ fn draw_debug_status(
     let x = dot_r.right() + super::terminal::STATUS_GAP;
     ui_text_small(frame, app, x, pill, &label, color, bar);
     hits.push((pill.intersect(bar), item));
-}
-
-/// 绘制状态栏上插件面板页面的开关：每个面板页面一个，从左到右按插件和页面的顺序排列。图标是
-/// 页面自己的图标，页面显示在面板中时亮，否则灰。`right` 是左边剩下的右沿，画完后左移，位置
-/// 记入 `hits`。
-fn draw_plugin_panel_toggles(
-    app: &App,
-    frame: &mut Frame<'_>,
-    bar: Rect,
-    right: &mut f32,
-    min_x: f32,
-    hits: &mut Vec<(Rect, StatusItem)>,
-) {
-    let p = &*app.palette;
-    for at in (0..app.plugin_panel_page_count()).rev() {
-        let Some((pill, center)) = icon_slot_min(bar, right, 1.0, min_x) else {
-            break;
-        };
-        let item = StatusItem::PluginPanel(at);
-        let hovered = app.pointer.hover == Hover::Status(item);
-        draw_button(frame, p, pill, bar, hovered, false);
-        let lit = app.plugin_panel_page_shown(at) || hovered;
-        let color = if lit { p.text } else { p.text_muted };
-        app.draw_panel_page_icon(frame, at, center, color, bar);
-        hits.push((pill.intersect(bar), item));
-    }
 }

@@ -145,7 +145,6 @@ impl App {
         self.open_files_for_caller(targets, None);
     }
 
-    /// 转交的 `--wait` 请求按实际打开的标签等待，同一文件可能同时有文本标签和插件页面。
     pub(crate) fn open_files_for_caller(
         &mut self,
         targets: &[crate::cli::Target],
@@ -455,7 +454,6 @@ impl App {
             return;
         }
         self.window.hidden = false;
-        self.code_subscriptions();
         #[cfg(target_os = "macos")]
         {
             self.window.hide_after_fullscreen = false;

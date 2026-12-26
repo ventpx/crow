@@ -50,14 +50,6 @@ pub enum Action {
     RecentNotices,
     KeyboardShortcuts,
     RecordKeys,
-    /// 新建插件：填写标识、名称和位置后生成插件目录，并登记为开发插件。
-    NewPlugin,
-    /// 新建代码插件：同新建插件，生成带页面和 Python 主进程的插件目录。
-    NewCodePlugin,
-    /// 打开当前语言的用户片段文件，文件不存在时新建。
-    EditSnippets,
-    /// 打开当前语言的项目片段文件，文件不存在时新建。
-    EditProjectSnippets,
 
     NewFile,
     /// 在当前文件或选中项所在目录中新建文件。
@@ -293,8 +285,7 @@ pub enum Action {
     DetectIndentation,
     ChangeEndOfLine,
     ChangeLanguageMode,
-    /// 插入代码片段。
-    InsertSnippet,
+
     Fold,
     Unfold,
     ToggleFold,
@@ -389,11 +380,8 @@ pub enum Action {
     ShowPreviewSplit,
     ShowPreviewOnly,
     /// 选择当前文档的预览提供者。
-    PreviewWith,
     /// 在预览中定位源文档的插入点。
-    RevealInPreview,
     /// 返回预览位置对应的源代码。
-    GoToSource,
     /// 把当前标签设为只读或恢复为可以编辑。
     ToggleReadOnly,
     /// 把窗口里的全部标签设为只读或恢复。
@@ -616,8 +604,7 @@ pub enum Module {
     Remote,
     /// 语言服务器模块。
     Lsp,
-    /// 插件模块。
-    Plugins,
+
     /// 调试模块。
     Debug,
 }
@@ -673,11 +660,6 @@ impl Action {
     /// 按配置文件中的名字 `id` 返回命令；不认识时返回 `None`。
     pub fn from_id(id: &str) -> Option<Action> {
         ACTIONS.iter().copied().find(|action| action.id() == id)
-    }
-
-    /// 按插件快捷键的作用范围查找编辑区可用的内置命令。
-    pub fn editor_step(id: &str) -> Option<Action> {
-        Self::from_id(id).filter(|action| action.unbound_scope().covers(Context::Editor))
     }
 
     /// 返回没有预设快捷键时，自定义绑定的生效范围。
@@ -793,7 +775,6 @@ impl Action {
             | DetectIndentation
             | ChangeEndOfLine
             | ChangeLanguageMode
-            | InsertSnippet
             | CompareWithClipboard
             | CompareWithSaved
             | CursorLeft

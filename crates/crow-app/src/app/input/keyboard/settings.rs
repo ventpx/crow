@@ -1,7 +1,6 @@
 //! 设置浮层的按键处理。
 
 use super::*;
-use crow_layout::Setting;
 
 impl App {
     /// 处理设置浮层的按键，包括搜索、文本编辑和控件导航。
@@ -28,23 +27,6 @@ impl App {
 
         if cmd && matches!(base, "," | "w") {
             self.close_settings();
-            return;
-        }
-
-        if self.focus == Focus::PluginSearch {
-            match &event.logical_key {
-                Key::Named(
-                    key @ (NamedKey::ArrowUp
-                    | NamedKey::ArrowDown
-                    | NamedKey::Tab
-                    | NamedKey::Enter
-                    | NamedKey::Escape),
-                ) => {
-                    self.settings_named_key(*key);
-                }
-                _ if cmd && base == "f" => self.focus_settings_search(),
-                _ => self.on_key_field(event, base, cmd),
-            }
             return;
         }
 
@@ -78,7 +60,7 @@ impl App {
 
         match &event.logical_key {
             Key::Named(key) if self.settings_named_key(*key) => {}
-            Key::Character(text) if text == " " && !cmd && self.toggle_focused_plugin() => {}
+
             _ if cmd && base == "f" => self.focus_settings_search(),
             // 直接打字即开始搜索：焦点移到搜索框，这个字写进去。
             Key::Character(_) if !cmd && !self.pointer.modifiers.control_key() => {
@@ -116,42 +98,15 @@ impl App {
             NamedKey::Tab => self.settings_move(!self.pointer.modifiers.shift_key()),
             NamedKey::ArrowLeft => self.settings_step(false),
             NamedKey::ArrowRight => self.settings_step(true),
-            NamedKey::Enter if self.focus == Focus::PluginSearch => self.settings_move(true),
-            NamedKey::Space if self.toggle_focused_plugin() => {}
+
             NamedKey::Enter | NamedKey::Space => self.settings_activate(),
             _ => return false,
         }
         true
     }
 
-    fn toggle_focused_plugin(&mut self) -> bool {
-        let Setting::Plugin(index) = self.settings.selected else {
-            return false;
-        };
-        if self.settings_searching() {
-            return false;
-        }
-        if self.plugin_has_switch(index) {
-            self.settings_toggle(Setting::Plugin(index));
-        }
-        true
-    }
-
     fn escape_settings(&mut self) {
-        if !self.settings_searching() {
-            if self.close_plugin_settings() {
-                return;
-            }
-            if self.settings.selected.page() == crow_layout::SettingsPage::Plugins
-                && !self.settings.plugin_query.text().is_empty()
-            {
-                self.settings.plugin_query.set_text("");
-                self.set_focus(Focus::PluginSearch);
-                self.plugin_search_changed();
-                self.reset_blink();
-                return;
-            }
-        }
+        if !self.settings_searching() {}
         self.close_settings();
     }
 }

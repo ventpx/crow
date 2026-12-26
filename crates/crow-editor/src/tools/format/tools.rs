@@ -398,7 +398,7 @@ pub struct Survey {
     listings: HashMap<PathBuf, Option<Names>>,
     /// 单个路径的查询结果和读过的配置文件。
     files: Files,
-    /// 项目自带程序的查找结果，按程序名、起始目录、匹配模式和插件指定的目录缓存。
+    /// 项目自带程序的查找结果，按程序名、起始目录、匹配模式和指定的目录缓存。
     programs: HashMap<ProgramKey, Option<(PathBuf, PathBuf)>>,
 }
 
@@ -641,10 +641,9 @@ fn list_levels(levels: &[&Path]) -> Vec<Option<Names>> {
     })
 }
 
-/// 项目自带程序查找结果的缓存键：程序名、起始目录、匹配模式和插件指定的目录。
+/// 项目自带程序查找结果的缓存键：程序名、起始目录、匹配模式和指定的目录。
 type ProgramKey = (String, PathBuf, bool, Option<Vec<String>>);
 
-/// 返回插件指定的存放程序的目录：Windows 上最后一段为 `bin` 的目录同时按 `Scripts` 查找。
 fn local_bins(bins: &[String], windows: bool) -> Vec<String> {
     let mut out: Vec<String> = Vec::with_capacity(bins.len());
     for bin in bins {
@@ -659,7 +658,7 @@ fn local_bins(bins: &[String], windows: bool) -> Vec<String> {
     out
 }
 
-/// 返回插件指定目录中按 Windows 规则查找的文件名：程序名以 `.exe` 结尾时，同名的 `.cmd`、
+/// 返回指定目录中按 Windows 规则查找的文件名：程序名以 `.exe` 结尾时，同名的 `.cmd`、
 /// `.bat` 也各试一次。
 fn local_names(name: &str) -> Vec<String> {
     match name
@@ -675,9 +674,9 @@ fn local_names(name: &str) -> Vec<String> {
     }
 }
 
-/// 在 `dir` 及其各级上级目录中，按插件指定的目录 `bins` 查找程序 `name`，返回程序的路径。
+/// 在 `dir` 及其各级上级目录中，按指定的目录 `bins` 查找程序 `name`，返回程序的路径。
 ///
-/// `exact` 为真时按 Windows 插件规则查找。供语言服务器使用，每次都重新询问文件系统。
+/// `exact` 为真时按 Windows 完整文件名规则查找。供语言服务器使用，每次都重新询问文件系统。
 pub(crate) fn find_in_bins(
     name: &str,
     dir: &Path,
@@ -709,7 +708,7 @@ fn project_bins(windows: bool) -> &'static [&'static str] {
 ///
 /// 返回程序的路径，以及它所在的那一级项目目录。结果记在 `survey` 中，同一程序只查找一次。
 ///
-/// 插件给出 `bins` 时改为逐级查看其中的目录。
+/// 给出 `bins` 时改为逐级查看其中的目录。
 pub(super) fn find_in_project_mode(
     survey: &mut Survey,
     name: &str,

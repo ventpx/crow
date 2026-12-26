@@ -222,11 +222,7 @@ impl App {
         }
 
         let (x, y) = self.pointer.mouse;
-        if let Some((doc, id)) = self.page_drop_at(x, y) {
-            // 拖到插件页面的输入框或容器上：把文件交给插件，不移动文件。
-            self.send_page_drop(doc, &id, drag.paths);
-        } else if self.terminal_drop_group(x, y).is_some() || self.terminal_dock_at(x, y).is_some()
-        {
+        if self.terminal_drop_group(x, y).is_some() || self.terminal_dock_at(x, y).is_some() {
             // 拖进终端：插入路径，不移动文件。
             if let Some(group) = self.terminal_drop_group(x, y) {
                 self.drop_paths_on_terminal(group, (x, y), &drag.paths);
@@ -241,6 +237,7 @@ impl App {
         } else if let Some(dir) = drag.target {
             self.drop_entries(drag.paths, dir, false);
         }
+
         self.refresh_pointer_hover();
         self.request_redraw();
     }

@@ -179,9 +179,9 @@ impl Setting {
             S::GitTree => "git.commitTree",
             S::GitStagingArea => "git.stagingArea",
             S::GitConfirmCommitAll => "git.confirmCommitAll",
-            S::PluginsModule => "plugins.enabled",
+
             S::DebugModule => "debug.enabled",
-            S::PluginCheckUpdates => "plugins.checkUpdates",
+
             S::GitCombinedDiff => "git.combinedDiff",
             S::GitOpenWorktree => "git.openWorktree",
             S::GitLogPlacement => "git.logPlacement",
@@ -233,33 +233,11 @@ impl Setting {
             | S::ReplaceTheme
             | S::CancelTheme => return None,
             S::ExplorerMenu | S::FileAssociations | S::DefaultApps => return None,
-            S::OpenConfig
-            | S::ExportSettings
-            | S::ImportSettings
-            | S::InstallPlugin
-            | S::PluginCategory
-            | S::PluginSearch => {
+            S::OpenConfig | S::ExportSettings | S::ImportSettings => {
                 return None;
             }
-            S::PluginActions(_) | S::PluginHeader(_) | S::PluginBreadcrumb | S::PluginReset(..) => {
-                return None;
-            }
-            S::PluginResetAll(_) | S::PluginGlobalScope | S::PluginProject => return None,
-            S::PluginProblem(..) | S::PluginRequired(..) | S::PluginValue(..) => return None,
-            S::PluginDetails(_) | S::PluginProvides(_) | S::PluginRememberedEmpty(_) => {
-                return None;
-            }
-            S::PluginRun(..) | S::PluginLog(_) | S::PluginShown(..) => return None,
-            // 保存在状态文件中。
-            S::PluginFilePage(..) => return None,
-            S::PluginShownNote => return None,
-            S::PluginRememberedValue(..) | S::PluginEditInputs(_) => return None,
-            S::PluginForgetInputs(_) | S::PluginUpdateAll => return None,
-            S::PluginKeysNote(_) | S::PluginKey(..) | S::PluginStarter => return None,
-            S::Plugin(_) | S::PluginsEmpty | S::CommunityLoad | S::CommunityRefresh => return None,
-            S::CommunityStatus | S::CommunityRetry | S::CommunityPlugin(_) => return None,
+
             // 令牌保存在系统凭据存储中，不写入配置文件。
-            S::GithubToken => return None,
             // 提示词保存在单独的文件中。
             S::AiCommitPrompt => return None,
         })
@@ -391,6 +369,7 @@ impl Setting {
             Setting::Version => t!("settings-version"),
             Setting::Website => t!("settings-website"),
             Setting::Repository => "GitHub",
+
             Setting::Community => t!("settings-community"),
             Setting::Discord => "Discord",
             Setting::Sponsor => t!("settings-sponsor"),
@@ -467,46 +446,9 @@ impl Setting {
             Setting::GitPath => t!("settings-git-path"),
             Setting::GitGenerateCommitMessage => t!("settings-git-generate-commit-message"),
             Setting::AiBaseUrl => t!("settings-ai-base-url"),
-            Setting::PluginsModule => t!("settings-plugins-module"),
+
             Setting::DebugModule => t!("settings-debug-module"),
-            Setting::InstallPlugin => t!("settings-plugin-install"),
-            Setting::PluginSearch => t!("settings-plugin-search"),
-            Setting::PluginCategory => t!("settings-plugin-category"),
-            Setting::PluginUpdateAll => t!("settings-plugin-update-all-title"),
-            Setting::PluginCheckUpdates => t!("settings-plugin-check-updates"),
-            Setting::GithubToken => t!("settings-plugin-github-token"),
-            Setting::Plugin(_)
-            | Setting::PluginHeader(_)
-            | Setting::PluginBreadcrumb
-            | Setting::PluginDetails(_)
-            | Setting::PluginValue(..) => t!("settings-page-plugins"),
-            Setting::PluginActions(_) => t!("settings-plugin-settings"),
-            Setting::PluginReset(..) => t!("settings-reset"),
-            Setting::PluginResetAll(_) => t!("settings-plugin-reset-all"),
-            Setting::PluginGlobalScope => t!("settings-plugin-global-scope"),
-            Setting::PluginProject => t!("settings-plugin-project-none"),
-            Setting::PluginProblem(..) => t!("settings-plugin-problems"),
-            Setting::PluginRequired(..) => t!("settings-plugin-required"),
-            Setting::PluginProvides(_) => t!("settings-plugin-provides"),
-            Setting::PluginRun(..) => t!("settings-plugin-run-stop"),
-            Setting::PluginLog(_) => t!("settings-plugin-log"),
-            Setting::PluginShown(..) | Setting::PluginShownNote => t!("settings-plugin-shown"),
-            Setting::PluginFilePage(..) => t!("settings-plugin-file-pages"),
-            Setting::PluginRememberedEmpty(_) => t!("settings-plugin-remembered-empty"),
-            Setting::PluginRememberedValue(..) => t!("settings-plugin-remembered-title"),
-            Setting::PluginEditInputs(_) => t!("settings-plugin-remembered-edit"),
-            Setting::PluginForgetInputs(_) => t!("settings-plugin-remembered-forget"),
-            Setting::PluginKeysNote(false) => t!("settings-plugin-keys-note"),
-            Setting::PluginKeysNote(true) => t!("settings-plugin-keys-off"),
-            Setting::PluginKey(..) => t!("settings-plugin-keys"),
-            Setting::PluginsEmpty => t!("settings-plugins-empty"),
-            Setting::PluginStarter => t!("settings-plugin-community-title"),
-            Setting::CommunityLoad => t!("settings-plugin-community-load"),
-            Setting::CommunityRefresh => t!("settings-plugin-community-refresh"),
-            Setting::CommunityStatus | Setting::CommunityRetry => {
-                t!("settings-plugin-community-title")
-            }
-            Setting::CommunityPlugin(_) => t!("settings-plugin-community-title"),
+
             Setting::AiApiKey => t!("settings-ai-api-key"),
             Setting::AiProtocol => t!("settings-ai-protocol"),
             Setting::AiModel => t!("settings-ai-model"),

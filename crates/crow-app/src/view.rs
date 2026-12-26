@@ -38,13 +38,11 @@ mod fields;
 mod find_bar;
 mod git;
 mod overlays;
-mod plugin_input;
-pub(crate) mod plugin_page;
+
 mod popover;
 mod popup_menu;
 pub(crate) mod preview;
 mod settings;
-pub(crate) use settings::CachedMdLayout;
 mod shaped;
 mod shortcut_hints;
 mod status;
@@ -82,7 +80,7 @@ pub(crate) fn base(app: &App) -> [(Rect, Color); 3] {
     let (l, p) = (&app.layout, &*app.palette);
     let content = app.panes.card.unwrap_or_else(|| {
         let editor = l.editor;
-        let h = l.plugin_toolbar.h;
+        let h = l.toolbar.h;
         Rect::new(editor.x, editor.y - h, editor.w, editor.h + h)
     });
     [
@@ -116,9 +114,10 @@ fn draw_pane(app: &mut App, frame: &mut Frame<'_>, front: bool) {
         draw_top_bar(app, frame);
     }
     if front {
-        if !partial || frame.damaged(app.layout.plugin_toolbar) {
+        if !partial || frame.damaged(app.layout.toolbar) {
             bar_buttons::draw_toolbar(app, frame);
         }
+
         if !partial {
             app.sync_merge_panes();
         }
@@ -221,7 +220,7 @@ fn draw_contents(app: &mut App, frame: &mut Frame<'_>) {
     if !app.frame.incremental.partial {
         app.overlays.swatch_hits.borrow_mut().clear();
     }
-    app.track_card(Card::Plugin, app.overlays.plugin_input.is_some());
+
     // 设置浮层出现、消失的动画期间，下方的窗口和卡片内容不变，用动画开始时保存的快照绘制。
     if settings::draw_cached(app, frame) {
         return;
@@ -231,7 +230,6 @@ fn draw_contents(app: &mut App, frame: &mut Frame<'_>) {
         app.begin_scrollbars();
         settings::draw_standalone(app, frame);
         draw_window_controls(app, frame);
-        // Git 下载表单位于设置页上方，下载完成后的插件选择框和确认框仍在最上层。
         let dialog_open = app.overlays.form_dialog.is_some();
         app.track_card(Card::Dialog, dialog_open);
         dialog::draw_ghost(app, frame);
@@ -283,8 +281,7 @@ fn draw_contents(app: &mut App, frame: &mut Frame<'_>) {
 
     // 拆分后最后画前台窗格：浮层和各区域记下的位置都是它的。
     app.draw_panes(|app, front| draw_pane(app, frame, front));
-    plugin_page::draw_plugin_panel(app, frame);
-    app.finish_page_frame();
+
     draw_pane_dividers(app, frame);
     // 窗格增减后，变化之前的画面在新布局上淡出。
     app.draw_pane_motion(frame);
@@ -394,11 +391,7 @@ fn draw_contents(app: &mut App, frame: &mut Frame<'_>) {
         draw_over_settings(app, frame);
         return;
     }
-    if app.overlays.plugin_input.is_some() {
-        plugin_input::draw(app, frame);
-        draw_modal(app, frame);
-        return;
-    }
+
     if app.overlays.project_icon_dialog.is_some() {
         overlays::draw_project_icon_dialog(app, frame);
         draw_modal(app, frame);
@@ -469,9 +462,6 @@ fn draw_notices(app: &mut App, frame: &mut Frame<'_>) {
 
 /// 绘制设置浮层之上的输入对话框、窗口内菜单和提示框。
 fn draw_over_settings(app: &mut App, frame: &mut Frame<'_>) {
-    if app.overlays.plugin_input.is_some() {
-        plugin_input::draw(app, frame);
-    }
     draw_modal(app, frame);
 }
 
@@ -495,11 +485,7 @@ fn draw_island_corners(app: &App, frame: &mut Frame<'_>, editor: bool, sidebar: 
     if editor {
         round_editor_corners(app, frame);
     }
-    for card in [l.terminal, l.other_terminal, l.plugin_panel] {
-        if card.h > 0.0 && card.w > 0.0 {
-            round_island(app, frame, card);
-        }
-    }
+
     if l.git_panel.h > 0.0 {
         round_island(app, frame, l.git_panel);
     }
@@ -638,22 +624,6 @@ fn tinted_label(
     }
     let c = if on { accent } else { color };
     label(frame, app, size, (x, row), &text[start..], c, clip)
-}
-
-fn draw_busy_pill(app: &App, frame: &mut Frame<'_>, rect: Rect, label: &str) {
-    let p = &*app.palette;
-    let text = ellipsize(frame, label, app.fonts.ui, (rect.w - 28.0).max(0.0));
-    frame.rounded(rect, RADIUS_ROW, p.accent.alpha(0.12));
-    let tw = frame.measure(Font::ui(app.fonts.ui), &text);
-    let start = (center(rect).0 - (18.0 + tw) / 2.0).max(rect.x + 8.0);
-    icons::refresh_turned(
-        frame,
-        (start + 6.0, center(rect).1),
-        icons::spin_turn(),
-        p.accent,
-        rect,
-    );
-    ui_text(frame, app, start + 18.0, rect, &text, p.accent, rect);
 }
 
 fn stroke_card_border(frame: &mut Frame<'_>, p: &Palette, rect: Rect, radius: f32, clip: Rect) {
@@ -830,7 +800,7 @@ fn ui_text_small(
 
 /// 绘制文件图标，垂直中心在 `cy`，返回图标右边缘的 x 坐标。
 ///
-/// 插件为该文件名提供了图标时绘制插件图标，未提供或尚未栅格化时绘制内置图标。
+/// 绘制文件的内置图标。
 fn draw_file_icon(
     frame: &mut Frame<'_>,
     app: &App,
@@ -866,19 +836,6 @@ fn draw_action_button(
     Button::new(rect, hovered)
         .enabled(enabled)
         .action(app, frame, text, role);
-}
-
-fn draw_toggle(
-    frame: &mut Frame<'_>,
-    p: &Palette,
-    rect: Rect,
-    clip: Rect,
-    hovered: bool,
-    on: bool,
-) {
-    Button::new(rect, hovered)
-        .selected(on)
-        .toggle(frame, p, clip);
 }
 
 fn draw_button(

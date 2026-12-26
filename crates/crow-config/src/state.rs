@@ -26,14 +26,6 @@ pub const BADGE_COLORS: usize = 10;
 /// 记住的提交信息的条数上限，与输入框的输入历史相同。
 pub const MAX_COMMIT_MESSAGES: usize = 50;
 
-use file_pages::{file_pages_off_json, read_file_pages_off};
-use plugin_inputs::{PluginProjectInputs, plugin_inputs_json, read_plugin_inputs};
-use plugin_updates::{PluginUpdates, plugin_updates_json, read_plugin_updates};
-use plugins::{
-    PluginApprovals, approved_plugins_json, plugin_sources_json, read_approved_plugins,
-    read_plugin_sources, read_plugin_trees,
-};
-
 impl State {
     /// 把提交过的信息 `message` 记为最新的一条：相同的旧条目移到最前，超过上限时丢掉最旧的。
     pub fn remember_commit_message(&mut self, message: &str) {
@@ -166,6 +158,8 @@ impl BranchCleanup {
 /// 由程序维护的运行状态：最近目录、各目录的现场和项目工具选择。
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct State {
+    retained: BTreeMap<&'static str, Json>,
+    retained_sessions: BTreeMap<PathBuf, BTreeMap<&'static str, Json>>,
     /// 启动时读取的语言服务器许可。
     pub lsp: LspState,
     /// 最近打开的目录，最新的在前，不重复。
@@ -253,10 +247,7 @@ pub struct State {
     pub recent_languages: Vec<String>,
     /// 侧栏宽度（逻辑像素）；`None` 表示没有调整过。所有视图、窗口和仓库共用，下次启动沿用。
     pub panel_width: Option<f32>,
-    /// 插件面板的宽度（逻辑像素），`None` 表示没有调整过。所有窗口共用，下次启动沿用。
-    pub plugin_panel_width: Option<f32>,
-    /// 调整过的插件收缩栏高度（逻辑像素）。所有窗口和目录共用，下次启动沿用。
-    pub section_heights: BTreeMap<SessionSection, f32>,
+
     /// 大纲和终端面板的大小。
     pub panel_sizes: PanelSizes,
     /// 各类能预览的文件打开时的显示方式：键为种类（`markdown`、`svg`、`table`），值为
@@ -292,22 +283,7 @@ pub struct State {
     /// 每项为（所在的目录，原文）：项目设置（`.crow/config.json`）中的命令记在项目的 `.crow`
     /// 目录下，`latexmkrc` 记在它所在的目录下。同意只对这份原文有效，改写后重新询问。
     approved_commands: Vec<(PathBuf, String)>,
-    /// 用户批准的插件版本和权限：已安装的插件按标识保存，开发插件按目录保存。
-    approved_plugins: PluginApprovals,
-    /// 从 Git 安装的插件来源，按插件标识保存。
-    plugin_sources: BTreeMap<String, PluginSource>,
-    /// 从 Git 安装、位于仓库子目录的插件目录在已记录提交中的树对象号，按插件标识保存。
-    plugin_trees: BTreeMap<String, String>,
-    /// 从 Git 安装的插件的更新检查时间和结果。
-    plugin_updates: PluginUpdates,
-    /// 用户是否同意从 Crow 官方获取插件列表。
-    pub community_plugins_allowed: bool,
-    /// 插件运行时输入的按项目记住值，最近使用的项目在前，最多 [`MAX_PLUGIN_INPUT_PROJECTS`] 项。
-    plugin_inputs: Vec<PluginProjectInputs>,
-    /// 用户关掉的插件文件页面，每项为插件标识、点号和页面标识。
-    file_pages_off: std::collections::BTreeSet<String>,
-    file_page_defaults: Vec<file_pages::DefaultPage>,
-    preview_defaults: Vec<file_pages::DefaultPage>,
+
     /// 用户信任了配置的 Git 仓库（根目录）和当时配置的指纹，最近的在前，最多
     /// [`MAX_TOOL_CHOICES`] 项。
     ///
@@ -399,8 +375,6 @@ pub struct Session {
     pub sidebar_hidden: bool,
     /// 左侧文件树下方的大纲是否展开；没有记录过的目录为 `false`。
     pub outline_open: bool,
-    /// 文件树下方展开着的插件收缩栏。
-    pub sections: Vec<SessionSection>,
     /// 左侧文件树上方的「已打开的编辑器」面板是否显示；默认关闭。
     pub open_editors: bool,
     /// 开着这个目录的窗口关闭时的大小和位置；没有记录时用 [`State::window`]。
@@ -411,8 +385,7 @@ pub struct Session {
     pub repositories: SessionRepositories,
     /// 辅助栏；没有辅助标签时为 `None`。
     pub aux: Option<AuxSession>,
-    /// `tabs` 中以插件的文件页面打开的标签。
-    pub page_tabs: Vec<file_pages::PageTab>,
+
     /// 工作区外经 LSP 导航打开的文件及其借用的来源工作区根目录。
     pub lsp_origins: Vec<(PathBuf, PathBuf)>,
     /// 该目录中最近打开过的文件（含已关闭文件），按最近优先排列，供 `⌘E` / `⌘P` 跨重启使用。
@@ -573,11 +546,23 @@ impl State {
             .take(MAX_TOOL_CHOICES)
             .collect();
 
-        let approved_plugins = read_approved_plugins(root);
-        let plugin_sources = read_plugin_sources(root);
-        let plugin_trees = read_plugin_trees(root, &plugin_sources);
-        let plugin_updates = read_plugin_updates(root);
-        let plugin_inputs = read_plugin_inputs(root);
+        // 旧版本私有数据只原样回写，不解析或执行。
+        let retained = [
+            "approvedPlugins",
+            "developmentPlugins",
+            "pluginSources",
+            "pluginUpdates",
+            "pluginInputs",
+            "communityPluginsAllowed",
+            "filePageDefaults",
+            "previewDefaults",
+            "filePagesOff",
+            "pluginPanelWidth",
+            "sectionHeights",
+        ]
+        .into_iter()
+        .filter_map(|key| root.get(key).cloned().map(|value| (key, value)))
+        .collect();
 
         // 指纹是 64 位，存成十六进制字符串：JSON 的数字按 f64 读，精度不够，装不下。
         let trusted_repos = root
@@ -616,18 +601,8 @@ impl State {
             badges,
             tool_choices,
             approved_commands,
-            approved_plugins,
-            plugin_sources,
-            plugin_trees,
-            plugin_updates,
-            community_plugins_allowed: root
-                .get("communityPluginsAllowed")
-                .and_then(Json::as_bool)
-                .unwrap_or(false),
-            plugin_inputs,
-            file_pages_off: read_file_pages_off(root),
-            file_page_defaults: file_pages::defaults(root, "filePageDefaults"),
-            preview_defaults: file_pages::defaults(root, "previewDefaults"),
+            retained,
+
             trusted_repos,
             remote_keys,
             vim_marks,
@@ -664,6 +639,27 @@ impl State {
             .and_then(|value| read_session(value, PathBuf::new(), &mut earlier))
             .filter(|session| !session.tabs.is_empty());
         let sessions = root.get("sessions").and_then(Json::as_array);
+        // 旧版的页面和分区数据只随对应项目回写，不作为当前会话打开。
+        for value in sessions
+            .unwrap_or_default()
+            .iter()
+            .take(MAX_SESSIONS)
+            .chain(root.get("standalone"))
+        {
+            let fields: BTreeMap<_, _> = ["pageTabs", "sections"]
+                .into_iter()
+                .filter_map(|key| value.get(key).cloned().map(|v| (key, v)))
+                .collect();
+            if !fields.is_empty() {
+                let folder = value
+                    .get("folder")
+                    .and_then(Json::as_str)
+                    .unwrap_or_default();
+                state
+                    .retained_sessions
+                    .insert(PathBuf::from(folder), fields);
+            }
+        }
         for s in (sessions.unwrap_or_default().iter())
             .filter_map(|value| folder_session(value, &mut earlier))
         {
@@ -739,8 +735,7 @@ impl State {
             .and_then(Json::as_bool)
             .unwrap_or(false);
         state.panel_width = widths::read(root, "panelWidth");
-        state.plugin_panel_width = widths::read(root, "pluginPanelWidth");
-        state.section_heights = sections::read_heights(root.get("sectionHeights"));
+
         state.panel_sizes = PanelSizes::read(root);
         state.window = root
             .get("window")
@@ -1011,11 +1006,7 @@ impl State {
             fields.push(("stayOutsideApplications", Json::Bool(true)));
         }
         fields.extend(widths::json("panelWidth", self.panel_width));
-        fields.extend(widths::json("pluginPanelWidth", self.plugin_panel_width));
-        if !self.section_heights.is_empty() {
-            let heights = sections::heights_json(&self.section_heights);
-            fields.push(("sectionHeights", heights));
-        }
+
         fields.extend((self.panel_sizes.json()).map(|sizes| ("panelSizes", sizes)));
         if !self.preview_modes.is_empty() {
             let modes = self.preview_modes.iter();
@@ -1041,10 +1032,13 @@ impl State {
         });
         fields.push(("badges", Json::object(badges)));
 
-        let sessions = self.sessions.iter().map(session::session_json);
+        let encode = |session: &Session| {
+            session::session_json(session, self.retained_sessions.get(&session.folder))
+        };
+        let sessions = self.sessions.iter().map(encode);
         fields.push(("sessions", Json::Array(sessions.collect())));
         if let Some(standalone) = &self.standalone {
-            fields.push(("standalone", session::session_json(standalone)));
+            fields.push(("standalone", encode(standalone)));
         }
 
         if !self.remote_keys.is_empty() {
@@ -1067,26 +1061,6 @@ impl State {
             });
             fields.push(("approvedCommands", Json::Array(commands.collect())));
         }
-        fields.extend(approved_plugins_json(&self.approved_plugins));
-        if let Some(sources) = plugin_sources_json(&self.plugin_sources, &self.plugin_trees) {
-            fields.push(("pluginSources", sources));
-        }
-        if let Some(updates) = plugin_updates_json(&self.plugin_updates) {
-            fields.push(("pluginUpdates", updates));
-        }
-        if self.community_plugins_allowed {
-            fields.push(("communityPluginsAllowed", Json::Bool(true)));
-        }
-        if let Some(inputs) = plugin_inputs_json(&self.plugin_inputs) {
-            fields.push(("pluginInputs", inputs));
-        }
-        fields.extend(
-            file_pages::defaults_json(&self.preview_defaults).map(|v| ("previewDefaults", v)),
-        );
-        fields.extend(
-            file_pages::defaults_json(&self.file_page_defaults).map(|v| ("filePageDefaults", v)),
-        );
-        fields.extend(file_pages_off_json(&self.file_pages_off).map(|off| ("filePagesOff", off)));
         if !self.trusted_repos.is_empty() {
             let repos = self.trusted_repos.iter().map(|(folder, fingerprint)| {
                 Json::object(vec![
@@ -1096,6 +1070,11 @@ impl State {
             });
             fields.push(("trustedRepos", Json::Array(repos.collect())));
         }
+        fields.extend(
+            self.retained
+                .iter()
+                .map(|(&key, value)| (key, value.clone())),
+        );
         self.vim_fields(&mut fields);
 
         let mut out = Json::object(fields).write(0);
@@ -1530,16 +1509,14 @@ fn window_frame(json: &std::collections::BTreeMap<String, Json>) -> Option<Windo
 mod aux_layout;
 mod changelists;
 mod chosen;
-mod file_pages;
+
 mod panes;
 mod places;
-mod plugin_inputs;
-mod plugin_updates;
-mod plugins;
+
 mod recent;
 mod rename;
 mod repositories;
-mod sections;
+
 mod session;
 mod sizes;
 mod terminal;
@@ -1548,17 +1525,15 @@ pub mod writer;
 
 pub use aux_layout::{AuxKind, AuxPanel, AuxSearch, AuxSession};
 pub use changelists::{Changelist, ChangelistNameError, RepoChangelists};
-pub use file_pages::PageTab;
+
 pub use panes::{PaneNode, SessionPane, SessionPanes};
 use panes::{panes_json, read_panes};
 pub use places::{FilePlace, MAX_PLACES};
 use places::{read_file_places, write_file_places};
-pub use plugin_inputs::MAX_PLUGIN_INPUT_PROJECTS;
-pub use plugin_updates::PluginUpdate;
-pub use plugins::{ApprovalKey, PluginSource, RegistrySource, RegistryStatus};
+
 pub use repositories::SessionRepositories;
 use repositories::repositories_json;
-pub use sections::SessionSection;
+
 use session::read_session;
 pub use sizes::PanelSizes;
 use terminal::terminal_groups_json;

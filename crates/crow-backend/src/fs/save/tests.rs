@@ -49,7 +49,7 @@ fn checked_save_preserves_a_later_write() {
         };
         let result = save(&file, &options, |out| {
             std::fs::write(&file, b"external edit")?;
-            out.write_all(b"plugin")
+            out.write_all(b"other")
         });
         assert!(
             matches!(result, Err(SaveError::Io(e)) if e.kind() == io::ErrorKind::AlreadyExists)

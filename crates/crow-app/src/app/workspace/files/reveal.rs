@@ -16,7 +16,6 @@ impl App {
         doc.path
             .as_deref()
             .or_else(|| self.combined_current_path(id))
-            .or_else(|| self.plugin_page_file(id))
     }
 
     /// 标签在文件管理器中的目标：普通文档沿用其路径，差异的目标须有实际存在的本机文件。

@@ -88,11 +88,7 @@ impl App {
         let lsp_module = old.lsp_enabled != new.lsp_enabled;
         let debug_module =
             old.debug_enabled != new.debug_enabled || old.terminal_enabled != new.terminal_enabled;
-        let plugins = old.plugins_enabled != new.plugins_enabled
-            || old.plugins_active != new.plugins_active
-            || old.plugins_settings != new.plugins_settings
-            || old.plugins_dev != new.plugins_dev
-            || old.plugins_check_updates != new.plugins_check_updates;
+
         let inlays = old.lsp_inlay_hints != new.lsp_inlay_hints;
         let lsp_servers = old.lsp_servers != new.lsp_servers;
         let lsp_auto_start = old.lsp_auto_start != Some(true) && new.lsp_auto_start == Some(true);
@@ -147,9 +143,7 @@ impl App {
         if extension_languages {
             self.extension_languages_changed();
         }
-        if defaults {
-            self.refresh_language_defaults();
-        }
+        if defaults {}
         if wrap {
             self.word_wrap_changed();
         }
@@ -252,12 +246,7 @@ impl App {
         if stop_remote {
             self.stop_remote();
         }
-        if plugins {
-            self.plugins_config_changed();
-            if self.plugins_enabled() {
-                self.reload_state();
-            }
-        }
+
         if lsp_module {
             self.lsp_module_changed();
         }
@@ -275,9 +264,7 @@ impl App {
                 .map(|doc| doc.highlighter.language().id)
                 .filter(|id| old.lsp_command(id, host) != self.config.lsp_command(id, host))
                 .collect();
-            if !languages.is_empty() {
-                self.plugin_lsp_changed(&languages);
-            }
+            if !languages.is_empty() {}
         }
         if lsp_servers {
             self.lsp_servers_changed();
@@ -318,20 +305,7 @@ impl App {
             crate::macos::relocalize_app_menu();
             crate::macos::relocalize_window_menus();
         }
-        if self.plugins_enabled() {
-            self.relocalize_plugins();
-            self.refresh_community_view();
-            self.settings.community_readme_cache.clear();
-            self.settings.local_readme_cache.clear();
-            self.ensure_market_detail();
-            if self.settings.open
-                && self.settings.selected.page() == crow_layout::SettingsPage::Plugins
-                && self.settings.listed.plugin_tab == crow_layout::PluginTab::Installed
-            {
-                self.ensure_local_plugin_readme(self.settings.listed.selected_installed);
-            }
-            self.settings.plugin_md_layout = None;
-        }
+
         if !self.settings.open {
             return;
         }

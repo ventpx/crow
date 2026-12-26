@@ -179,7 +179,6 @@ impl Registration {
             Ok((child, result)) => (Some(child), result.map_err(RunError::Spawn), deadline),
             Err(_) => {
                 self.group.kill();
-                // 普通命令超时仍要收取管道里已有的内容，例如插件已经列出的候选项。
                 (None, Err(RunError::Timeout), Instant::now() + GRACE)
             }
         };

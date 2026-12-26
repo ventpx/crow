@@ -18,7 +18,6 @@ mod hub;
 mod inlays;
 mod install;
 mod linked;
-pub(in crate::app) mod manifest;
 mod navigation;
 mod policy;
 mod probe;
@@ -49,7 +48,6 @@ use crow_editor::{Document, DocumentId};
 use crow_i18n::t;
 use crow_lsp::{Capabilities, Client, Diagnostics, ProgressToken, ProgressValue, RequestError};
 
-use super::plugins::requires::Need;
 use super::{App, UserEvent};
 pub(crate) use association::LspSource;
 use association::{NavigationOrigin, Reuse, Startup};
@@ -62,7 +60,6 @@ use hub::{Delivery, Owner, Server};
 pub use install::{Install, Installed};
 pub(crate) use policy::Policy;
 pub(crate) use rename::RenameMarks;
-pub(in crate::app) use semantic::{LineToken, Shift, overlay, token_kind};
 
 /// 发出查找时的用户意图，等待读取项目配置时也保留原序号。
 #[derive(Clone, Copy)]
@@ -98,8 +95,6 @@ pub struct ServerKey {
     pub(crate) env: Vec<(String, String)>,
     /// 单条命令覆盖的环境变量。
     pub(crate) overrides: Vec<(String, String)>,
-    /// 插件提供的环境变量仅补充用户未设置的值。
-    pub(crate) plugin_env: bool,
     /// 该服务器使用的项目选项。
     pub(crate) project: Option<std::sync::Arc<configured::ProjectOptions>>,
 }
@@ -128,8 +123,6 @@ pub struct Probe {
     folder: Option<PathBuf>,
     /// 查找时配置的命令；未配置时为 `None`，按内置顺序选取一个服务器。
     configured: Option<Vec<crow_config::LspCommand>>,
-    plugin: bool,
-    platform: Option<crow_config::plugin::Platform>,
     /// 查找发出时的项目操作序号。晚到的结果不得覆盖其后作出的停用决定。
     epoch: u64,
     /// 是否为用户明确要求启动而查找。
@@ -140,8 +133,6 @@ pub struct Probe {
     fallback_root: bool,
     /// 各条命令的查找结果按配置顺序排列，Vue 的配套服务器追加在末尾。
     servers: Vec<Found>,
-    /// 提供服务器的插件需要而找不到的程序，这时各条命令都不查找。
-    missing: Option<Need>,
     /// 项目的 `lsp.select` 值无法匹配任何命令或内置服务器时的警告文本；查找已降级到默认链。
     selection_warning: Option<String>,
 }
@@ -155,7 +146,7 @@ struct Found {
     vue: bool,
     /// 当前复用的服务器。
     reuse: Option<Reuse>,
-    /// 程序由项目配置选定，或在插件指定的项目目录中找到。
+    /// 程序由项目配置选定，或在指定的项目目录中找到。
     project: bool,
     install: Option<Box<Install>>,
 }
@@ -314,8 +305,7 @@ pub(crate) struct Manager {
     previews: Option<navigation::PlacePreviews>,
     /// 问题面板。
     pub(in crate::app) panel: problems::ProblemsPanel,
-    /// 按插件清单检查的文档。
-    manifests: manifest::Manifests,
+    config_fixes: std::collections::HashMap<DocumentId, config_fix::Fixes>,
     projects: configured::Projects,
     /// 本窗口文档诊断发生变化的递增版本，供文件树惰性缓存使用。
     diagnostics_revision: u64,
@@ -622,13 +612,10 @@ impl App {
 
     /// 文件更名或关闭后更新关联，有进程时重新查找服务器。
     pub(in crate::app) fn lsp_documents_changed(&mut self) {
-        self.redecide_manifests();
-        if self.plugins_enabled() {
-            let ids: Vec<_> = self.editor.documents.iter().map(|doc| doc.id).collect();
-            for id in ids {
-                self.editor.refresh_file_association(id);
-            }
-        }
+        self.lsp
+            .config_fixes
+            .retain(|id, _| self.editor.index_of(*id).is_some());
+
         self.lsp.probes.retain(|id, probe| {
             self.editor
                 .document(*id)
@@ -750,16 +737,7 @@ impl App {
         let host = self.workspace_host();
         let host = host.as_ref().map(crow_backend::Target::as_str);
         let config = &self.config;
-        let contributions = self.plugins.as_ref().map(|plugins| plugins.contributions());
-        let command = |probe: &Probe| {
-            super::plugins::effective_lsp_commands(
-                config,
-                host,
-                contributions,
-                probe.language,
-                Some(&probe.path),
-            )
-        };
+        let command = |probe: &Probe| config.lsp_command(probe.language, host);
         let folder = self.editor.root().map(PathBuf::from);
         let keys: Vec<_> = (hub.servers())
             .filter(|(_, server)| server.live() && server.caps.is_some())
@@ -778,15 +756,6 @@ impl App {
                     && doc.path.as_ref() == Some(&probe.path)
                     && doc.highlighter.language().id == probe.language
                     && probe.configured.as_ref() == command(probe)
-                    && probe.plugin
-                        == (config.lsp_command(probe.language, host).is_none()
-                            && contributions
-                                .and_then(|active| {
-                                    active.lsp_tool(probe.language, Some(&probe.path))
-                                })
-                                .is_some())
-                    && (!probe.plugin
-                        || probe.platform == super::plugins::program_platform(Some(&probe.path)))
                     && probe.folder == folder
                     && doc.supports_lsp()
             };
@@ -889,7 +858,6 @@ impl App {
     /// 在保存通知之前同步该文档已捕获的改动，再通知各服务器。诊断依赖其他文件的服务器随后
     /// 重新拉取其他文档的诊断。
     pub(in crate::app) fn lsp_saved(&mut self, id: DocumentId) {
-        self.manifest_saved(id);
         if !self.lsp_running() {
             return;
         }
@@ -1025,8 +993,6 @@ pub enum Background {
     Workspace(workspace::WorkspaceResult),
     /// 已从协议列换算为字符列的语义标记。
     Semantic(semantic::SemanticResult),
-    /// 插件清单文档的检查结果。
-    Manifest(manifest::ManifestResult),
 }
 
 #[cfg(all(test, unix))]

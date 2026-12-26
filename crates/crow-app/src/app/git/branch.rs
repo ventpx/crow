@@ -195,7 +195,7 @@ pub(super) enum Then {
     Refresh,
     /// 克隆了仓库：重新取列表，打开它，`true` 是在新窗口打开。
     Open(PathBuf, bool),
-    /// 新建了工作树：通知插件，重新取列表，打开它。
+    /// 新建了工作树：重新取列表，打开它。
     Created(super::worktree::Created),
     /// 当前目录成为了仓库：重新查找仓库。
     Rescan,
@@ -1269,7 +1269,6 @@ impl App {
                         match then {
                             Then::Open(path, _) => self.open_in_new_window(&path),
                             Then::Created(created) => {
-                                self.code_worktree_created(Some(&root), &created);
                                 self.open_in_new_window(&created.dir);
                             }
                             _ => {}

@@ -41,10 +41,7 @@ pub(crate) enum FormKind {
     Question(Prompt, Option<String>),
     /// 克隆仓库：地址、名称、位置。
     Clone(super::clone::CloneForm),
-    /// 从 Git 地址安装或更新插件。
-    PluginGit(crate::app::plugins::PluginGitForm),
-    /// 新建插件：标识、名称、位置，见 [`crate::app::plugins`]。`code` 为真时生成代码插件。
-    NewPlugin { code: bool },
+
     /// 新建标签：名称、说明（可不填）；`at` 是标签指向的提交（完整的提交号）。
     Tag { at: String },
     /// 添加远程仓库，或修改 `editing` 的地址。
@@ -177,8 +174,6 @@ impl FormKind {
             FormKind::Worktree
             | FormKind::Branch { .. }
             | FormKind::Clone(_)
-            | FormKind::PluginGit(_)
-            | FormKind::NewPlugin { .. }
             | FormKind::Transfer(_)
             | FormKind::Cleanup(_)
             | FormKind::Rebase(_) => None,
@@ -451,7 +446,6 @@ impl App {
             self.close_prompt();
         }
         self.finish_name_input();
-        // 独立设置窗口承载插件安装表单，关闭设置会连同下载进度和错误提示一起隐藏。
         let back = if self.is_settings_window() {
             Focus::Settings
         } else {
@@ -500,9 +494,7 @@ impl App {
         if dialog.running.is_some() && matches!(dialog.kind, FormKind::Clone(_)) {
             self.cancel_clone();
         }
-        if dialog.running.is_some() && matches!(dialog.kind, FormKind::PluginGit(_)) {
-            self.cancel_plugin_git();
-        }
+
         if matches!(dialog.kind, FormKind::Question(..)) {
             self.decline_git_question();
         }
@@ -541,12 +533,10 @@ impl App {
         let window = self.layout.window;
         let dialog = self.overlays.form_dialog.as_ref();
         let mut layout = match dialog.map(|d| &d.kind) {
-            Some(FormKind::Clone(_) | FormKind::NewPlugin { .. }) => {
+            Some(FormKind::Clone(_)) => {
                 DialogLayout::clone_form(window, dialog.map_or(0.0, confirm_shown))
             }
-            Some(FormKind::PluginGit(_)) => {
-                DialogLayout::plugin_git_form(window, dialog.map_or(0.0, confirm_shown))
-            }
+
             Some(FormKind::Connect) => {
                 DialogLayout::connect_form(window, dialog.map_or(0.0, confirm_shown))
             }
@@ -653,8 +643,7 @@ impl App {
             FormKind::Branch { at } => self.branch_plan(dialog, at.as_deref()),
             FormKind::Rebase(form) => self.rebase_plan(form, dialog.name.text()),
             FormKind::Clone(form) => self.clone_plan(form),
-            FormKind::PluginGit(_) => self.plugin_git_plan(dialog),
-            FormKind::NewPlugin { .. } => self.new_plugin_plan(dialog),
+
             FormKind::Remote { editing } => {
                 self.remote_plan(editing.as_deref(), dialog.name.text(), dialog.second.text())
             }
@@ -954,14 +943,7 @@ impl App {
             self.submit_connect();
             return;
         }
-        if matches!(dialog.kind, FormKind::PluginGit(_)) {
-            self.submit_plugin_git();
-            return;
-        }
-        if matches!(dialog.kind, FormKind::NewPlugin { .. }) {
-            self.submit_new_plugin();
-            return;
-        }
+
         if matches!(dialog.kind, FormKind::ForwardPort(_)) {
             self.submit_forward_port();
             return;
@@ -1014,8 +996,6 @@ impl App {
             }
             FormKind::Question(..)
             | FormKind::Connect
-            | FormKind::PluginGit(_)
-            | FormKind::NewPlugin { .. }
             | FormKind::ForwardPort(_)
             | FormKind::GoToRevision
             | FormKind::CompareRevision { .. }
@@ -1127,12 +1107,7 @@ impl App {
         if pushing && plan.base_enabled {
             order.push(DialogPart::Base);
         }
-        // 无需输入的请求没有输入框；第二个输入框只用于登录和添加远程仓库。
-        if layout.branch.w > 0.0
-            && !matches!(&dialog.kind, FormKind::PluginGit(form) if form.is_registry())
-        {
-            order.push(DialogPart::Branch);
-        }
+
         if layout.second.w > 0.0 {
             order.push(DialogPart::Second);
         }
@@ -1285,9 +1260,6 @@ impl App {
         let part = layout.part_at(x, y)?;
         let plan = self.form_plan(dialog);
         match part {
-            DialogPart::Branch if matches!(&dialog.kind, FormKind::PluginGit(form) if form.is_registry()) => {
-                None
-            }
             DialogPart::Branch if matches!(&dialog.kind, FormKind::Rebase(form) if !form.rewording()) => {
                 None
             }
@@ -1507,7 +1479,6 @@ impl App {
         chosen.is_some() && chosen == self.git.remotes.get(i).map(String::as_str)
     }
 
-    /// 目录按钮选好了目录：工作树建在它下面，克隆到它下面，新建的插件目录也建在它下面。
     pub(in crate::app) fn worktree_folder_picked(&mut self, folder: PathBuf) {
         if let Some(dialog) = &mut self.overlays.form_dialog
             && dialog.folder.as_ref() != Some(&folder)

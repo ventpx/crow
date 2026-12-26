@@ -7,7 +7,7 @@ impl App {
     pub(super) fn recent_context_target(&self, x: f32, y: f32) -> Option<MenuTarget> {
         let entry = if self.overlays.picker.open {
             if !self.overlays.picker.folders() {
-                return self.snippet_context_target(x, y);
+                return None;
             }
             let parts = crate::app::workspace::picker::picker_parts(self, self.layout.picker);
             if !parts.list.contains(x, y) {
@@ -17,7 +17,7 @@ impl App {
             self.recent_entry(*self.overlays.picker.hits.get(row)?)?
         } else {
             if self.blocks_context_menu(x, y) {
-                return self.snippet_context_target(x, y);
+                return None;
             }
             match hit(&self.hits.start, x, y)? {
                 StartAction::Recent(i) | StartAction::Forget(i) => {

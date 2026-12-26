@@ -34,10 +34,7 @@ impl Action {
             RecentNotices => t!("cmd-recent-notices"),
             KeyboardShortcuts => t!("cmd-keyboard-shortcuts"),
             RecordKeys => t!("cmd-record-keys"),
-            NewPlugin => t!("cmd-new-plugin"),
-            NewCodePlugin => t!("cmd-new-code-plugin"),
-            EditSnippets => t!("cmd-edit-snippets"),
-            EditProjectSnippets => t!("cmd-edit-project-snippets"),
+
             NewFile => t!("cmd-new-file"),
             NewFileInCurrentFolder => t!("cmd-new-file-in-current-folder"),
             NewFileInRoot => t!("cmd-new-file-in-root"),
@@ -218,7 +215,7 @@ impl Action {
             ConvertIndentationToTabs => t!("cmd-convert-indentation-to-tabs"),
             DetectIndentation => t!("cmd-detect-indentation"),
             ChangeEndOfLine => t!("cmd-change-end-of-line"),
-            InsertSnippet => t!("cmd-insert-snippet"),
+
             ChangeLanguageMode => t!("cmd-change-language-mode"),
             Fold => t!("cmd-fold"),
             Unfold => t!("cmd-unfold"),
@@ -424,9 +421,6 @@ impl Action {
             ShowPreviewSource => t!("cmd-show-preview-source"),
             ShowPreviewSplit => t!("cmd-show-preview-split"),
             ShowPreviewOnly => t!("cmd-show-preview-only"),
-            PreviewWith => t!("cmd-preview-with"),
-            RevealInPreview => t!("cmd-preview-reveal"),
-            GoToSource => t!("cmd-preview-source"),
             ToggleReadOnly => t!("cmd-toggle-read-only"),
             ToggleReadOnlyAll => t!("cmd-toggle-read-only-all"),
         }

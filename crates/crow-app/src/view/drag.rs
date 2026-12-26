@@ -15,13 +15,6 @@ pub(super) fn draw_file_drop(app: &App, frame: &mut Frame<'_>) {
             area
         }
         Some(DropZone::Open(None)) => app.editor_card(),
-        Some(DropZone::Page(doc, id)) => {
-            let Some(area) = app.page_drop_rect(*doc, id) else {
-                return;
-            };
-            frame.rect_clipped(area, RADIUS_ROW, app.palette.drop_target, area);
-            return;
-        }
         Some(DropZone::Tree(_)) | None => return,
     };
     let area = area.inset(6.0, 6.0);
@@ -81,9 +74,6 @@ pub(super) fn draw_tab_drag(app: &App, frame: &mut Frame<'_>) {
     if doc.terminal {
         let (card, icon_x, cy) = draw_move_card(app, frame, &name);
         icons::terminal(frame, (icon_x + 6.0, cy), app.palette.text_muted, card);
-    } else if crate::app::plugins::page_input::is_page(doc) {
-        let (card, x, cy) = draw_drag_card(app, frame, name);
-        app.draw_page_tab_icon(frame, doc, (x + 7.5, cy), app.palette.text_muted, card);
     } else {
         let (card, icon_x, cy) = draw_drag_card(app, frame, name);
         draw_file_icon(frame, app, (icon_x + 1.5, cy), &file, card);

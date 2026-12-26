@@ -636,11 +636,7 @@ fn launch_of(servers: &Servers, key: &ServerKey) -> (Option<String>, Vec<(String
     );
     let mut env = server.map(|s| s.env.clone()).unwrap_or_default();
     for (name, value) in &key.overrides {
-        if key.plugin_env {
-            env.entry(name.clone()).or_insert_with(|| value.clone());
-        } else {
-            env.insert(name.clone(), value.clone());
-        }
+        env.insert(name.clone(), value.clone());
     }
     (options, env.into_iter().collect())
 }
@@ -847,7 +843,6 @@ mod tests {
             options: own.map(str::to_owned),
             user_options: None,
             overrides: Vec::new(),
-            plugin_env: false,
             project: None,
             env: Vec::new(),
         }
@@ -969,9 +964,6 @@ mod tests {
         assert_eq!(selected, user.lsp_commands["python"][1]);
         old.overrides = selected.env;
         let old = old.configured(servers, None);
-        let mut plugin = old.clone();
-        plugin.plugin_env = true;
-        assert_eq!(plugin.configured(servers, None).env[0].1, "user");
         let options = project_servers(&old.root, project.lsp_servers);
         let launch = old.clone().configured(servers, Some(&options));
         assert_eq!(

@@ -51,18 +51,58 @@ impl Destination {
     }
 }
 
-/// WSL 工作区使用远端文件系统，但其中的程序也能直接读取 Windows 剪贴板。
-pub(super) fn can_preview_native_paste(tab: &TermTab) -> bool {
-    if let Some(target) = &tab.remote_target {
-        return target.distro().is_some();
+/// WSL 工作区也使用远端路径，终端绑定的目标优先于程序上报的目录。
+fn terminal_destination(tab: &TermTab) -> Destination {
+    let destination = match &tab.remote_target {
+        Some(target) => Destination::Remote(target.clone()),
+        None => Destination::of(&tab.cwd, tab.wsl_distro.as_deref()),
+    };
+    match destination {
+        Destination::Remote(target) => match target.distro() {
+            Some(name) => Destination::Wsl(name.to_owned()),
+            None => Destination::Remote(target),
+        },
+        other => other,
     }
+}
+
+pub(super) fn can_preview_native_paste(tab: &TermTab) -> bool {
     matches!(
-        Destination::of(&tab.cwd, tab.wsl_distro.as_deref()),
+        terminal_destination(tab),
         Destination::Local | Destination::Wsl(_)
     )
 }
 
 impl App {
+    /// Codex 在 WSL 中不一定能读取 Windows 剪贴板。只在确实存下图片时接管 Alt+V。
+    #[cfg(windows)]
+    pub(in crate::app) fn terminal_alt_v_image(&mut self) -> bool {
+        let Some(tab) = self.terminal.tab() else {
+            return false;
+        };
+        if tab.ended.is_some() || self.terminal.crashed || self.terminal_at_prompt() {
+            return false;
+        }
+        // ConPTY 不报告前台进程。没有命令信息时只给开启括号粘贴的程序发送路径。
+        let command = tab.busy().unwrap_or(&tab.process);
+        let program = command.split_whitespace().next().unwrap_or_default();
+        let name = std::path::Path::new(program)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default();
+        let unknown = name.is_empty() || name.eq_ignore_ascii_case("wsl");
+        if !(name.eq_ignore_ascii_case("codex") || unknown && tab.modes.has(Modes::BRACKETED_PASTE))
+        {
+            return false;
+        }
+        let distro = match terminal_destination(tab) {
+            Destination::Local => None,
+            Destination::Wsl(name) => Some(name),
+            Destination::Remote(_) | Destination::Unreachable => return false,
+        };
+        self.save_clipboard_image(tab.id, distro)
+    }
+
     /// 粘贴到标签 `id`（当前目录为 `cwd`）时，剪贴板里有复制的文件、或没有文字（`text_empty` 为
     /// 真）而有图片时，换成程序所在位置的路径粘贴（见模块文档）。返回是否这样处理了；否则按文字
     /// 粘贴。

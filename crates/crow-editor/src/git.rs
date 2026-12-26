@@ -35,9 +35,7 @@ pub use ignore_rules::{IgnoreFile, add_ignore_rule};
 pub use output::{on_output, output_since, output_snapshot, output_text};
 pub use pending::{FilePatch, PatchLimits, PendingPatch};
 pub use rebase::{RebaseAction, RebaseCommit, RebasePlan, RebaseStep, rebase_todo};
-pub use remote::{
-    CloneProgress, PluginTrees, Remote, TagTarget, repository_dir_name, valid_dir_name,
-};
+pub use remote::{CloneProgress, Remote, TagTarget, repository_dir_name, valid_dir_name};
 pub use sync::{Carried, MINIMUM_VERSION, Outgoing, SyncSettings, Synced, TransferPreview};
 pub use web::{Forge, PushedBranch, WebRepo};
 mod discover;
@@ -715,8 +713,7 @@ pub struct Git {
     askpass: Option<Askpass>,
     /// 只对当前界面操作收集实际推到的分支，包括一并推送的其他仓库。
     push_reports: Option<std::sync::mpsc::Sender<PushedBranch>>,
-    /// 是否为插件运行：插件的命令不受「Git 使用代理」开关控制。
-    plugin: bool,
+
     /// 远端的仓库没有提交者身份时是否借用本机的，见 [`Git::borrow_identity`]。各个副本共用。
     identity: Arc<std::sync::atomic::AtomicBool>,
 }
@@ -1085,9 +1082,7 @@ impl Git {
         // 本机的 `git`（不是远端主机和 WSL 里的）在联网的命令上跟随系统的代理设置；暂存、提交
         // 这些不联网的命令不读系统设置，不为它们多跑一个进程。
         if online && !crow_backend::is_remote(root) {
-            if self.plugin {
-                crate::proxy::apply(&mut command);
-            } else {
+            {
                 crate::proxy::apply_for(&mut command, crate::proxy::Scope::Git);
             }
         }
@@ -1157,13 +1152,6 @@ impl Git {
     #[must_use]
     pub fn with_askpass(mut self, askpass: Option<Askpass>) -> Self {
         self.askpass = askpass;
-        self
-    }
-
-    /// 返回供插件使用的副本：不使用 askpass，联网时始终使用代理设置。
-    fn for_plugin(mut self) -> Self {
-        self.askpass = None;
-        self.plugin = true;
         self
     }
 

@@ -4,10 +4,9 @@
 //! 几何绘制，并记录当前页中各控件的可点击区域。
 
 mod keys;
-mod plugins;
+
 mod themes;
 
-pub(crate) use plugins::CachedMdLayout;
 use themes::{draw_icon_grid, draw_theme_grid};
 
 use std::borrow::Cow;
@@ -21,9 +20,8 @@ use crate::icons::Direction;
 use crow_config::ThemeChoice;
 use crow_i18n::t;
 use crow_layout::{
-    ActionButton, PLUGIN_SETTING_INDENT, ProductParts, Setting, SettingControl, SettingRow,
-    SettingsLayout, SettingsPage, SettingsPart, StepperParts, THEME_CHOICES, settings_thumb,
-    theme_segment,
+    ActionButton, ProductParts, Setting, SettingControl, SettingRow, SettingsLayout, SettingsPage,
+    SettingsPart, StepperParts, THEME_CHOICES, settings_thumb, theme_segment,
 };
 
 /// 返回设置浮层的布局：绘制期间渲染器不在 `App` 中，文字改用 `frame` 量宽度。
@@ -149,24 +147,15 @@ fn draw_dialog_contents(app: &mut App, frame: &mut Frame<'_>, layout: &SettingsL
         frame.rounded(thumb, 2.0, color);
     }
     draw_header(app, frame, layout);
-    let tools_caret = (layout.row(Setting::InstallPlugin).copied())
-        .and_then(|row| plugins::draw_toolbar(app, frame, &row, layout.header));
 
     // 滚动内容被限制在标题下方的区域内：滚到上方的行不会压在标题上，滚到下方的行不会绘制到
     // 卡片之外。「快捷键」页的搜索框在标题行中，由该页自行裁剪。
     let caret = if layout.page == SettingsPage::Keys && !layout.searching {
         keys::draw(app, frame, layout.body)
-    } else if let Some(split) = &layout.plugin_split {
-        if split.list.w > 0.0 || split.detail.w > 0.0 {
-            plugins::draw_split_body(app, frame, layout, split)
-        } else {
-            plugins::draw_tab_bar(app, frame, layout, split);
-            frame.within(split.content, |frame| draw_body(app, frame, layout))
-        }
     } else {
         frame.within(layout.body, |frame| draw_body(app, frame, layout))
     };
-    let caret = caret.or(search_caret).or(tools_caret);
+    let caret = caret.or(search_caret);
     if caret.is_some() {
         app.ime.cursor = caret;
     }
@@ -251,7 +240,7 @@ fn draw_nav_row(
         SettingsPage::Markdown => icons::markdown(frame, icon, p.text, layout.nav),
         SettingsPage::Format => icons::format(frame, icon, p.text, layout.nav),
         SettingsPage::LanguageServices => icons::language_server(frame, icon, p.text, layout.nav),
-        SettingsPage::Plugins => icons::package(frame, icon, p.text, layout.nav),
+
         SettingsPage::Git => icons::git(frame, icon, 1.0, p.text, layout.nav),
         SettingsPage::Terminal => icons::console(frame, icon, p.text, layout.nav),
         SettingsPage::Debug => icons::bug_scaled(frame, icon, 1.0, p.text, layout.nav),
@@ -294,9 +283,7 @@ fn draw_header(app: &App, frame: &mut Frame<'_>, layout: &SettingsLayout) {
     } else {
         layout.page.title()
     };
-    if let Some(back) = layout.plugin_back {
-        plugins::draw_breadcrumb(app, frame, layout, back);
-    } else {
+    {
         ui_text(frame, app, x + 20.0, header, page, p.text, header);
     }
 
@@ -353,9 +340,9 @@ fn draw_body(app: &mut App, frame: &mut Frame<'_>, layout: &SettingsLayout) -> O
             continue;
         }
         let row_caret = if !layout.searching && !app.setting_editable(row.setting) {
-            frame.with_opacity(0.65, |frame| draw_row(app, frame, row, body, false))
+            frame.with_opacity(0.65, |frame| draw_row(app, frame, row, body))
         } else {
-            draw_row(app, frame, row, body, layout.searching)
+            draw_row(app, frame, row, body)
         };
         caret = caret.or(row_caret);
     }
@@ -391,13 +378,7 @@ fn draw_body(app: &mut App, frame: &mut Frame<'_>, layout: &SettingsLayout) -> O
 ///
 /// 用键盘移动时，选中的行铺一层圆角底色。分组下方的文字按钮（「添加语言…」）前有一个加号，
 /// 使用强调色，悬停时铺淡底色。返回正在编辑的输入框的光标矩形。
-fn draw_row(
-    app: &mut App,
-    frame: &mut Frame<'_>,
-    row: &SettingRow,
-    clip: Rect,
-    searching: bool,
-) -> Option<Rect> {
+fn draw_row(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) -> Option<Rect> {
     let palette = std::sync::Arc::clone(&app.palette);
     let p = &*palette;
     let selected = app.settings.keyboard
@@ -407,16 +388,14 @@ fn draw_row(
     // 「添加请求头…」输入时与其他输入框的行相同：左侧名称，右侧输入框。
     let action = row.setting.control() == SettingControl::Action && !editing;
     let hovered = app.settings.hover == Some(SettingsPart::Action(row.setting));
-    let search_hovered =
-        searching && app.settings.hover == Some(SettingsPart::PluginSearchHit(row.setting));
-    if action && (hovered || selected || search_hovered) {
+    if action && (hovered || selected) {
         let color = if selected {
             p.selected_inactive
         } else {
             p.hover
         };
         frame.rect_clipped(row.row, RADIUS_ROW, color, clip);
-    } else if selected || search_hovered || (hovered && matches!(row.setting, Setting::Plugin(_))) {
+    } else if selected {
         // 内缩 4 逻辑像素，使圆角在组的底色上清晰可见。
         frame.rect_clipped(
             row.row.inset(4.0, 4.0),
@@ -434,10 +413,6 @@ fn draw_row(
         return None;
     }
 
-    if plugins::draw_plugin_row(app, frame, row, clip) {
-        return None;
-    }
-    let plugin_value = app.settings.listed.plugin_value(row.setting);
     let label = match row.setting {
         Setting::FormatCommand(id) | Setting::FixCommand(id) | Setting::LspCommand(id, _) => app
             .editor
@@ -449,28 +424,14 @@ fn draw_row(
             .git_trusted_repos
             .get(i)
             .map_or("", |(name, _)| name.as_str()),
-        _ => plugin_value.map_or_else(|| row.setting.label(), |value| value.title.as_str()),
+        _ => row.setting.label(),
     };
-    let indent = if searching && plugin_value.is_some() {
-        PLUGIN_SETTING_INDENT
-    } else {
-        0.0
-    };
+    let indent = { 0.0 };
     let x = row.row.x + SETTINGS_INSET + indent;
     let room = (crow_layout::description_room(row.row, row.control) - indent).max(0.0);
-    let plugin_reset =
-        !searching && plugin_value.is_some() && app.settings.changed.contains(&row.setting);
-    let reset_room = if plugin_reset {
-        frame.measure(Font::ui(app.fonts.ui_small), app.reset_label(row.setting)) + 14.0
-    } else {
-        0.0
-    };
-    let label = if plugin_value.is_some() {
-        ellipsize(frame, label, app.fonts.ui, (room - reset_room).max(0.0))
-    } else {
-        Cow::Borrowed(label)
-    };
-    let show_reset = plugin_value.is_none() || plugin_reset;
+
+    let reset_room = { 0.0 };
+    let label = { Cow::Borrowed(label) };
     // 字体名无法识别时，用红色小字写在输入框左侧。
     let error = match &app.settings.error {
         Some((setting, error)) if *setting == row.setting => Some(error.clone()),
@@ -486,7 +447,7 @@ fn draw_row(
         _ if tall => {
             let (top, bottom) = two_lines(row.row);
             let end = ui_text(frame, app, x, top, &label, p.text, clip);
-            if show_reset {
+            {
                 draw_reset(app, frame, row.setting, (end, top), clip);
             }
             let bottom = Rect::new(x, bottom.y, room, bottom.h);
@@ -526,10 +487,7 @@ fn draw_row(
                 }
                 // 说明按布局时的宽度折行，最后一行仍放不下时在末尾截短。
                 setting => {
-                    let text = app.settings.listed.plugin_value(setting).map_or_else(
-                        || app.settings.listed.description(setting).unwrap_or_default(),
-                        |value| Cow::Borrowed(&value.description),
-                    );
+                    let text = app.settings.listed.description(setting).unwrap_or_default();
                     let size = app.fonts.ui_small;
                     let mut measure = |s: &str| frame.measure(Font::ui(size), s);
                     let lines = crow_layout::description_lines(setting, &text, room, &mut measure);
@@ -559,7 +517,7 @@ fn draw_row(
                     ui_text_small(frame, app, path_x, row.row, &shown, p.text_muted, clip);
                 }
             }
-            if show_reset {
+            {
                 draw_reset(app, frame, row.setting, (end, row.row), clip);
             }
             if let Some(error) = error {
@@ -606,7 +564,7 @@ fn draw_row(
             None
         }
         SettingControl::Action if editing => draw_field(app, frame, row, clip),
-        SettingControl::Action | SettingControl::Search | SettingControl::Checks => None,
+        SettingControl::Action | SettingControl::Search => None,
         SettingControl::Link => {
             draw_link(app, frame, row, clip);
             None
@@ -707,11 +665,6 @@ fn draw_action(app: &App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect) {
     let x = rect.x + button.text_inset();
     let room = rect.right() - SETTINGS_INSET - x;
     let label = truncate_end(frame, button.label, size, room);
-    let x = if row.setting.heading_action() {
-        rect.right() - SETTINGS_INSET - frame.measure(Font::ui(size), &label)
-    } else {
-        x
-    };
     ui_text(frame, app, x, rect, &label, color, clip);
 }
 
@@ -798,25 +751,15 @@ fn draw_reset(
     }
     let p = &*app.palette;
     let hovered = app.settings.hover == Some(SettingsPart::Reset(setting));
-    let focused = matches!(setting, Setting::PluginValue(plugin, index, kind)
-        if app.settings.keyboard && app.focus == Focus::Settings
-            && app.settings.selected == Setting::PluginReset(plugin, index, kind));
-    let color = if hovered || focused {
-        p.accent
-    } else {
-        p.text_dim
-    };
+    let color = if hovered { p.accent } else { p.text_dim };
     let x = end + 10.0;
-    let label = app.reset_label(setting);
-    let last = if matches!(setting, Setting::PluginValue(..)) {
-        ui_text_small(frame, app, x, line, label, color, clip)
+    let label = if setting == Setting::AiApiKey {
+        t!("settings-secret-clear")
     } else {
-        ui_text(frame, app, x, line, label, color, clip)
+        t!("settings-reset")
     };
+    let last = { ui_text(frame, app, x, line, label, color, clip) };
     let hit = Rect::new(x - 4.0, line.y, last - x + 8.0, line.h);
-    if focused {
-        outline(frame, p.accent, hit.inset(0.0, 3.0), RADIUS_ROW, clip);
-    }
     app.hits.reset_links.push((setting, hit));
 }
 
@@ -1023,22 +966,11 @@ fn draw_field(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect
     let editing = matches!(&app.settings.editing, Some((s, _)) if *s == row.setting);
     let hovered = app.settings.hover == Some(SettingsPart::Field(row.setting));
     let font = row.setting.control() == SettingControl::Font;
-    let browse = row.setting.is_plugin_path();
-    let on_menu = (font && app.settings.hover == Some(SettingsPart::FontMenu(row.setting)))
-        || (browse && app.settings.hover == Some(SettingsPart::Browse(row.setting)));
+    let on_menu = font && app.settings.hover == Some(SettingsPart::FontMenu(row.setting));
     let hovered = hovered || on_menu;
-    let plugin_placeholder = app
-        .plugin_value_placeholder(row.setting)
-        .unwrap_or_default()
-        .to_owned();
+
     let latex_auto = app.latex_tool_label();
     let (configured, placeholder) = match row.setting {
-        Setting::PluginValue(..) | Setting::GithubToken => (
-            app.plugin_value_text(row.setting)
-                .filter(|text| !text.is_empty())
-                .map(|text| text.replace('\n', " ⏎ ")),
-            plugin_placeholder.as_str(),
-        ),
         Setting::UiFont => (app.config.ui_font.clone(), t!("settings-font-default")),
         Setting::TerminalFont => (
             app.config.terminal_font.clone(),
@@ -1115,7 +1047,7 @@ fn draw_field(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect
         _ => (app.config.editor_font.clone(), t!("settings-font-default")),
     };
     // 字体和路径输入框的文字不进入右端的按钮。
-    let area = if font || browse {
+    let area = if font {
         let button = crow_layout::font_menu_button(rect);
         Rect::new(
             rect.x + 10.0,
@@ -1133,11 +1065,6 @@ fn draw_field(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect
                 rect.y + rect.h / 2.0,
             );
             icons::up_down(frame, arrows, app.palette.text_dim, clip);
-        }
-        if browse {
-            let button = crow_layout::font_menu_button(rect);
-            let center = (button.x + button.w / 2.0, button.y + button.h / 2.0);
-            icons::more(frame, center, app.palette.text_dim, clip);
         }
     };
 

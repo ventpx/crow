@@ -218,22 +218,10 @@ impl App {
     /// 是否需要先确认才能保存文档 `id`：保存会覆盖其他程序对磁盘文件所做的修改时，弹出提示框
     /// 询问，返回 `true`，由回答决定是否继续保存。
     pub(in crate::app) fn confirm_overwrite(&mut self, id: DocumentId, as_is: bool) -> bool {
-        self.confirm_overwrite_for(id, as_is, false).is_some()
+        self.confirm_overwrite_for(id, as_is).is_some()
     }
 
-    pub(in crate::app) fn confirm_plugin_command_overwrite(
-        &mut self,
-        id: DocumentId,
-    ) -> Option<bool> {
-        self.confirm_overwrite_for(id, false, true)
-    }
-
-    fn confirm_overwrite_for(
-        &mut self,
-        id: DocumentId,
-        as_is: bool,
-        plugin_command: bool,
-    ) -> Option<bool> {
+    fn confirm_overwrite_for(&mut self, id: DocumentId, as_is: bool) -> Option<bool> {
         let doc = self.editor.document_mut(id)?;
         if !doc.check_overwrite() {
             return None;
@@ -262,11 +250,7 @@ impl App {
                         2 => OverwriteChoice::Overwrite(as_is),
                         _ => OverwriteChoice::Cancel,
                     };
-                    Some(if plugin_command {
-                        UserEvent::PluginCommandOverwrite(id, choice)
-                    } else {
-                        UserEvent::Overwrite(id, choice)
-                    })
+                    Some(UserEvent::Overwrite(id, choice))
                 }),
             );
         }
@@ -277,23 +261,6 @@ impl App {
             t!("git-disk-conflict-choose-first", name = name),
         );
         Some(false)
-    }
-
-    pub(in crate::app) fn answer_plugin_command_overwrite(
-        &mut self,
-        id: DocumentId,
-        choice: OverwriteChoice,
-    ) {
-        if matches!(choice, OverwriteChoice::Overwrite(_)) {
-            if let Some(doc) = self.editor.document_mut(id) {
-                doc.keep_mine();
-            }
-            self.plugin_command_overwrite_confirmed(id);
-        } else {
-            self.plugin_command_save_done(id, false);
-            self.answer_overwrite(id, choice);
-        }
-        self.request_redraw();
     }
 
     /// 处理保存冲突文档时提示框上的选择。

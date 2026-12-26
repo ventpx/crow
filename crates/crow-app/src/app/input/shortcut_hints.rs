@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use super::*;
-use crate::app::plugins::PluginKey;
+
 use crow_i18n::t;
 use crow_keymap::{Action, Binding, Context, Lookup, Module, Os};
 use winit::event::{MouseButton, MouseScrollDelta};
@@ -630,7 +630,7 @@ impl App {
                 Some(Module::Debug) => t!("debug-title"),
                 Some(Module::Terminal) => t!("cmd-when-terminal"),
                 Some(Module::Remote) => t!("settings-page-remote"),
-                Some(Module::Plugins) => t!("cmd-group-plugins"),
+
                 Some(Module::Lsp) => "LSP",
                 None if b.when == crow_keymap::When::Markdown => t!("settings-page-markdown"),
                 None => match action {
@@ -658,23 +658,7 @@ impl App {
             };
             add(title, (b.first, b.second), action.title());
         }
-        for row in self.plugin_key_rows().rows.iter() {
-            for &(first, second) in &row.keys {
-                if first.key.is_mouse() || second.is_some_and(|s| s.key.is_mouse()) {
-                    continue;
-                }
-                let active = match self.plugin_key(first, None) {
-                    Some(PluginKey::Chord) => {
-                        second.is_some_and(|s| self.plugin_key(s, Some(first)).is_some())
-                    }
-                    Some(_) => second.is_none(),
-                    None => false,
-                };
-                if active {
-                    add(t!("cmd-group-plugins"), (first, second), &row.title);
-                }
-            }
-        }
+
         let preferred = match self.key_context() {
             Context::Editor if self.focus == Focus::GitPanel => t!("settings-page-git"),
             Context::Changes => t!("settings-page-git"),
@@ -702,17 +686,8 @@ impl App {
         {
             return binding.second.is_none() && binding.action == action;
         }
-        let mut lookup = match self.plugin_key(binding.first, None) {
-            Some(PluginKey::Chord) => Lookup::Chord,
-            Some(_) => return false,
-            None => self.lookup_shortcut(binding.first, None),
-        };
+        let mut lookup = self.lookup_shortcut(binding.first, None);
         if let Some(second) = binding.second {
-            if !matches!(lookup, Lookup::Chord)
-                || self.plugin_key(second, Some(binding.first)).is_some()
-            {
-                return false;
-            }
             lookup = self.lookup_shortcut(second, Some(binding.first));
         }
         let Lookup::Run(actions) = lookup else {

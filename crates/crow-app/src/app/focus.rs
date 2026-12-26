@@ -45,8 +45,7 @@ pub enum Focus {
     Settings,
     /// 设置中「快捷键」页的搜索框。
     KeySearch,
-    /// 设置中「插件」页的筛选框。
-    PluginSearch,
+
     /// 设置浮层分类栏顶部的搜索框。
     SettingsSearch,
     /// 侧栏提交视图的提交信息输入框。
@@ -63,20 +62,10 @@ pub enum Focus {
     GitPanel,
     /// 功能对话框（新建工作树）里的输入框。
     Dialog,
-    /// 插件运行时输入对话框。
-    PluginInput,
+
     /// 文件标签页上的内联重命名输入框。
     TabRename,
-    /// 当前插件页面上持有页面焦点的输入框。
-    PageField,
-    /// 侧栏中的插件页面：按键在按钮、链接和输入框之间移动焦点并滚动页面。
-    SidebarPage,
-    /// 编辑区右边面板中的插件页面，按键的处理同侧栏中的页面。
-    PanelPage,
-    /// 终端停靠栏中的插件页面，按键的处理同侧栏中的页面。
-    DockPage,
-    /// 文件树下方收缩栏中的插件页面，按键的处理同侧栏中的页面。
-    SectionPage(crow_editor::DocumentId),
+
     /// 调试面板或问题面板最大化时占位，避免按键与输入法写入被遮挡的编辑区。
     Debug,
 }
@@ -95,10 +84,6 @@ impl Focus {
                 | Focus::CommitList
                 | Focus::Outline
                 | Focus::Terminal
-                | Focus::SidebarPage
-                | Focus::PanelPage
-                | Focus::DockPage
-                | Focus::SectionPage(_)
                 | Focus::Debug
         )
     }

@@ -2,13 +2,11 @@
 //!
 //! 选中候选的说明卡片及其延迟获取见 `doc`。
 
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crow_core::{EditKind, Selection, Transaction};
 use crow_editor::ByteEdit;
 use crow_editor::symbols::SymbolKind;
-use crow_i18n::t;
 use crow_lsp::{
     Completion, CompletionEdit, CompletionItem, CompletionLabelDetails, CompletionTrigger,
     InteractiveRequest, PositionEncoding, Request, ServerCommand, TextEdit,
@@ -17,15 +15,11 @@ use ropey::Rope;
 
 use super::features::{Feature, Lane};
 use super::*;
-use crate::app::plugins::SnippetEntry;
+
 use crate::app::preview::markdown::suggest::{Hit, Kind};
 
+mod config_items;
 mod doc;
-mod manifest;
-mod plugin;
-mod snippets;
-
-use plugin::{PluginState, Source};
 
 /// 连续输入后请求补全的等待时间（毫秒，120）。
 ///
@@ -64,15 +58,6 @@ struct Cursor {
     start: usize,
 }
 
-impl Cursor {
-    /// 不以成员名或截断的标识符展开片段。带点号的片段前缀已由索引向前扩展。
-    fn snippet_boundary(self, rope: &Rope) -> bool {
-        let before = self.start.checked_sub(1).and_then(|at| rope.get_char(at));
-        !before.is_some_and(|ch| ch == '.' || identifier_char(ch))
-            && !rope.get_char(self.head).is_some_and(identifier_char)
-    }
-}
-
 /// 可本地筛选的服务器结果及编辑所依据的快照。
 struct List {
     /// 请求时的光标位置。
@@ -87,8 +72,8 @@ struct List {
     has_lsp: bool,
     /// 候选按服务器给出的顺序字段排列。
     items: Vec<CompletionItem>,
-    /// 给出各候选的服务器及其位置编码，或代码插件，与候选按相同顺序保存。
-    sources: Vec<Source>,
+    /// 给出各候选的服务器及其位置编码，，与候选按相同顺序保存。
+    sources: Vec<(ServerKey, PositionEncoding)>,
     /// 候选用于筛选的小写名称，与候选按相同顺序保存。
     filters: Vec<String>,
     /// 候选筛选文字的各个不同起点（字符位置，升序），均不晚于请求时的光标位置。
@@ -99,14 +84,8 @@ struct List {
     serial: u64,
     /// 各候选是否已经获取过说明，与候选按相同顺序保存。
     resolved: Vec<bool>,
-    /// 本次筛选命中的片段，来源下标从服务器候选数起算，与显示顺序无关。
-    snippets: Vec<Arc<SnippetEntry>>,
-    /// 片段列表的代次，每次重新筛选时递增。
-    snippet_generation: u64,
-    /// 本次筛选命中的插件清单候选，排在代码片段之后。
-    manifest: Vec<crow_config::plugin::authoring::CompletionItem>,
-    /// 此次补全是否由触发字符发起。
-    trigger_character: bool,
+    /// 本次筛选命中的配置项候选。
+    config_items: Vec<crow_config::json_edit::CompletionItem>,
 }
 
 /// 把服务器按请求时文本给出的范围换算到接受候选时文本所需的快照。
@@ -188,13 +167,10 @@ pub(super) struct CompletionState {
     /// 最近一个候选列表的序号。
     serial: u64,
     /// 最近一次发起查询是否由触发字符触发。
-    trigger_character: bool,
-    /// 当前由插件专属触发字符打开，不补发语言服务器查询。
+    /// 当前由非服务器触发字符打开，不补发语言服务器查询。
     skip_lsp: bool,
     /// 选中候选的说明卡片。
     doc: doc::DocState,
-    /// 代码插件参与补全的状态。
-    plugin: PluginState,
 }
 
 impl CompletionState {
@@ -203,12 +179,9 @@ impl CompletionState {
         self.lsp_pending.is_some()
     }
 
-    /// 是否有待触发的查询、打开中的候选列表或等待插件的请求。
+    /// 是否有待触发的查询、打开中的候选列表。
     pub(super) fn active(&self) -> bool {
-        self.list.is_some()
-            || self.due.is_some()
-            || self.lsp_pending.is_some()
-            || self.plugin.busy()
+        self.list.is_some() || self.due.is_some() || self.lsp_pending.is_some()
     }
 }
 
@@ -240,23 +213,6 @@ impl CompletionRow {
             kind: item.kind,
         }
     }
-
-    /// 创建插件代码片段在补全列表中的一行。
-    fn snippet(index: usize, prefix: String, entry: &SnippetEntry) -> Self {
-        let name = collapse(&entry.name);
-        let suffix = if !name.is_empty() && name != prefix {
-            capped(format!(" {name}"))
-        } else {
-            String::new()
-        };
-        Self {
-            index,
-            label: prefix,
-            suffix,
-            detail: t!("completion-kind-snippet").to_owned(),
-            kind: Some(SNIPPET_KIND),
-        }
-    }
 }
 
 impl App {
@@ -280,11 +236,6 @@ impl App {
             let typed = before.is_some_and(|(d, r, h)| {
                 d == cursor.doc && r != cursor.revision && h < cursor.head
             });
-            let chain_ok = (self.editor.active())
-                .is_some_and(|d| self.lsp.completion.plugin.chain_grows(d, cursor));
-            if !chain_ok {
-                self.cancel_completion_chain();
-            }
             let keep_lsp = self.keep_lsp_pending(self.editor.active(), cursor);
             if let Some(list) = &self.lsp.completion.list
                 && self
@@ -302,9 +253,7 @@ impl App {
                 } else {
                     self.cancel_completion_refresh();
                 }
-                if edited {
-                    self.lsp.completion.plugin.reset_selection_moved();
-                }
+                if edited {}
                 self.show_completion_rows(cursor);
                 if (refresh || need_lsp) && !keep_lsp {
                     let kind = match need_lsp {
@@ -312,10 +261,6 @@ impl App {
                         false => CompletionTrigger::Incomplete,
                     };
                     self.lsp.completion.due = Some((now + DEBOUNCE, kind));
-                }
-            } else if chain_ok {
-                if !keep_lsp {
-                    self.cancel_completion_refresh();
                 }
             } else {
                 self.dismiss_lsp_completion();
@@ -333,12 +278,8 @@ impl App {
                             .find(|t| after.as_ref() == Some(*t))
                             .cloned()
                     });
-                    let trigger = trigger.or_else(|| {
-                        let typed = after.as_deref()?;
-                        self.code_completion_trigger(doc, typed)
-                            .then(|| typed.to_owned())
-                    });
-                    let quote = after.as_deref() == Some("\"") && self.is_manifest(cursor.doc);
+                    let quote =
+                        after.as_deref() == Some("\"") && self.is_config_document(cursor.doc);
                     if trigger.is_some() || quote || cursor.head > cursor.start {
                         let trigger = if let Some(trigger) = trigger {
                             CompletionTrigger::Character(trigger)
@@ -381,27 +322,20 @@ impl App {
         active
     }
 
-    /// 返回补全列表中下标为 `index` 的候选所对应的代码片段，不是代码片段时返回 `None`。
-    pub(in crate::app) fn completion_snippet(&self, index: usize) -> Option<Arc<SnippetEntry>> {
-        let list = self.lsp.completion.list.as_ref()?;
-        let slot = index.checked_sub(list.items.len())?;
-        list.snippets.get(slot).cloned()
-    }
-
     /// 手动选择候选后保留当前列表，避免后台刷新将选中项移回首行。
     pub(in crate::app) fn cancel_completion_refresh(&mut self) {
         self.lsp.completion.due = None;
         self.lsp.completion.lsp_pending = None;
-        self.lsp.completion.plugin.clear_awaiting();
+
         self.cancel_lsp(Lane::Completion);
     }
 
     /// 关闭语言服务器补全并取消尚未回到界面的查询。
     pub(in crate::app) fn dismiss_lsp_completion(&mut self) {
         let c = &mut self.lsp.completion;
-        (c.list, c.dismissed, c.trigger_character, c.skip_lsp) = (None, false, false, false);
+        (c.list, c.dismissed, c.skip_lsp) = (None, false, false);
         self.cancel_completion_refresh();
-        self.clear_completion_plugins();
+
         self.clear_completion_doc();
         let suggest = &mut self.preview.markdown.suggest;
         if matches!(suggest.at, Some((_, _, Kind::LanguageServer))) {
@@ -429,13 +363,7 @@ impl App {
                 && doc.extra_selections().is_empty()
                 && doc.readonly_reason().is_none()
         })?;
-        let language = doc.highlighter.language().id;
-        let snippets = self.snippets_for_language(language);
-        if !snippets
-            && !doc.lsp_attached()
-            && !self.is_manifest(doc.id)
-            && !self.code_completion_declared(doc)
-        {
+        if !doc.lsp_attached() && !self.is_config_document(doc.id) {
             return None;
         }
         let rope = doc.text().rope()?;
@@ -447,10 +375,6 @@ impl App {
                 break;
             }
             start -= 1;
-        }
-        if snippets {
-            start = (self.snippet_word_start(language, rope, (start, head), PREFIX_CHARS))
-                .unwrap_or(start);
         }
         Some(Cursor {
             doc: doc.id,
@@ -468,7 +392,6 @@ impl App {
         self.lsp.completion.dismissed = false;
         self.lsp.completion.due = None;
         self.lsp.completion.seen = Some((cursor.doc, cursor.revision, cursor.head));
-        self.lsp.completion.trigger_character = matches!(trigger, CompletionTrigger::Character(_));
         let keep_skip =
             matches!(trigger, CompletionTrigger::Incomplete) && self.lsp.completion.skip_lsp;
         let char_only = match &trigger {
@@ -484,10 +407,10 @@ impl App {
                 })
             });
         self.lsp.completion.skip_lsp = keep_skip || (char_only.is_some() && !servers);
-        self.ask_completion_plugins(cursor, &trigger, servers);
+
         if !servers {
             self.lsp.completion.lsp_pending = None;
-            self.open_snippet_completion(cursor, cursor);
+            self.open_config_completion(cursor, cursor);
             return;
         }
         let keep = self.lsp.completion.list.as_ref().is_none_or(|l| !l.has_lsp);
@@ -501,7 +424,6 @@ impl App {
             let position = caps
                 .encoding
                 .position(doc.text().rope()?, doc.selection.head)?;
-            // 空前缀下仅询问声明了该触发字符的服务器，避免插件触发字符引发全量补全。
             let trigger = match &trigger {
                 CompletionTrigger::Character(c) if !options.trigger_characters.contains(c) => {
                     if cursor.head == cursor.start {
@@ -517,36 +439,25 @@ impl App {
             self.lsp.completion.lsp_pending = snapshot.map(|text| (cursor, text, keep));
         } else {
             self.lsp.completion.lsp_pending = None;
-            self.ask_awaiting_plugins(cursor);
-            self.open_snippet_completion(cursor, cursor);
+
+            self.open_config_completion(cursor, cursor);
         }
     }
 
-    /// 没有语言服务器应答时，仅以当前语言可用的插件代码片段和代码插件的候选打开补全列表。
-    fn open_snippet_completion(&mut self, cursor: Cursor, current: Cursor) {
-        let offered = self.completion_plugin_offered(cursor);
+    /// 没有语言服务器应答时，仅以当前语言可用的配置项候选打开补全列表。
+    fn open_config_completion(&mut self, cursor: Cursor, current: Cursor) {
         let Some(text) = self.editor.active().and_then(|doc| {
-            (self.snippets_for_language(doc.highlighter.language().id)
-                || self.is_manifest(doc.id)
-                || offered)
+            self.is_config_document(doc.id)
                 .then(|| doc.text().rope().cloned())
                 .flatten()
         }) else {
-            if !self.lsp.completion.plugin.busy() {
-                self.dismiss_lsp_completion();
-            }
             return;
         };
         self.clear_completion_doc();
         self.lsp.completion.serial += 1;
-        let list = List::empty(
-            cursor,
-            text,
-            self.lsp.completion.serial,
-            self.lsp.completion.trigger_character,
-        );
+        let list = List::empty(cursor, text, self.lsp.completion.serial);
         self.lsp.completion.list = Some(list);
-        self.merge_plugin_items();
+
         self.show_completion_rows(current);
     }
 
@@ -567,15 +478,14 @@ impl App {
             return;
         };
         let Some(encoding) = lists.first().map(|l| l.1) else {
-            self.ask_awaiting_plugins(current);
-            self.open_snippet_completion(cursor, current);
+            self.open_config_completion(cursor, current);
             return;
         };
         let mut incomplete = false;
         let mut items = Vec::new();
         for (key, from, completion) in lists {
             incomplete |= completion.incomplete;
-            let source = Source::Server(key, from);
+            let source = (key, from);
             let usable = completion
                 .items
                 .into_iter()
@@ -610,19 +520,13 @@ impl App {
             starts: Vec::new(),
             filter_starts: Vec::new(),
             serial: self.lsp.completion.serial,
-            snippets: Vec::new(),
-            snippet_generation: 0,
-            manifest: Vec::new(),
-            trigger_character: self.lsp.completion.trigger_character,
+            config_items: Vec::new(),
         };
         index_filter_starts(&mut list);
-        let Some(list) = self.hold_for_transform(list, selected.clone()) else {
-            return;
-        };
         self.install_completion_list(list, current, selected);
     }
 
-    /// 从完整列表与插件代码片段索引按当前前缀筛选，使用公共补全列表的行和滚动状态。
+    /// 从完整列表与配置项按当前前缀筛选，使用公共补全列表的行和滚动状态。
     fn show_completion_rows(&mut self, cursor: Cursor) {
         let Some(list) = self.lsp.completion.list.as_ref() else {
             return;
@@ -643,19 +547,12 @@ impl App {
             .collect();
         let prefix = rope.slice(cursor.start..cursor.head).to_string();
         let query = prefix.to_lowercase();
-        let (matched_snippets, exact) =
-            if cursor.snippet_boundary(rope) && !(query.is_empty() && list.trigger_character) {
-                self.completion_snippets(doc.highlighter.language().id, &prefix, &query)
-            } else {
-                (Vec::new(), 0)
-            };
-        let manifest = self.manifest_completion().map(|(_, items)| items);
+        let config_items = self.config_completion().map(|(_, items)| items);
         let Some(list) = self.lsp.completion.list.as_mut() else {
             return;
         };
         // 为片段保留至多四分之一的行，完整匹配多于此数时优先保留完整匹配。
-        let reserved = matched_snippets.len().min(exact.max(MATCHES / 4));
-        let limit = MATCHES - reserved;
+        let limit = MATCHES;
         let mut hits: Vec<_> = if queries.iter().all(String::is_empty) {
             list.items
                 .iter()
@@ -690,26 +587,13 @@ impl App {
                 .map(|(_, i)| Hit::LanguageServer(CompletionRow::new(i, &list.items[i])))
                 .collect()
         };
-        let server_rows = hits.len();
-        list.snippets.clear();
-        list.snippet_generation += 1;
         let base = list.items.len();
-        for (prefix, entry) in matched_snippets.into_iter().take(MATCHES - server_rows) {
-            let index = base + list.snippets.len();
-            hits.push(Hit::LanguageServer(CompletionRow::snippet(
-                index, prefix, &entry,
-            )));
-            list.snippets.push(entry);
-        }
-        let base = list.items.len() + list.snippets.len();
-        let (rows, kept) = manifest::rows(manifest.unwrap_or_default(), &query, base, &list.items);
-        list.manifest = kept;
+        let (rows, kept) =
+            config_items::rows(config_items.unwrap_or_default(), &query, base, &list.items);
+        list.config_items = kept;
         // 只把完整缩写的片段移到列表开头，其余候选保留原有顺序和来源下标。
-        if exact > 0 {
-            hits[..server_rows + exact].rotate_right(exact);
-        }
         if !rows.is_empty() {
-            hits.splice(exact..exact, rows);
+            hits.splice(0..0, rows);
             hits.truncate(MATCHES);
         }
         let suggest = &mut self.preview.markdown.suggest;
@@ -760,25 +644,15 @@ impl App {
             return;
         };
         if let Some(slot) = index.checked_sub(list.items.len()) {
-            if let Some(slot) = slot.checked_sub(list.snippets.len()) {
-                if let Some(item) = list.manifest.get(slot) {
-                    self.accept_manifest_completion(item);
-                }
-                return;
+            if let Some(item) = list.config_items.get(slot) {
+                self.accept_config_completion(item);
             }
-            let Some(snippet) = list.snippets.get(slot) else {
-                return;
-            };
-            self.apply_completion_snippet(cursor, snippet);
             return;
         }
         let Some(source) = list.sources.get(index).cloned() else {
             return;
         };
-        let server = match source {
-            Source::Server(key, from) => Some((key, from)),
-            Source::Plugin(_) => None,
-        };
+        let server = Some(source);
         let Some(item) = list.items.into_iter().nth(index) else {
             return;
         };
@@ -1490,3 +1364,162 @@ fn fuzzy_score(query: &str, lower: &str, raw: &str) -> Option<i32> {
 
 #[cfg(test)]
 mod tests;
+
+impl List {
+    pub(super) fn empty(cursor: Cursor, text: Rope, serial: u64) -> Self {
+        Self {
+            cursor,
+            text,
+            encoding: PositionEncoding::Utf16,
+            incomplete: false,
+            has_lsp: false,
+            items: Vec::new(),
+            sources: Vec::new(),
+            filters: Vec::new(),
+            starts: Vec::new(),
+            filter_starts: Vec::new(),
+            serial,
+            resolved: Vec::new(),
+            config_items: Vec::new(),
+        }
+    }
+}
+
+impl App {
+    fn install_completion_list(
+        &mut self,
+        list: List,
+        current: Cursor,
+        selected: Option<(String, Option<u32>)>,
+    ) {
+        let refresh = current.revision != list.cursor.revision && list.incomplete;
+        self.lsp.completion.list = Some(list);
+        self.show_completion_rows(current);
+        self.restore_completion_row(selected);
+        if refresh && self.lsp.completion.due.is_none() {
+            self.lsp.completion.due =
+                Some((Instant::now() + DEBOUNCE, CompletionTrigger::Incomplete));
+        }
+    }
+    fn sync_lsp_completion_pending(&mut self, now: Instant) {
+        if self.lsp.completion.lsp_pending.is_some()
+            && self.lsp_running()
+            && !(self.lsp.sessions.values())
+                .any(|session| session.requests.contains_key(&Lane::Completion))
+        {
+            self.lsp.completion.lsp_pending = None;
+            if self.lsp.completion.due.is_none()
+                && (self.lsp.completion.list.as_ref()).is_some_and(|list| !list.has_lsp)
+            {
+                self.lsp.completion.due = Some((now + DEBOUNCE, CompletionTrigger::Invoked));
+            }
+        }
+    }
+
+    fn keep_lsp_pending(&self, doc: Option<&Document>, cursor: Cursor) -> bool {
+        let Some((at, text, true)) = &self.lsp.completion.lsp_pending else {
+            return false;
+        };
+        doc.is_some_and(|doc| growth_from(doc, *at, text, cursor).is_some())
+    }
+
+    fn resolve_lsp_origin(
+        &mut self,
+        pending: Option<(Cursor, Rope)>,
+        current: Cursor,
+    ) -> Option<(Cursor, Rope)> {
+        match pending {
+            Some((origin, snapshot)) => {
+                let doc = self.editor.active();
+                let usable =
+                    doc.is_some_and(|doc| growth_from(doc, origin, &snapshot, current).is_some());
+                if !usable {
+                    let keep_list = self.lsp.completion.list.as_ref().is_some_and(|list| {
+                        doc.is_some_and(|doc| growth(doc, list, current).is_some())
+                    });
+                    if !keep_list {
+                        self.dismiss_lsp_completion();
+                    }
+                    return None;
+                }
+                Some((origin, snapshot))
+            }
+            None => {
+                let text = (self.editor.active())
+                    .and_then(|doc| doc.text().rope())
+                    .cloned()?;
+                Some((current, text))
+            }
+        }
+    }
+    fn selected_completion_row_at(&self, cursor: Cursor) -> Option<(String, Option<u32>)> {
+        let same = (self.lsp.completion.list.as_ref()).is_some_and(|list| {
+            let old = list.cursor;
+            (old.doc, old.start, old.revision) == (cursor.doc, cursor.start, cursor.revision)
+                && (!list.has_lsp || self.preview.markdown.suggest.selected > 0)
+        });
+        same.then(|| self.selected_completion_row()).flatten()
+    }
+    fn selected_completion_row(&self) -> Option<(String, Option<u32>)> {
+        let suggest = &self.preview.markdown.suggest;
+        if !matches!(suggest.at, Some((_, _, Kind::LanguageServer))) {
+            return None;
+        }
+        match suggest.hits.get(suggest.selected)? {
+            Hit::LanguageServer(row) => Some((row.label.clone(), row.kind)),
+            _ => None,
+        }
+    }
+
+    /// 列表重新筛选之后，让名称和类别与 `row` 相同的行保持选中。
+    fn restore_completion_row(&mut self, row: Option<(String, Option<u32>)>) {
+        let Some((label, kind)) = row else {
+            return;
+        };
+        let suggest = &mut self.preview.markdown.suggest;
+        let found = suggest.hits.iter().position(
+            |hit| matches!(hit, Hit::LanguageServer(row) if row.label == label && row.kind == kind),
+        );
+        if let Some(at) = found {
+            let shown =
+                crate::app::preview::markdown::suggest::SUGGEST_VISIBLE.min(suggest.hits.len());
+            suggest.selected = at;
+            suggest.first = suggest.first.min(at).max((at + 1).saturating_sub(shown));
+        }
+    }
+}
+
+impl App {
+    pub(in crate::app) fn is_config_document(&self, id: DocumentId) -> bool {
+        self.lsp_enabled()
+            && self
+                .editor
+                .document(id)
+                .and_then(|doc| doc.path.as_deref())
+                .and_then(|path| self.config_kind(path))
+                .is_some()
+    }
+    pub(super) fn config_completion(
+        &self,
+    ) -> Option<(
+        std::ops::Range<usize>,
+        Vec<crow_config::json_edit::CompletionItem>,
+    )> {
+        let doc = self
+            .editor
+            .active()
+            .filter(|doc| self.is_config_document(doc.id))?;
+        let rope = doc.text().rope()?;
+        let head = rope.char_to_byte(doc.selection.head);
+        let text = rope.to_string();
+        let kind = self.config_kind(doc.path.as_deref()?)?;
+        let completion = kind.complete(
+            &text,
+            head,
+            crow_lsp::SERVERS.iter().map(|server| server.name),
+        )?;
+        let range = completion.range;
+        let range = rope.byte_to_char(range.start)..rope.byte_to_char(range.end);
+        Some((range, completion.items))
+    }
+}

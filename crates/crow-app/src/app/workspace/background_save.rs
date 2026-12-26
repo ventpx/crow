@@ -18,7 +18,6 @@ type Done = (
     bool,
     Saved,
     Option<Box<crate::app::settings::diagnostics::Checked>>,
-    Option<ropey::Rope>,
 );
 
 /// 等待后台保存期间检查远端连接是否还有响应的间隔（毫秒）。
@@ -47,18 +46,6 @@ impl Default for BackgroundSaves {
 }
 
 impl App {
-    fn saving_text(&self, id: DocumentId) -> Option<ropey::Rope> {
-        if !self.has_code_processes() {
-            return None;
-        }
-        self.editor
-            .document(id)?
-            .text()
-            .rope()
-            .filter(|r| r.len_bytes() <= crow_editor::shell::PLUGIN_TEXT_LIMIT)
-            .cloned()
-    }
-
     /// 文档 `id` 是否正在后台保存。
     pub(in crate::app) fn saving(&self, id: DocumentId) -> bool {
         self.disk.saves.running.contains(&id)
@@ -69,9 +56,8 @@ impl App {
         self.disk.saves.running.insert(id);
         let sender = self.disk.saves.results.0.clone();
         let snapshot = self.config_snapshot(id);
-        let text = self.saving_text(id);
         let save = move || {
-            let _ = sender.send((id, quiet, job.run(), snapshot.map(|s| s.check()), text));
+            let _ = sender.send((id, quiet, job.run(), snapshot.map(|s| s.check())));
         };
         // 远端的文件与改名、移动、删除在同一个线程上按顺序执行。
         let remote = (self.editor.document(id))
@@ -133,14 +119,13 @@ impl App {
         })
     }
 
-    fn saved_in_background(&mut self, (id, quiet, saved, checked, text): Done) {
+    fn saved_in_background(&mut self, (id, quiet, saved, checked): Done) {
         self.disk.saves.running.remove(&id);
         let Some(doc) = self.editor.document_mut(id) else {
             return;
         };
         let name = doc.name().into_owned();
         let path = doc.path.clone();
-        let revision = saved.revision();
         match doc.finish_save(saved) {
             Ok(()) => {
                 if !quiet {
@@ -150,14 +135,13 @@ impl App {
                 self.git_document_saved(id);
                 self.latex_saved(id);
                 self.lsp_saved(id);
-                self.code_document_saved(id, revision, text.as_ref());
                 self.run_file_saved(id);
                 self.send_breakpoints(id);
                 self.exclude_file_saved(id);
                 if let Some(checked) = checked {
                     self.config_checked(id, checked, true)
                 }
-                self.snippet_file_saved(id);
+
                 self.theme_file_saved(id);
                 let created = self.disk.saves.creating.remove(&id);
                 if let Some(path) = &path
@@ -173,7 +157,7 @@ impl App {
                 if created && let Some(path) = &path {
                     self.picker_touched(vec![path.clone()]);
                 }
-                self.run_plugins_after_save(id);
+
                 self.request_redraw();
             }
             // 自动保存发现远端的文件已被删除：没有写入，按已删除的文件提示。
@@ -286,7 +270,6 @@ impl App {
         let sender = self.disk.saves.results.0.clone();
         let snapshot = self.config_snapshot(id);
         let owner = crate::elevated::Owner::of(self.window.handle.as_deref());
-        let text = self.saving_text(id);
         self.spawn_blocking_then(UserEvent::Saved, move || {
             let result = crate::elevated::write(&copy, handed.target(), owner);
             let _ = crow_backend::fs::remove_all(&dir);
@@ -295,7 +278,6 @@ impl App {
                 false,
                 handed.finish(result),
                 snapshot.map(|s| s.check()),
-                text,
             ));
         });
     }

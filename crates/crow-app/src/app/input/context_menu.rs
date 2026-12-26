@@ -90,8 +90,6 @@ const MENU_ICON: (f32, f32) = (15.0, 12.0);
 /// 菜单打开期间，按钮绘制为按下的样子。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuButton {
-    /// 插件页面的下拉选择框。
-    PageSelect,
     /// 侧栏顶部的项目名。
     Project,
     /// 提交视图标题行的「⋯」。
@@ -102,16 +100,10 @@ pub enum MenuButton {
     LastCommit,
     /// 文件树工具栏收起按钮以后的「⋯」。
     TreeMore,
-    /// 插件工具栏收起按钮以后的「⋯」。
-    PluginOverflow,
+
     /// 栏上打开菜单的内置按钮。
     Bar(BarButtonId),
-    /// 插件列表顶部的「添加插件」。
-    AddPlugin,
-    /// 插件列表顶部的分类筛选按钮。
-    PluginCategory,
-    /// 插件设置页标题行的「⋯」，参数为安装列表中的序号。
-    PluginMenu(usize),
+
     /// 标签栏无法容纳全部标签时显示在最右端的「⌄」。
     TabList,
     /// 编辑区有终端时标签栏的「+」：新建文件或终端。
@@ -131,62 +123,6 @@ pub enum MenuButton {
 /// 菜单中的一条命令。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuCommand {
-    /// 插件页面下拉菜单中的选项序号。
-    PageOption(usize),
-    /// 插件提供的菜单命令。
-    PluginContribution(usize),
-    /// 插件工具栏「更多」菜单中的按钮，参数为打开菜单时记下的按钮标识的序号。
-    PluginButton(usize),
-    /// 把代码片段复制到用户片段文件（`false`）或项目片段文件（`true`）以便修改。
-    CustomizeSnippet(bool),
-    /// 选择要安装的插件目录。
-    PickPluginFolder,
-    /// 选择要安装的插件压缩包。
-    PickPluginArchive,
-    /// 从 Git 地址安装插件。
-    InstallPluginGit,
-    /// 选择要作为开发插件加载的目录。
-    PickDevelopmentPluginFolder,
-    /// 打开新建插件的对话框。
-    NewPlugin,
-    /// 打开新建代码插件的对话框。
-    NewCodePlugin,
-    /// 用文件管理器打开已安装插件的父目录。
-    OpenPluginsFolder,
-    /// 从社区插件列表安装插件。
-    InstallCommunityPlugin,
-    /// 在浏览器中打开社区插件仓库页面。
-    OpenCommunityPluginUrl,
-    /// 在阅读标签中打开社区插件仓库的说明。
-    ViewCommunityReadme,
-    /// 在阅读标签中打开社区插件仓库中各插件的介绍。
-    ViewCommunityOverview,
-    /// 从已记录的 Git 地址更新插件。
-    UpdatePluginFromGit,
-    /// 在阅读标签中打开插件目录中的介绍。
-    ViewPluginOverview,
-    /// 在阅读标签中打开插件目录中的说明文件。
-    ViewPluginReadme,
-    /// 在阅读标签中打开插件目录中的更新日志。
-    ViewPluginChangelog,
-    /// 用文件管理器打开插件目录。
-    OpenPluginFolder,
-    /// 停止代码插件的进程并重新启动。
-    RestartPluginProcess,
-    /// 打开代码插件的输出记录。
-    ShowPluginProcessLog,
-    /// 移除插件。
-    RemovePlugin,
-    /// 更改一项插件权限。
-    PluginGrant(usize, bool),
-    /// 选择一项插件设置值。
-    PluginChoice(usize),
-    /// 插件列表筛选的分类，`None` 为全部分类。
-    PluginCategory(Option<crow_config::plugin::Category>),
-    /// 带 `discover` 的选项菜单中的一项。
-    PluginPick(usize),
-    /// 「打开方式」子菜单中的一项：0 为文本编辑器，其余为打开该文件的第几个插件页面（从 1 起）。
-    OpenWith(usize),
     NewFile,
     NewFolder,
     /// 把一个目录加为窗口的附加目录。
@@ -527,7 +463,7 @@ pub enum MenuCommand {
     NotificationPosition(crow_config::NotificationPosition),
     /// 大纲标题行、大纲标签菜单中的一项：把大纲移到文件树下方或某个辅助栏。
     MoveOutline(crow_config::OutlinePosition),
-    /// 大纲、插件收缩栏标题行菜单中的一项：显示或关闭大纲。
+    /// 大纲标题行菜单中的一项：显示或关闭大纲。
     ToggleOutline,
     /// 辅助标签菜单中的一项：把这个辅助标签移到右侧（`true`）或下方的辅助栏。
     MoveAuxTabs(bool),
@@ -922,17 +858,6 @@ const LINE_ENDINGS: [LineEnding; 3] = [LineEnding::Lf, LineEnding::CrLf, LineEnd
 pub const INDENT_SIZES: std::ops::RangeInclusive<usize> = 1..=8;
 
 impl MenuCommand {
-    /// 是否由插件模块执行：插件贡献的菜单命令和片段的自定义。
-    pub fn runs_in_plugins(self) -> bool {
-        matches!(
-            self,
-            MenuCommand::PluginContribution(_)
-                | MenuCommand::PluginButton(_)
-                | MenuCommand::CustomizeSnippet(_)
-                | MenuCommand::OpenWith(_)
-        )
-    }
-
     /// 返回菜单项的标题；带数据的项（最近的目录、工作树）由调用方给出标题，这里返回空串。
     pub fn label(self) -> &'static str {
         command_label(self)
@@ -1116,8 +1041,6 @@ impl App {
 /// 菜单项是否打勾、显示什么文字都根据该目标计算。
 #[derive(Debug, Clone)]
 pub struct ContextMenu {
-    /// 文件打开方式的菜单快照。
-    pub(in crate::app) providers: Option<Box<crate::app::plugins::file_pages::Providers>>,
     /// 菜单作用的目标。
     pub target: MenuTarget,
     /// 日志菜单打开时的仓库。

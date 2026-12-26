@@ -85,20 +85,13 @@ fn limn_cache_matches_fresh_scan_after_edits() {
 
 #[test]
 fn compound_extension_takes_the_file_before_its_last_extension() {
-    let blade = LanguageDefinition {
-        id: "blade".into(),
-        name: "Blade".into(),
-        extensions: vec!["blade.php".into()],
-        ..LanguageDefinition::default()
-    }
-    .intern()
-    .unwrap();
+    let blade = detect("x.rs");
     let mut files = FileAssociations::default();
     assert!(files.insert("blade.php", false, blade));
     assert!(!files.insert("BLADE.php", false, detect("a.php")));
     let id = |name: &str| files.detect(name, "").id;
-    assert_eq!(id("x.blade.php"), "blade");
-    assert_eq!(id("X.BLADE.PHP"), "blade");
+    assert_eq!(id("x.blade.php"), blade.id);
+    assert_eq!(id("X.BLADE.PHP"), blade.id);
     assert_eq!(id("x.php"), detect("x.php").id);
     assert_eq!(id(".blade.php"), detect(".blade.php").id);
 }

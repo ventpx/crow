@@ -434,7 +434,6 @@ pub(super) const IDEA: &[PresetRow] = &[
         &["alt+cmd+/"],
         &["ctrl+shift+/"],
     ),
-    row(InsertSnippet, Editor, &["cmd+j"], &["ctrl+j"]),
     row(DeleteLine, Editor, &["cmd+backspace"], &["ctrl+y"]),
     row(MoveLinesUp, Editor, &["shift+alt+up"], &["shift+alt+up"]),
     row(

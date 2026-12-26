@@ -43,7 +43,6 @@ pub(super) fn changes(
 }
 
 impl App {
-    /// 未配置格式化程序、也没有代码插件格式化该语言时，使用支持相应范围的语言服务器。
     pub(in crate::app) fn lsp_format(&mut self, selection: bool) -> bool {
         let Some(doc) = self.editor.active() else {
             return false;
@@ -62,9 +61,7 @@ impl App {
         let project = self.project_format();
         let command =
             self.configured_command(project.as_ref(), crow_editor::format::Task::Format, lang);
-        if command.map(String::as_str) != Some(crow_config::AUTO_TOOL)
-            || self.code_formatter(lang).is_some()
-        {
+        if command.map(String::as_str) != Some(crow_config::AUTO_TOOL) {
             return false;
         }
         let tab_size = self.editor.active_tab_width();

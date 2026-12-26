@@ -5,38 +5,13 @@ use super::*;
 /// 菜单所作用的目标：右键点击的位置，或弹出菜单的按钮。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MenuTarget {
-    /// 菜单打开时的文档、预览提供者和选中项。
-    PreviewProviders(
-        DocumentId,
-        std::sync::Arc<[(Option<crate::app::plugins::file_pages::FilePage>, String)]>,
-        Option<usize>,
-    ),
-    /// 页面文字所在的标签和可选的输入框内容版本。
-    PageCopy(DocumentId, Option<u64>),
-    /// 插件页面下拉菜单的标签、标识、打开时的选项和选中项。
-    PageSelect(DocumentId, String, std::sync::Arc<[String]>, Option<u16>),
-    /// 插件列表顶部的「添加插件」菜单。
-    InstallPlugin,
-    /// 插件列表顶部的分类筛选菜单。
-    PluginCategory,
-    /// 已安装的插件目录。
-    Plugin(PathBuf),
-    /// 社区插件列表中的一项。
-    CommunityPlugin(usize),
-    /// 插件设置的选项菜单。
-    PluginChoice(Setting),
-    /// 插件运行时输入对话框的选项菜单。
-    PluginInputChoice(usize),
-    /// 片段选择器或补全列表中的一个代码片段。
-    Snippet(std::sync::Arc<crate::app::plugins::SnippetEntry>),
     /// 辅助栏标签栏上的一个辅助标签。
     AuxTab(crate::app::AuxTab),
     /// 底部面板「搜索」结果列表中的一行。
     SearchDock(usize),
     /// 文件树下方大纲的标题行。
     OutlineHeader,
-    /// 文件树下方插件收缩栏的标题行。
-    SectionHeader,
+
     /// 文件树中的一项，`None` 表示空白处，即根目录。
     Tree(Option<PathBuf>),
     /// 标签栏中的一个标签。
@@ -181,8 +156,7 @@ pub enum MenuTarget {
     LastCommit,
     /// 文件树工具栏的「⋯」：收起的各个工具。
     TreeTools,
-    /// 插件工具栏的「⋯」：放不下而收起的插件按钮。
-    PluginOverflow,
+
     /// 标签栏最右端「⌄」弹出的标签列表。
     TabList,
     /// 编辑区有终端时标签栏的「+」弹出的菜单：新建文件、新建终端。

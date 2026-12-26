@@ -22,9 +22,8 @@ fn entry(folder: &Path, config: RunConfig) -> RunEntry {
         config,
         detected: false,
         install: None,
-        plugin: None,
+
         debug: true,
-        code: false,
     }
 }
 

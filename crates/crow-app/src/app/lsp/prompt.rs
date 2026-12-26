@@ -98,7 +98,6 @@ impl App {
             Background::Project(result) => self.lsp_project_loaded(result),
             Background::Probe(ticket, probe) => self.finish_lsp_lookup(ticket, probe),
             Background::Semantic(result) => self.accept_lsp_semantic(result),
-            Background::Manifest(result) => self.manifest_checked(result),
             Background::Workspace(result) => self.finish_lsp_workspace(result),
             Background::Checked(checked) => self.lsp_checked(checked),
         }
@@ -201,7 +200,7 @@ impl App {
         }
         self.close_problems_tab();
         self.lsp.projects = Default::default();
-        self.lsp.manifests.fixes = Default::default();
+        self.lsp.config_fixes = Default::default();
         self.stop_all_lsp();
         self.close_lsp_installs(|_| true);
         self.discard_lsp_installs();
@@ -224,25 +223,6 @@ impl App {
         self.lsp.project_starts.clear();
         self.link.shared.lsp.borrow_mut().forget_exited();
         self.request_redraw();
-    }
-
-    pub(in crate::app) fn plugin_lsp_changed(&mut self, languages: &[&str]) {
-        if !self.lsp_enabled() {
-            return;
-        }
-        let ids: Vec<_> = self
-            .editor
-            .documents
-            .iter()
-            .filter_map(|doc| {
-                let language = doc.highlighter.language().id;
-                let stale = self.lsp.probes.get(&doc.id).is_some_and(|probe| {
-                    probe.language != language || languages.contains(&probe.language)
-                });
-                (stale || languages.contains(&language)).then_some(doc.id)
-            })
-            .collect();
-        self.reprobe_lsp_documents(ids);
     }
 
     /// 只清除指定文档的查找结果，保留其他文档共用的服务器。

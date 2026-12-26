@@ -83,28 +83,9 @@ pub enum NoticeAction {
     ShowSetting(Setting),
     /// 「新建终端」：用于只对新终端生效的设置。
     NewTerminal,
-    /// 「安装方法」：在浏览器中打开插件为需要的程序给出的 `https://` 页面。
-    OpenUrl(String),
-    /// 「允许」：允许当前项目开启用户已关闭的插件；实例只在这轮请求中有效。
-    AllowProjectPlugin(std::sync::Arc<crate::app::plugins::ProjectPluginPrompt>),
-    /// 「允许」：授予开发中的插件新声明的权限。
-    GrantPluginPermissions(std::sync::Arc<crate::app::plugins::PermissionPrompt>),
-    /// 「查看输出」：在只读标签中打开该插件后台命令的输出记录，参数为插件标识。
-    PluginLog(String),
+
     /// 「查看跳过项」：在只读标签中打开导入快捷键时跳过的项列表。
     ShowSkippedKeymap(String),
-    /// 将已脱离进程的页面恢复文本打开为未命名文档。
-    RecoverPage(DocumentId),
-    /// 仅确认指定视图当前待恢复的版本。
-    RevertAnnotations(DocumentId, u64, u64),
-    /// 「打开设置」：打开插件设置页并定位到该设置，参数为插件标识和设置的键。
-    ShowPluginSetting(Box<(String, String)>),
-    /// 「安装」：运行插件为需要的程序给出的安装命令，参数为命令的完整标识和 `https://` 页面。
-    /// 有页面时第二个按钮在浏览器中打开它。
-    InstallRequired {
-        command: String,
-        url: Option<String>,
-    },
 }
 
 /// 提示的种类，决定提示条左侧的图标和颜色。
@@ -132,7 +113,6 @@ impl NoticeAction {
         match self {
             Self::LspFailure { .. } => Some(t!("lsp-retry")),
             Self::OpenConfig(..) => Some(t!("config-details")),
-            Self::InstallRequired { url: Some(_), .. } => Some(t!("workspace-notice-install")),
             _ => None,
         }
     }
@@ -142,11 +122,9 @@ impl NoticeAction {
         match self {
             NoticeAction::LspFailure { .. } => t!("lsp-show-log"),
             NoticeAction::OpenConfig(..) => t!("config-open"),
-            NoticeAction::RevertAnnotations(..) => t!("plugin-ink-revert"),
-            NoticeAction::RecoverPage(_) => t!("plugin-page-open-recovery"),
             NoticeAction::EnableLsp(_) => t!("lsp-enable"),
             NoticeAction::InstallLsp { label, .. } => label,
-            NoticeAction::ShowOutput(_) | NoticeAction::GitOutput | NoticeAction::PluginLog(_) => {
+            NoticeAction::ShowOutput(_) | NoticeAction::GitOutput => {
                 t!("workspace-notice-show-output")
             }
             NoticeAction::MergeRequest { existing: true, .. } => t!("git-view-merge-request"),
@@ -154,14 +132,12 @@ impl NoticeAction {
                 existing: false, ..
             } => t!("git-create-merge-request"),
             NoticeAction::ShowSkippedKeymap(_) => t!("settings-keys-view-skipped"),
-            NoticeAction::InstallRequired { .. } => t!("settings-plugin-required-install"),
-            NoticeAction::Install { .. } | NoticeAction::OpenUrl(_) => {
+            NoticeAction::Install { .. } => {
                 t!("workspace-notice-install")
             }
             NoticeAction::FormatSettings
             | NoticeAction::VimKey(_)
-            | NoticeAction::ShowSetting(_)
-            | NoticeAction::ShowPluginSetting(_) => {
+            | NoticeAction::ShowSetting(_) => {
                 t!("workspace-notice-open-settings")
             }
             NoticeAction::Reconnect(_) => t!("workspace-notice-reconnect"),
@@ -176,9 +152,6 @@ impl NoticeAction {
             NoticeAction::OpenProject(_) => t!("workspace-notice-open-project"),
             NoticeAction::TrustGitRepository(_) => t!("workspace-notice-trust-repository"),
             NoticeAction::NewTerminal => t!("cmd-new-terminal"),
-            NoticeAction::GrantPluginPermissions(_) | NoticeAction::AllowProjectPlugin(_) => {
-                t!("settings-plugin-allow")
-            }
         }
     }
 }
@@ -374,14 +347,6 @@ impl App {
         }
     }
 
-    /// 收起按钮为 `action` 的提示：按钮要做的事已经由别处做了，提示不再需要。
-    pub(in crate::app) fn dismiss_notices_with(&mut self, action: &NoticeAction) {
-        let clock = self.clock(POPUP_OUT);
-        if self.notices.dismiss_action(action, clock) {
-            self.request_redraw();
-        }
-    }
-
     /// 收起编号为 `id` 的提示（点击提示条上的关闭按钮）。
     pub(in crate::app) fn close_notice(&mut self, id: u64) {
         let clock = self.clock(POPUP_OUT);
@@ -445,10 +410,6 @@ impl App {
                 self.lsp_failure_action(&key, wake, true);
             }
             Some(NoticeAction::OpenConfig(..)) => self.show_config_problems(),
-            Some(NoticeAction::InstallRequired { url: Some(url), .. }) => {
-                let url = url.clone();
-                self.perform_notice_action(NoticeAction::OpenUrl(url));
-            }
             _ => {}
         }
         self.request_redraw();
@@ -491,15 +452,6 @@ impl App {
             }
             NoticeAction::Install { tools, dir } => self.show_install_guide(&tools, &dir),
             NoticeAction::MergeRequest { url, .. } => self.open_web_link(url, false),
-            NoticeAction::OpenUrl(url) => {
-                if let Err(e) = crate::system::open_url(&url) {
-                    let error = e.to_string();
-                    self.notify(
-                        NoticeKind::Error,
-                        t!("settings-link-open-failed", error = error),
-                    );
-                }
-            }
             NoticeAction::FormatSettings => {
                 self.open_settings();
                 self.settings_show_page(SettingsPage::Format);
@@ -524,22 +476,6 @@ impl App {
             NoticeAction::VimKey(c) => self.show_setting(Setting::VimKey(c)),
             NoticeAction::ShowSetting(setting) => self.show_setting(setting),
             NoticeAction::NewTerminal => self.new_terminal_tab(),
-            NoticeAction::AllowProjectPlugin(prompt) => self.accept_project_plugin_prompt(prompt),
-            NoticeAction::GrantPluginPermissions(grant) => self.grant_plugin_permissions(grant),
-            NoticeAction::RevertAnnotations(doc, view, nonce) => {
-                self.confirm_revert(doc, view, nonce)
-            }
-            NoticeAction::RecoverPage(id) => {
-                if let Some(text) = self.plugin_page(id).and_then(|page| page.recovery_text()) {
-                    self.new_file_with_text(text, None);
-                }
-            }
-            NoticeAction::PluginLog(plugin) => self.show_plugin_log(&plugin),
-            NoticeAction::ShowPluginSetting(setting) => {
-                let (plugin, key) = *setting;
-                self.show_plugin_setting(&plugin, &key);
-            }
-            NoticeAction::InstallRequired { command, .. } => self.run_install_command(&command),
         }
         self.request_redraw();
     }

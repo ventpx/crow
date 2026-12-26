@@ -325,23 +325,9 @@ impl App {
         {
             self.overlays.form_dialog = Some(dialog);
         }
-        let restored_plugin_input = if let Some(dialog) = self.overlays.parked_plugin_input.take()
-            && self.overlays.plugin_input.is_none()
-        {
-            self.overlays.plugin_input = Some(dialog);
-            true
-        } else {
-            false
-        };
 
         if self.focus == Focus::Picker {
-            self.set_focus(if restored_plugin_input {
-                Focus::PluginInput
-            } else if form {
-                Focus::Dialog
-            } else {
-                Focus::Editor
-            });
+            self.set_focus(if form { Focus::Dialog } else { Focus::Editor });
         }
         if form {
             self.pointer.drag = crate::app::Drag::None;
@@ -593,7 +579,6 @@ impl App {
             PickerMode::Branches(_) => return self.branch_picker_refresh(),
             PickerMode::Locations(_) => return self.location_picker_refresh(),
             PickerMode::Folders => return self.folder_picker_refresh(),
-            PickerMode::Snippets => return self.snippet_picker_refresh(),
             PickerMode::Languages => return self.language_picker_refresh(),
             PickerMode::WslDistros => {
                 let query = self.overlays.picker.input.text();
@@ -605,7 +590,7 @@ impl App {
             PickerMode::Notices => return self.notice_history_refresh(),
             PickerMode::Remote(_) => return self.remote_picker_refresh(),
             PickerMode::Vim(_) => return self.vim_list_refresh(),
-            PickerMode::Plugin(_) => return self.code_pick_refresh(),
+
             PickerMode::Text if self.picker_lists_workspace_symbols() => {
                 return self.workspace_symbols_refresh();
             }
@@ -920,14 +905,13 @@ impl App {
             PickerMode::Branches(_) => return self.branch_picker_accept(),
             PickerMode::Locations(_) => return self.location_picker_accept(),
             PickerMode::Folders => return self.folder_picker_accept(),
-            PickerMode::Snippets => return self.snippet_picker_accept(),
             PickerMode::Languages => return self.language_picker_accept(),
             PickerMode::WslDistros => return self.wsl_picker_accept(),
             PickerMode::Python(_) => return self.python_picker_accept(),
             PickerMode::Notices => return self.notice_history_accept(),
             PickerMode::Remote(_) => return self.remote_picker_accept(),
             PickerMode::Vim(_) => return self.vim_list_accept(),
-            PickerMode::Plugin(_) => return self.code_pick_accept(),
+
             PickerMode::Text if self.picker_lists_commands() => return self.palette_accept(),
             PickerMode::Text if self.picker_lists_workspace_symbols() => {
                 return self.workspace_symbols_accept();
@@ -1076,8 +1060,7 @@ pub(in crate::app) enum PickerMode {
     Languages,
     /// WSL 发行版。
     WslDistros,
-    /// 代码片段。
-    Snippets,
+
     /// Python 解释器。
     Python(crate::app::terminal::python::picker::PythonList),
     /// 最近的提示。
@@ -1086,8 +1069,6 @@ pub(in crate::app) enum PickerMode {
     Remote(crate::app::remote::picker::RemoteList),
     /// Vim 列表。
     Vim(crate::app::vim::VimList),
-    /// 插件选项。
-    Plugin(crate::app::plugins::code::PluginPick),
 }
 
 impl Picker {
@@ -1154,10 +1135,7 @@ impl Picker {
     pub(crate) fn wsl_distros(&self) -> bool {
         matches!(self.mode, PickerMode::WslDistros)
     }
-    /// 是否列出代码片段。
-    pub(crate) fn snippets(&self) -> bool {
-        matches!(self.mode, PickerMode::Snippets)
-    }
+
     /// 当前列出的Python 解释器。
     pub(crate) fn python(&self) -> Option<&crate::app::terminal::python::picker::PythonList> {
         if let PickerMode::Python(value) = &self.mode {
@@ -1214,24 +1192,6 @@ impl Picker {
             Some(value)
         } else {
             None
-        }
-    }
-    /// 当前列出的插件选项。
-    pub(crate) fn plugin(&self) -> Option<&crate::app::plugins::code::PluginPick> {
-        if let PickerMode::Plugin(value) = &self.mode {
-            Some(value)
-        } else {
-            None
-        }
-    }
-    /// 取出插件选项并恢复文本模式。
-    pub(in crate::app) fn take_plugin(&mut self) -> Option<crate::app::plugins::code::PluginPick> {
-        if !matches!(self.mode, PickerMode::Plugin(_)) {
-            return None;
-        }
-        match std::mem::take(&mut self.mode) {
-            PickerMode::Plugin(value) => Some(value),
-            _ => None,
         }
     }
 }

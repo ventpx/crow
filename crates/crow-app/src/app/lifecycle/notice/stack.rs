@@ -179,14 +179,6 @@ impl Notices {
         let existing = self.cards.iter().position(same);
         // 同一文本可以原地更新，但新一轮授权需要新的按钮身份和历史记录。
         let new_request = existing.is_some_and(|i| match (&self.cards[i].action, &posted.action) {
-            (
-                Some(NoticeAction::AllowProjectPlugin(old)),
-                Some(NoticeAction::AllowProjectPlugin(new)),
-            ) => !std::sync::Arc::ptr_eq(old, new),
-            (
-                Some(NoticeAction::GrantPluginPermissions(old)),
-                Some(NoticeAction::GrantPluginPermissions(new)),
-            ) => !std::sync::Arc::ptr_eq(old, new),
             _ => false,
         });
         if (existing.is_none() || new_request) && posted.key.is_none() && posted.life.is_some() {
@@ -285,22 +277,6 @@ impl Notices {
     pub(in crate::app) fn dismiss(&mut self, key: NoticeKey, clock: Option<Clock>) -> bool {
         let index = (self.cards.iter()).position(|card| card.key == Some(key) && card.live());
         index.inspect(|&index| self.leave(index, clock)).is_some()
-    }
-
-    /// 收起按钮为 `action` 的各条提示，`clock` 为淡出的时钟，返回是否有提示收起。
-    pub(in crate::app) fn dismiss_action(
-        &mut self,
-        action: &NoticeAction,
-        clock: Option<Clock>,
-    ) -> bool {
-        let mut changed = false;
-        while let Some(index) =
-            (self.cards.iter()).position(|card| card.live() && card.action.as_ref() == Some(action))
-        {
-            self.leave(index, clock);
-            changed = true;
-        }
-        changed
     }
 
     /// 收起到期的提示，`clock` 为淡出的时钟；返回是否有提示收起。

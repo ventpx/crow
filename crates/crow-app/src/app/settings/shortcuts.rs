@@ -21,11 +21,7 @@ pub(crate) struct KeyEdit {
 impl App {
     /// 键位表换过之后：重算与 Vim 冲突的键，重排「快捷键」页并重绘，菜单中的快捷键随之更新。
     pub(crate) fn keymap_changed(&mut self) {
-        if self.plugins_enabled() {
-            self.refresh_plugins();
-        }
         self.refresh_vim_key_rows();
-        self.code_keymap_changed(false);
         self.relayout();
         self.request_redraw();
     }
@@ -64,7 +60,6 @@ impl App {
     /// 去掉一个已有的键，「保存」「取消」结束修改。
     pub(in crate::app) fn click_keys_part(&mut self, part: SettingsPart) {
         let editing = self.settings.key_edit.as_ref().map(|edit| edit.row);
-        self.settings.key_spot = None;
         match part {
             SettingsPart::KeyRow(row) | SettingsPart::KeyEdit(row) if editing != Some(row) => {
                 self.start_key_edit(row, true);
@@ -152,16 +147,11 @@ impl App {
         self.config.shortcuts.contains_key(&action.id())
     }
 
-    /// 开始修改 `row` 一行的快捷键：`keep` 为真时保留已有的键，否则从空白开始。插件指定而不能
-    /// 修改的行不处理。
+    /// 开始修改快捷键，keep 为真时保留已有按键。
     ///
     /// 修改期间按键都记作新键，不执行；macOS 上菜单栏的快捷键暂停。
     pub(in crate::app) fn start_key_edit(&mut self, row: RowId, keep: bool) {
-        if self.row_fixed(row) {
-            return;
-        }
         self.set_recording(false);
-        self.settings.key_spot = None;
         let closing = (self.settings.key_edit.as_ref())
             .map(|edit| edit.row)
             .filter(|&r| r != row);
@@ -250,10 +240,10 @@ impl App {
     }
 
     /// 保存正在修改的快捷键：保留的已有键加上新按下的键；没有变化时只结束修改。与新键冲突的
-    /// 命令和插件行中，改过的那些也在配置中去掉该键。
+    /// 命令中，改过的那些也在配置中去掉该键。
     fn commit_key_edit(&mut self) {
         let conflicts = self.key_edit_conflicts();
-        let plugin_conflicts = self.key_edit_plugin_targets();
+
         let Some(edit) = self.settings.key_edit.take() else {
             return;
         };
@@ -270,21 +260,14 @@ impl App {
         if keys == self.row_keys(edit.row) {
             return;
         }
-        let target = self.row_target(edit.row);
         self.change_shortcuts(|custom| {
             if let Some(new) = edit.recorded {
                 for other in conflicts {
                     custom.release(other, new);
                 }
-                for other in &plugin_conflicts {
-                    custom.release_plugin(other, new, Os::CURRENT);
-                }
             }
-            match (edit.row, target) {
-                (RowId::Action(action), _) => custom.set(action, keys),
-                (RowId::Plugin(_), Some(target)) => custom.set_plugin(&target, &keys, Os::CURRENT),
-                (RowId::Plugin(_), None) => {}
-            }
+            let RowId::Action(action) = edit.row;
+            custom.set(action, keys);
         });
     }
 
@@ -315,7 +298,6 @@ impl App {
         let scopes = self.row_scopes(&table, row);
         let edited_action = match row {
             RowId::Action(action) => Some(action),
-            RowId::Plugin(_) => None,
         };
         for b in table.iter() {
             let blocks = scopes.iter().any(|&when| {
@@ -400,15 +382,21 @@ impl App {
         }
     }
 
-    /// 改用导入的键位方案和改过的键，写入配置文件并重新安装键位表。插件目标的条目保留。
+    /// 改用导入的键位方案和改过的键，写入配置文件并重新安装键位表。
     pub(in crate::app) fn adopt_imported_keymap(
         &mut self,
         imported: &crow_keymap::import::Imported,
     ) {
         self.config.keymap = Some(imported.preset.key().to_owned());
-        let (old, _) = Custom::from_config(&self.config.shortcuts);
         let mut shortcuts = imported.custom.to_config(Os::CURRENT);
-        shortcuts.extend(old.plugin_entries().to_config(Os::CURRENT));
+        shortcuts.extend(
+            self.config
+                .shortcuts
+                .iter()
+                .filter(|(id, _)| Action::from_id(id).is_none())
+                .map(|(k, v)| (k.clone(), v.clone())),
+        );
+
         self.config.shortcuts = shortcuts;
         self.save_config();
         self.reinstall_keymap();
@@ -416,37 +404,21 @@ impl App {
 
     /// 移除 `row` 一行的全部快捷键。
     pub(in crate::app) fn remove_shortcuts(&mut self, row: RowId) {
-        let target = self.row_target(row);
-        self.change_shortcuts(|custom| match (row, target) {
-            (RowId::Action(action), _) => custom.set(action, Vec::new()),
-            (RowId::Plugin(_), Some(target)) => custom.set_plugin(&target, &[], Os::CURRENT),
-            (RowId::Plugin(_), None) => {}
-        });
+        let RowId::Action(action) = row;
+        self.change_shortcuts(|custom| custom.set(action, Vec::new()));
     }
 
-    /// 恢复 `row` 一行的默认快捷键：内置命令为键位方案中的键，插件行为插件指定的键。
+    /// 恢复 `row` 一行的默认快捷键：内置命令为键位方案中的键。
     pub(in crate::app) fn reset_shortcuts(&mut self, row: RowId) {
-        let target = self.row_target(row);
-        self.change_shortcuts(|custom| match (row, target) {
-            (RowId::Action(action), _) => custom.reset(action),
-            (RowId::Plugin(_), Some(target)) => custom.reset_plugin(&target),
-            (RowId::Plugin(_), None) => {}
-        });
+        let RowId::Action(action) = row;
+        self.change_shortcuts(|custom| custom.reset(action));
     }
 
-    /// 恢复全部命令和「插件」一组各行的默认快捷键。未开启的插件的条目保留。
     pub(in crate::app) fn reset_all_shortcuts(&mut self) {
-        let shown = self.plugin_row_targets();
-        self.change_shortcuts(|custom| {
-            let mut kept = custom.plugin_entries();
-            for target in &shown {
-                kept.reset_plugin(target);
-            }
-            *custom = kept;
-        });
+        self.change_shortcuts(Custom::reset_all);
     }
 
-    /// 返回快捷键页某一行（内置命令或插件行）的生效范围。
+    /// 返回快捷键页某一行（内置命令）的生效范围。
     pub(super) fn row_scopes(
         &self,
         table: &[crow_keymap::Binding],
@@ -454,7 +426,6 @@ impl App {
     ) -> Vec<crow_keymap::When> {
         match row {
             RowId::Action(action) => action_scopes(table, action),
-            RowId::Plugin(_) => vec![self.row_scope(row)],
         }
     }
 
@@ -483,4 +454,26 @@ fn action_scopes(table: &[crow_keymap::Binding], action: Action) -> Vec<crow_key
         return crow_keymap::action_scopes(action, crow_keymap::current_preset(), Os::CURRENT);
     }
     scopes
+}
+
+impl App {
+    pub(crate) fn row_keys(&self, RowId::Action(action): RowId) -> Vec<Keys> {
+        self.current_keys(action)
+    }
+    pub(crate) fn row_customized(&self, RowId::Action(action): RowId) -> bool {
+        self.shortcut_customized(action)
+    }
+    pub(crate) fn key_edit_conflict_names(&self) -> Vec<String> {
+        self.key_edit_conflicts()
+            .into_iter()
+            .map(|a| a.title().to_owned())
+            .collect()
+    }
+    pub(crate) fn customized_shortcut_count(&self) -> usize {
+        self.config
+            .shortcuts
+            .keys()
+            .filter(|id| Action::from_id(id).is_some())
+            .count()
+    }
 }

@@ -47,7 +47,7 @@ impl App {
                 self.settings.selected = Setting::GitGenerateCommitMessage;
             }
         } else if self.settings.open && self.settings.selected.page() == SettingsPage::Git {
-            self.look_up_app_secret(crate::credentials::AppSecret::AiApiKey);
+            self.look_up_ai_key();
         }
     }
 

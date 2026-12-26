@@ -44,9 +44,7 @@ impl App {
         let language = doc.highlighter.language().id;
         self.lsp_enabled()
             && !self.lsp_off(language)
-            && (self
-                .lsp_commands_at(language, doc.path.as_deref())
-                .is_some()
+            && (self.lsp_commands_for(language).is_some()
                 || crow_lsp::servers_for(language).next().is_some())
     }
 
@@ -416,7 +414,7 @@ impl App {
         self.request_redraw();
     }
 
-    /// 返回本窗口使用的服务器和插件报告的、级别不低于 `worst` 的诊断，最多 `limit` 条，先舍去
+    /// 返回本窗口使用的服务器和配置检查报告的、级别不低于 `worst` 的诊断，最多 `limit` 条，先舍去
     /// 级别低的，按文件排列，另返回超出上限而未列出的条数。
     ///
     /// 先只按级别计数，再只为留下的诊断复制路径和说明：诊断很多时开销主要是两次遍历。
@@ -454,7 +452,7 @@ impl App {
         (problems, hidden)
     }
 
-    /// 依次以级别和生成条目的函数调用 `visit`，遍历本窗口使用的服务器和插件报告的诊断。
+    /// 依次以级别和生成条目的函数调用 `visit`，遍历本窗口使用的服务器和配置检查报告的诊断。
     ///
     /// 本窗口关联的文档按当前文本定位，未在任何窗口中打开的文件按缓存的诊断列出；其他窗口关联的
     /// 文件不列出。
@@ -526,11 +524,9 @@ impl App {
             }
         }
         drop(hub);
-        let mut open_paths = std::collections::HashSet::new();
         for doc in self.editor.documents.iter().filter(|doc| !doc.is_pending()) {
             let Some(path) = &doc.path else { continue };
-            open_paths.insert(path.as_path());
-            for (range, item) in doc.plugin_diagnostics(0..usize::MAX) {
+            for (range, item) in doc.config_diagnostics(0..usize::MAX) {
                 let encoding = PositionEncoding::Utf32;
                 visit(item.severity, &|| Problem {
                     source: None,
@@ -542,22 +538,6 @@ impl App {
                         .unwrap_or(item.range.start),
                     offset: Some(range.start),
                     revision: Some(doc.revision),
-                    encoding,
-                    message: item.message.clone(),
-                    severity: item.severity,
-                });
-            }
-        }
-        let commands = (self.plugin_problem_items()).map(|found| (found, PositionEncoding::Utf8));
-        let processes = (self.code_problem_items()).map(|found| (found, PositionEncoding::Utf32));
-        for ((path, item), encoding) in commands.chain(processes) {
-            if !open_paths.contains(path) {
-                visit(item.severity, &|| Problem {
-                    source: None,
-                    path: path.to_path_buf(),
-                    position: item.range.start,
-                    offset: None,
-                    revision: None,
                     encoding,
                     message: item.message.clone(),
                     severity: item.severity,

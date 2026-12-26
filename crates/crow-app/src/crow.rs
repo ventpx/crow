@@ -6,9 +6,7 @@
 //! 本层统一办理跨窗口的事情：新建窗口、切到前台（[`Request`]）、同步设置、去掉关掉的窗口。
 
 mod launch;
-mod plugin_messages;
-mod plugin_runs;
-mod plugin_watch;
+
 mod quit;
 mod settings;
 pub use settings::{EditorRequest, LspSettingsAction};
@@ -36,7 +34,7 @@ use crate::bench::Bench;
 use crate::cli::Target;
 use crate::instance::{AppLock, Listener};
 use crow_theme::Themes;
-pub(crate) use plugin_messages::PluginMessage;
+
 use quit::Quitting;
 
 /// 窗口在本进程里的编号：建 [`App`] 时就定下（那时系统窗口还没建，没有 [`WindowId`]），
@@ -103,10 +101,7 @@ pub enum SettingsTarget {
     Page(crow_layout::SettingsPage),
     /// 打开并定位到指定设置项。
     Setting(crow_layout::Setting),
-    /// 打开并切到指定插件详情页。
-    Plugin(usize),
-    /// 打开插件市场，并以给出的文字搜索。
-    Marketplace(String),
+
     /// 打开「快捷键」页并直接开始编辑指定命令的快捷键。
     Shortcut(crow_keymap::RowId),
 }
@@ -143,13 +138,8 @@ pub enum Request {
     Recent(Option<WindowKey>, crate::app::RecentChange),
     /// 通知其他窗口更新语言服务器项目的自动启动例外。
     LspProjectsExcluded(Option<WindowKey>, Vec<PathBuf>),
-    /// 窗口 `.0` 修改了插件权限批准或来源记录，立即同步到其他窗口。
-    PluginGrantsChanged(Option<WindowKey>),
-    /// 独立设置窗口请求所有编辑窗口重启指定代码插件。
-    RestartCodePlugin(String),
+
     /// 窗口 `.0` 中的安装命令在目录 `.1` 所在的主机上运行结束：其他窗口刷新查找程序所用的
-    /// `PATH`，并重新查找插件页的程序。
-    ProgramsInstalled(Option<WindowKey>, PathBuf),
     /// 文件或目录从 `.0` 移到了 `.1`（在一个窗口剪切、到另一个窗口粘贴）：各窗口里打开的
     /// 文件、最近的文件、文件树跟着更新。
     Moved(PathBuf, crow_backend::fs::Destination),
@@ -159,8 +149,6 @@ pub enum Request {
     /// 在窗口 `.0` 上松开了文件树中拖动的各项 `.1`，`.2` 为是否按着 `⌥` 复制：由该窗口按落点
     /// 放下（见 [`App::drop_dragged_in`]）。
     DropOn(WindowKey, Vec<PathBuf>, bool),
-    /// 把插件的消息交给它在其他窗口中的进程。
-    PluginMessage(PluginMessage),
 }
 
 /// 移到其他窗口的一个文档，和对它的标签的 `--wait` 等待。
@@ -256,23 +244,6 @@ impl RemoteCopy {
     }
 }
 
-type PluginFsOp = (
-    Option<WindowKey>,
-    String,
-    Box<dyn FnOnce() -> Result<crate::app::plugins::PluginOperation, String> + Send>,
-);
-
-#[derive(Default)]
-struct PendingPluginFs(RefCell<Vec<PluginFsOp>>);
-
-impl std::fmt::Debug for PendingPluginFs {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("PendingPluginFs")
-            .field(&self.0.borrow().len())
-            .finish()
-    }
-}
-
 /// 各窗口共用的一点状态：窗口通过它知道别的窗口开着什么、请本层做事、共用剪切的文件。
 ///
 /// 只在界面线程上用。配置、主题、最近列表不在这里：每个窗口各存一个副本，由 [`Crow`]
@@ -285,8 +256,7 @@ pub struct Shared {
     pub(crate) lsp: Rc<RefCell<crate::app::lsp::Hub>>,
     /// 各窗口共同使用的语言服务器许可。
     pub(crate) lsp_policy: crate::app::lsp::Policy,
-    /// 各窗口共用的保存后命令运行记录。
-    pub(crate) plugin_save_runs: RefCell<crate::app::plugins::save_commands::SaveRuns>,
+
     /// 各窗口打开的目录；每处理完一个事件刷新一次。
     roots: RefCell<Vec<(WindowKey, PathBuf)>>,
     /// 各窗口加入工作区的附加目录；与 `roots` 一同刷新。
@@ -296,11 +266,7 @@ pub struct Shared {
     /// 各窗口已打开文档的路径（各窗口文档记录的写法，见 `Editor::document_path`）；每处理完
     /// 一个事件刷新一次。
     documents: RefCell<Vec<(WindowKey, PathBuf)>>,
-    /// 各窗口中尚未保存的插件文件页面所属插件；每处理完一个事件刷新一次。
-    dirty_plugin_pages: RefCell<Vec<(WindowKey, String)>>,
-    pending_plugin_fs: PendingPluginFs,
-    /// 正在执行目录替换/删除的插件及其引用计数，期间禁止重新启动进程。
-    fs_locked_plugins: RefCell<std::collections::HashMap<String, usize>>,
+
     /// 窗口的个数（含关着、等着从程序坞叫回来的窗口）。
     count: Cell<usize>,
     requests: RefCell<Vec<Request>>,
@@ -451,31 +417,6 @@ impl Shared {
         self.count.get() > 1
     }
 
-    /// 除 `except` 以外是否有窗口持有指定插件（`None` 表示任意插件）的未保存文件页面。
-    pub(crate) fn has_other_dirty_plugin_page(
-        &self,
-        except: Option<WindowKey>,
-        plugin: Option<&str>,
-    ) -> bool {
-        self.dirty_plugin_pages
-            .borrow()
-            .iter()
-            .any(|(key, id)| Some(*key) != except && plugin.is_none_or(|p| p == id))
-    }
-
-    /// 登记一个须先在所有窗口停止指定插件进程再执行的安装或移除操作。
-    pub(crate) fn queue_plugin_fs_op(
-        &self,
-        from: Option<WindowKey>,
-        plugin: String,
-        work: Box<dyn FnOnce() -> Result<crate::app::plugins::PluginOperation, String> + Send>,
-    ) {
-        self.pending_plugin_fs
-            .0
-            .borrow_mut()
-            .push((from, plugin, work));
-    }
-
     /// 记录请求 `request`，由 [`Crow`] 在处理完当前事件后执行。
     pub fn request(&self, request: Request) {
         self.requests.borrow_mut().push(request);
@@ -527,8 +468,7 @@ pub struct Crow {
     theme_watcher: Option<theme_watch::ThemeWatcher>,
     /// 上一次读取主题目录时的问题，内容不变时不重复提示。
     theme_problems: Vec<String>,
-    plugin_watcher: Option<plugin_watch::PluginWatch>,
-    plugin_catalog: Option<Arc<crate::app::plugins::PluginCatalog>>,
+
     /// 正在进行的退出：当前在问的窗口和还没问的窗口；没有在退出时为 `None`。
     quitting: Option<Quitting>,
     /// 现场已经记下、窗口已经隐藏，进程只在等语言服务器退出（见 [`Crow::leave_screen`]）。
@@ -561,8 +501,7 @@ impl Crow {
             template,
             theme_watcher: None,
             theme_problems: Vec::new(),
-            plugin_watcher: None,
-            plugin_catalog: None,
+
             quitting: None,
             left_screen: false,
             launches: None,
@@ -657,11 +596,7 @@ impl Crow {
         if let Some(source) = self.active_key().and_then(|key| self.by_key(key)) {
             app.config_notice(source.user_config_problems());
         }
-        if app.plugins_enabled()
-            && let Some(catalog) = &self.plugin_catalog
-        {
-            app.receive_plugins(Some(Arc::clone(catalog)));
-        }
+
         app.link.key = Some(key);
         app.link.shared = Rc::clone(&self.shared);
         self.shared.lsp_policy(&app.state);
@@ -774,26 +709,7 @@ impl Crow {
                 }
                 false
             }
-            Request::PluginGrantsChanged(from) => {
-                self.sync_plugin_grants(*from);
-                false
-            }
-            Request::RestartCodePlugin(plugin) => {
-                for slot in &mut self.windows {
-                    if !slot.app.is_settings_window() {
-                        slot.app.code_restart(plugin);
-                    }
-                }
-                false
-            }
-            Request::ProgramsInstalled(from, folder) => {
-                for slot in &mut self.windows {
-                    if Some(slot.key) != *from {
-                        slot.app.receive_programs_installed(folder);
-                    }
-                }
-                false
-            }
+
             Request::Recent(from, change) => {
                 for slot in &mut self.windows {
                     if Some(slot.key) != *from {
@@ -802,10 +718,7 @@ impl Crow {
                 }
                 false
             }
-            Request::PluginMessage(message) => {
-                self.deliver_plugin_message(message);
-                false
-            }
+
             Request::Moved(from, to) => {
                 for slot in &mut self.windows {
                     slot.app.moved_elsewhere(from, to);
@@ -827,7 +740,7 @@ impl Crow {
             _ => true,
         });
         requests.extend(dropped.map(|key| Request::Focus(key, None)));
-        self.flush_plugin_fs_ops();
+
         // 启动时恢复的窗口经请求建立：请求都做完后再记，不会只记下一部分窗口。
         if requests.is_empty() && !exit {
             self.record_windows();
@@ -887,7 +800,6 @@ impl Crow {
             }
             slot.config_rev = slot.app.store.config_rev;
         }
-        self.sync_plugin_watch();
     }
 
     /// 关掉（隐藏）的窗口在还有别的窗口时去掉：macOS 上只有最后一个窗口关掉时留着，点程序坞
@@ -967,13 +879,11 @@ impl Crow {
             let fresh = extra().map(|(key, folder)| (key, folder.clone()));
             *self.shared.extra.borrow_mut() = fresh.collect();
         }
-        self.refresh_projects();
         // 逐项比较，没有变化时不分配内存；耗时与各窗口打开的文档数成正比。
         let documents = || {
             self.windows.iter().flat_map(|slot| {
                 let text = (slot.app.editor.documents.iter()).filter_map(|doc| doc.path.as_deref());
-                let pages = slot.app.open_page_files();
-                text.chain(pages).map(move |path| (slot.key, path))
+                text.map(move |path| (slot.key, path))
             })
         };
         let same = {
@@ -985,17 +895,6 @@ impl Crow {
         if !same {
             let fresh = documents().map(|(key, path)| (key, path.to_path_buf()));
             *self.shared.documents.borrow_mut() = fresh.collect();
-        }
-        let same = {
-            let known = self.shared.dirty_plugin_pages.borrow();
-            let mut cur = (self.windows.iter())
-                .flat_map(|s| s.app.dirty_plugin_pages().map(move |id| (s.key, id)));
-            known.iter().all(|(k, p)| cur.next() == Some((*k, p))) && cur.next().is_none()
-        };
-        if !same {
-            *self.shared.dirty_plugin_pages.borrow_mut() = (self.windows.iter())
-                .flat_map(|s| s.app.dirty_plugin_pages().map(move |id| (s.key, id.into())))
-                .collect();
         }
     }
 
@@ -1067,11 +966,7 @@ impl Crow {
                     // 已在 `settle` 里处理。
                     Request::Recent(..)
                     | Request::LspProjectsExcluded(..)
-                    | Request::PluginGrantsChanged(..)
-                    | Request::RestartCodePlugin(..)
-                    | Request::ProgramsInstalled(..)
                     | Request::Moved(..)
-                    | Request::PluginMessage(..)
                     | Request::DragOver(..)
                     | Request::DropOn(..) => {}
                 }
@@ -1328,7 +1223,7 @@ impl ApplicationHandler<Envelope> for Crow {
         for slot in &mut self.windows {
             slot.app.resumed(event_loop);
         }
-        self.sync_plugin_watch();
+
         self.after_event(event_loop);
     }
 
@@ -1391,19 +1286,7 @@ impl ApplicationHandler<Envelope> for Crow {
             // 语言服务器由各窗口共用：取出事件后在收尾时交给各窗口。
             UserEvent::Lsp(wake) => self.shared.lsp.borrow_mut().drain(Some(wake)),
             UserEvent::LspInstallChecked(result) => self.lsp_install_checked(envelope.to, &result),
-            UserEvent::PluginCommandFinished(done) => {
-                self.plugin_command_finished(event_loop, envelope.to, done);
-            }
-            UserEvent::PluginsLoaded(started, seq, catalog) => {
-                self.apply_plugins(started, seq, catalog)
-            }
-            UserEvent::RefreshPlugins => self.refresh_plugin_watch(),
-            UserEvent::PluginOperation(result) => {
-                self.deliver_plugin_operation(envelope.to, None, *result);
-            }
-            UserEvent::PluginFsOperation(plugin, result) => {
-                self.deliver_plugin_operation(envelope.to, Some(&plugin), *result);
-            }
+
             UserEvent::ThemesLoaded(started, loaded) => {
                 self.apply_theme_reload(started, loaded.0, loaded.1);
             }
@@ -1433,7 +1316,7 @@ impl ApplicationHandler<Envelope> for Crow {
                     crate::updates::check();
                 }
             }
-            UserEvent::PluginSecrets(done) => self.secrets_done(event_loop, envelope.to, done),
+
             event => {
                 // 发出事件的窗口已经关掉了：后台任务的结果没有窗口接收，直接丢弃。
                 if let Some(app) = self.recipient(envelope.to) {

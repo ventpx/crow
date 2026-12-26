@@ -148,13 +148,10 @@ impl App {
         let current = doc.revision == revision;
         let loaded = current && !doc.is_dirty();
         if current {
-            let languages = self.store.languages.as_deref();
-            let items: Vec<_> = (problems.iter().filter(|p| stands(p, languages)))
-                .map(diagnostic)
-                .collect();
-            doc.set_plugin_diagnostics(SOURCE, &items);
+            let items: Vec<_> = problems.iter().map(diagnostic).collect();
+            doc.set_config_diagnostics(SOURCE, &items);
             self.set_config_fixes(id, revision, &problems);
-            self.plugin_diagnostics_changed();
+            self.config_diagnostics_changed();
         }
         let saved_user = saved && self.is_user_config(&path);
         if saved_user || (loaded && self.store.problems.iter().any(|p| p.path == path)) {
@@ -223,35 +220,13 @@ impl App {
         current.retain(|p| !replaced(p));
         current.extend_from_slice(problems);
         current.sort_by(|a, b| (&a.path, a.line, a.column).cmp(&(&b.path, b.line, b.column)));
-        let languages = self.store.languages.as_deref();
-        let announce = problems.iter().any(|p| stands(p, languages));
+        let announce = !problems.is_empty();
         self.refresh_config_notice(announce);
     }
 
     /// 当前成立的配置问题。
     fn standing_problems(&self) -> impl Iterator<Item = &ConfigProblem> {
-        let languages = self.store.languages.as_deref();
-        (self.store.problems.iter()).filter(move |p| stands(p, languages))
-    }
-
-    /// 可用的语言变为 `languages` 后，重新判断配置中的语言能否识别。
-    pub(in crate::app) fn config_languages_changed(&mut self, languages: Vec<&'static str>) {
-        if self.store.languages.as_ref() == Some(&languages) {
-            return;
-        }
-        let before = self.standing_problems().count();
-        self.store.languages = Some(languages);
-        let after = self.standing_problems().count();
-        if before != after {
-            self.refresh_config_notice(after > before);
-        }
-        let ids: Vec<_> = (self.editor.documents.iter())
-            .filter(|doc| !doc.is_pending())
-            .map(|doc| doc.id)
-            .collect();
-        for id in ids {
-            self.config_opened(id);
-        }
+        self.store.problems.iter()
     }
 
     pub(in crate::app) fn refresh_config_notice(&mut self, announce: bool) {
@@ -302,13 +277,6 @@ impl App {
         self.relayout();
         self.ensure_caret_visible();
     }
-}
-
-/// 问题 `problem` 在可用的语言为 `languages` 时是否成立。插件加载之前，可能由插件提供的语言不算
-/// 问题。
-fn stands(problem: &ConfigProblem, languages: Option<&[&str]>) -> bool {
-    (problem.language.as_deref())
-        .is_none_or(|id| languages.is_some_and(|known| !known.contains(&id)))
 }
 
 fn diagnostic(problem: &ConfigProblem) -> Diagnostic {

@@ -415,7 +415,6 @@ impl App {
             popup.levels[0] = folder_level(dir);
             popup.current = Some(current);
             self.overlays.context_menu = Some(ContextMenu {
-                providers: None,
                 target: crate::app::input::context_menu::MenuTarget::Folder,
                 log_root: None,
                 entries: Vec::new(),

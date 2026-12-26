@@ -145,9 +145,7 @@ impl App {
             return;
         }
 
-        if !visible {
-            self.blur_sidebar_page();
-        }
+        if !visible {}
         let from = self.sidebar_shown();
         if visible && self.panels.sidebar.view == crow_layout::SidebarView::Commit {
             self.restore_commit_folds();
@@ -167,17 +165,15 @@ impl App {
         let Some(session) = self.current_session() else {
             return;
         };
-        let sections = session.sections.clone();
         let (hidden, outline_open) = (session.sidebar_hidden, session.outline_open);
         if hidden {
             self.panels.sidebar.visible = false;
             self.panels.sidebar.motion = None;
         }
         self.panels.outline.restore(outline_open);
-        self.panels.sections.restore(&sections);
     }
 
-    /// 焦点是否在侧栏里（文件树、搜索面板、提交视图或插件的侧栏页面）。
+    /// 焦点是否在侧栏里（文件树、搜索面板、提交视图）。
     pub(in crate::app) fn focus_in_sidebar(&self) -> bool {
         matches!(
             self.focus,
@@ -189,13 +185,7 @@ impl App {
                 | Focus::Results
                 | Focus::CommitMessage
                 | Focus::CommitList
-                | Focus::SidebarPage
-                | Focus::SectionPage(_)
-        ) || (self.focus == Focus::PageField
-            && self.keyboard_page().is_some_and(|doc| {
-                let home = self.page_home_focus(doc);
-                matches!(home, Focus::SidebarPage | Focus::SectionPage(_))
-            }))
+        )
     }
 
     /// 展开或收起文件树里第 `index` 行的目录，带动画。
@@ -409,7 +399,7 @@ impl App {
             (true, SidebarView::Files) => Focus::Tree,
             (true, SidebarView::Search) => Focus::GlobalQuery,
             (true, SidebarView::Commit) => self.commit_view_focus(),
-            (true, SidebarView::Plugin(_)) => Focus::SidebarPage,
+
             (false, _) => Focus::Editor,
         };
         self.set_focus(focus);
@@ -767,12 +757,7 @@ impl App {
             return Some(path.to_path_buf());
         }
         let disk = || doc.diff.as_deref().and_then(|view| view.disk_path());
-        let page = || self.plugin_page_file(doc.id);
-        doc.path
-            .as_deref()
-            .or_else(disk)
-            .or_else(page)
-            .map(Path::to_path_buf)
+        doc.path.as_deref().or_else(disk).map(Path::to_path_buf)
     }
 
     /// 在文件树里展开并选中当前文件。

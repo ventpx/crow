@@ -4,7 +4,6 @@
 //! 导入和恢复全部默认的菜单），其下按分组列出每个命令及其快捷键。悬停在一行上时出现「编辑」，
 //! 改过的行还有「恢复默认」；点击一行或「编辑」后该行展开：已有的键各带 ×，按下的新键加在后面，
 //! 与其他命令冲突时说明。快捷键都来自当前的键位表，与按键处理使用同一份数据。内置命令的各组
-//! 之后是「插件」一组，插件为内置命令或内联片段指定的键只列出，不能修改。
 
 use std::borrow::Cow;
 
@@ -147,12 +146,9 @@ fn draw_list(
         if rect.bottom() < list.y || rect.y > list.bottom() {
             continue;
         }
-        // 被 Vim 层占用的键、改过的快捷键、插件指定而不能修改的键在生效范围之后标注。
         let id = row.id;
-        let fixed = app.row_fixed(id);
         let taken = app.vim_takes_keys(&row.keys).then(|| t!("cmd-when-vim"));
         let changed = (app.row_customized(id)).then(|| t!("settings-keys-modified"));
-        let assigned = fixed.then(|| t!("settings-keys-plugin-assigned"));
         let hovered = matches!(
             app.settings.hover,
             Some(
@@ -163,8 +159,7 @@ fn draw_list(
             ) if a == id
         );
         // 不能修改的行在悬停时说明如何取代它的键。
-        let hint = (fixed && hovered).then(|| t!("settings-keys-plugin-override"));
-        let notes: Vec<&str> = [row.when.note(), taken, changed, assigned, hint]
+        let notes: Vec<&str> = [row.when.note(), taken, changed]
             .into_iter()
             .flatten()
             .collect();
@@ -181,20 +176,14 @@ fn draw_list(
             );
             continue;
         }
-        // 整行可点击：悬停时铺浅色，键帽左边出现「编辑」，改过的行还有「恢复默认」。收起途中
-        // 的一行内容留在顶端。从插件设置页跳来时标出的一行铺选中色。
-        if app.settings.key_spot == Some(id) {
-            frame.rect_clipped(rect, RADIUS_ROW, p.selected_inactive, list);
-        } else if hovered && !fixed {
+        if hovered {
             frame.rect_clipped(rect, RADIUS_ROW, p.hover, list);
         }
         let top = Rect::new(rect.x, rect.y, rect.w, KEYS_ROW);
         let mut right = draw_keys(app, frame, top, &row.keys, hovered, list);
         if hovered {
             let mut links = Vec::new();
-            if !fixed {
-                links.push((t!("settings-keys-edit"), SettingsPart::KeyEdit(id)));
-            }
+            links.push((t!("settings-keys-edit"), SettingsPart::KeyEdit(id)));
             if app.row_customized(id) {
                 links.push((t!("settings-keys-reset"), SettingsPart::KeyReset(id)));
             }

@@ -3,101 +3,6 @@
 
 use super::*;
 
-#[test]
-fn auto_save_writes_on_switching_tabs_and_leaving_the_window() {
-    let dir = crow_config::files::canonicalize(sample_folder("auto-save")).unwrap();
-    let mut app = app_with(&dir, false);
-    let (a, b) = (dir.join("a.txt"), dir.join("short.rs"));
-    let read = |path: &Path| std::fs::read_to_string(path).unwrap();
-    let original = read(&a);
-
-    // 未开启自动保存：切换标签不保存。
-    app.open_path(&a);
-    app.run(Command::Insert("x".into()));
-    app.open_path(&b);
-    assert_eq!(read(&a), original);
-    let a_index = app
-        .editor
-        .documents
-        .iter()
-        .position(|d| d.path.as_deref() == Some(&*a));
-
-    // 开启自动保存：切换离开时保存，且不在状态栏提示。
-    app.config.auto_save = Some(crow_config::AutoSave::OnFocusChange);
-    app.status.message = None;
-    app.activate_tab(a_index.unwrap());
-    app.run(Command::Insert("y".into()));
-    app.open_path(&b);
-    assert!(read(&a).starts_with("xy"), "{}", read(&a));
-    assert!(app.status.message.is_none());
-    assert!(
-        app.editor
-            .documents
-            .iter()
-            .all(|d| !d.is_dirty() || d.path.as_deref() == Some(&*b))
-    );
-
-    // 窗口失去焦点：保存所有有修改的文档。
-    app.run(Command::Insert("z".into()));
-    let ids: Vec<DocumentId> = app.editor.documents.iter().map(|d| d.id).collect();
-    app.auto_save(&ids);
-    assert!(read(&b).starts_with('z'));
-
-    // 首次打开文件页面也会离开当前文本标签。
-    let page = dir.join("tool.py");
-    std::fs::write(&page, "").unwrap();
-    app.plugins = Some(Box::default());
-    app.code_fake_start("acme.a", "test");
-    app.code_fake_file_page("acme.a", "list", &["*.py"]);
-    app.run(Command::Insert("p".into()));
-    app.open_path(&page);
-    assert!(
-        app.plugin_page_file(app.editor.active().unwrap().id)
-            .is_some()
-    );
-    assert!(read(&b).starts_with("zp"));
-
-    // 磁盘文件已被其他程序修改（修改时间设为当前时间之后 5 秒，保证晚于文档记录的时间）：
-    // 自动保存不覆盖，留待用户决定。
-    app.open_path(&b);
-    app.run(Command::Insert("w".into()));
-    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
-    std::fs::write(&b, "theirs\n").unwrap();
-    std::fs::File::options()
-        .write(true)
-        .open(&b)
-        .unwrap()
-        .set_modified(later)
-        .unwrap();
-    let ids: Vec<DocumentId> = app.editor.documents.iter().map(|d| d.id).collect();
-    app.auto_save(&ids);
-    assert_eq!(read(&b), "theirs\n");
-    assert!(app.editor.active().unwrap().is_dirty());
-
-    // 磁盘上的文件被其他程序删除后，自动保存不写回文件，只提示一次如何重新创建；再次失去焦点
-    // 不再提示。用户手动保存时仍然新建文件。
-    std::fs::remove_file(&b).unwrap();
-    let ids: Vec<DocumentId> = app.editor.documents.iter().map(|d| d.id).collect();
-    app.auto_save(&ids);
-    assert!(!b.exists());
-    assert!(app.editor.active().unwrap().is_dirty());
-    let notice = app.notices.take_text().unwrap();
-    assert!(notice.contains("已从磁盘上删除"), "{notice}");
-    app.auto_save(&ids);
-    assert!(app.notices.is_empty());
-    assert!(app.run_action(crow_keymap::Action::Save));
-    assert!(b.exists());
-
-    // 从未保存的新文档不自动保存：该文档没有路径，且自动保存不会弹出「另存为」。
-    app.new_file();
-    app.run(Command::Insert("new".into()));
-    let ids: Vec<DocumentId> = app.editor.documents.iter().map(|d| d.id).collect();
-    app.auto_save(&ids);
-    assert!(app.editor.active().unwrap().is_dirty());
-
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
 /// 同一版本的反复检查不推迟保存，新输入则从最后一次修改重新计时。
 #[test]
 fn delayed_auto_save_restarts_only_after_a_change() {
@@ -332,4 +237,84 @@ fn ime_reveals_the_start_of_an_offscreen_selection() {
     paint(&mut app);
     let cursor = app.ime.cursor.unwrap();
     assert!(app.layout.text.contains(cursor.x, cursor.y));
+}
+
+#[test]
+fn auto_save_writes_on_switching_tabs_and_leaving_the_window() {
+    let dir = crow_config::files::canonicalize(sample_folder("auto-save")).unwrap();
+    let mut app = app_with(&dir, false);
+    let (a, b) = (dir.join("a.txt"), dir.join("short.rs"));
+    let read = |path: &Path| std::fs::read_to_string(path).unwrap();
+    let original = read(&a);
+
+    // 未开启自动保存：切换标签不保存。
+    app.open_path(&a);
+    app.run(Command::Insert("x".into()));
+    app.open_path(&b);
+    assert_eq!(read(&a), original);
+    let a_index = app
+        .editor
+        .documents
+        .iter()
+        .position(|d| d.path.as_deref() == Some(&*a));
+
+    // 开启自动保存：切换离开时保存，且不在状态栏提示。
+    app.config.auto_save = Some(crow_config::AutoSave::OnFocusChange);
+    app.status.message = None;
+    app.activate_tab(a_index.unwrap());
+    app.run(Command::Insert("y".into()));
+    app.open_path(&b);
+    assert!(read(&a).starts_with("xy"), "{}", read(&a));
+    assert!(app.status.message.is_none());
+    assert!(
+        app.editor
+            .documents
+            .iter()
+            .all(|d| !d.is_dirty() || d.path.as_deref() == Some(&*b))
+    );
+
+    // 窗口失去焦点：保存所有有修改的文档。
+    app.run(Command::Insert("z".into()));
+    let ids: Vec<DocumentId> = app.editor.documents.iter().map(|d| d.id).collect();
+    app.auto_save(&ids);
+    assert!(read(&b).starts_with('z'));
+    // 磁盘文件已被其他程序修改（修改时间设为当前时间之后 5 秒，保证晚于文档记录的时间）：
+    // 自动保存不覆盖，留待用户决定。
+    app.open_path(&b);
+    app.run(Command::Insert("w".into()));
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+    std::fs::write(&b, "theirs\n").unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&b)
+        .unwrap()
+        .set_modified(later)
+        .unwrap();
+    let ids: Vec<DocumentId> = app.editor.documents.iter().map(|d| d.id).collect();
+    app.auto_save(&ids);
+    assert_eq!(read(&b), "theirs\n");
+    assert!(app.editor.active().unwrap().is_dirty());
+
+    // 磁盘上的文件被其他程序删除后，自动保存不写回文件，只提示一次如何重新创建；再次失去焦点
+    // 不再提示。用户手动保存时仍然新建文件。
+    std::fs::remove_file(&b).unwrap();
+    let ids: Vec<DocumentId> = app.editor.documents.iter().map(|d| d.id).collect();
+    app.auto_save(&ids);
+    assert!(!b.exists());
+    assert!(app.editor.active().unwrap().is_dirty());
+    let notice = app.notices.take_text().unwrap();
+    assert!(notice.contains("已从磁盘上删除"), "{notice}");
+    app.auto_save(&ids);
+    assert!(app.notices.is_empty());
+    assert!(app.run_action(crow_keymap::Action::Save));
+    assert!(b.exists());
+
+    // 从未保存的新文档不自动保存：该文档没有路径，且自动保存不会弹出「另存为」。
+    app.new_file();
+    app.run(Command::Insert("new".into()));
+    let ids: Vec<DocumentId> = app.editor.documents.iter().map(|d| d.id).collect();
+    app.auto_save(&ids);
+    assert!(app.editor.active().unwrap().is_dirty());
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

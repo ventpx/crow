@@ -14,7 +14,6 @@ mod editor;
 mod find;
 pub(crate) mod groups;
 mod helper;
-pub(in crate::app) use helper::reported_path;
 pub(crate) mod images;
 mod keys;
 pub(crate) mod link;
@@ -127,8 +126,6 @@ enum Request {
     Errors,
     /// 失败命令的输出，认出的报错位置变成诊断。
     Problems,
-    /// 插件读取终端输出：整个终端的内容，包含回滚缓冲和屏幕上的行。
-    Plugin,
 }
 
 /// 标签栏上可以点的东西，画的时候记下位置（[`TerminalPanel::hits`]）。
@@ -260,8 +257,6 @@ pub(crate) struct TerminalPanel {
     want_active: Option<usize>,
     /// 等着启动的运行配置。
     run_queue: Vec<run::RunStart>,
-    /// 等用户 shell 的环境取到以后才能启动的插件终端。
-    env_wait: Vec<run::EnvWait>,
     /// 新建的标签起来以后先写给它的输入（⌃⇧↩ 发代码时还没有终端）。
     pub pending_input: Option<Vec<u8>>,
     /// 延后写入终端的输入：Python 交互式解释器会将与括号粘贴紧邻到达的回车并入粘贴内容，发送
@@ -317,10 +312,7 @@ impl TerminalPanel {
     /// 此时辅助进程自己会退出，关掉它的 stdin。之后新建的标签由下一个辅助进程建，不发给正在退出的
     /// 这一个（发了也收不到，还会被当成辅助进程中止）。
     fn release_idle_client(&mut self) -> bool {
-        let idle = self.tab_count() == 0
-            && self.want.is_empty()
-            && self.run_queue.is_empty()
-            && self.env_wait.is_empty();
+        let idle = self.tab_count() == 0 && self.want.is_empty() && self.run_queue.is_empty();
         if idle {
             self.client = None;
             self.ready = false;
@@ -369,10 +361,7 @@ impl TerminalPanel {
                 .any(|tab| tab.panes().any(|pane| pane.id == id))
         };
         match message {
-            // 插件读取的输出不显示。
-            FromHelper::History { id, .. } => {
-                !(self.requests.iter()).any(|&(asked, _, by)| asked == *id && by == Request::Plugin)
-            }
+            FromHelper::History { .. } => true,
             FromHelper::Hello { .. } | FromHelper::Failed { .. } => true,
             FromHelper::Frame { tab, .. } | FromHelper::Blocks { tab, .. } => shows(*tab),
             FromHelper::Event {
@@ -680,7 +669,7 @@ impl App {
         t.want_active = None;
         // 排队的程序和等着送的输入属于原目录。
         t.run_queue.clear();
-        t.env_wait.clear();
+
         t.pending_input = None;
         t.active = 0;
         t.client = None;
@@ -689,7 +678,6 @@ impl App {
         for id in ids {
             self.forget_terminal_tab(id);
         }
-        self.code_terminals_lost();
         self.drop_lost_debug_build();
         for document in documents {
             self.detach_terminal_editor_document(document);
@@ -1028,7 +1016,6 @@ impl App {
     /// 清理已删除标签的相关状态：还没回来的取行请求（辅助进程不会再答）、查找、F8、报错变成的
     /// 诊断、链接、改名字的输入框。焦点在它的输入框里时回到终端。
     pub(in crate::app::terminal) fn forget_terminal_tab(&mut self, id: u16) {
-        self.code_terminal_gone(id);
         let t = &mut self.terminal;
         t.requests.retain(|&(_, tab, _)| tab != id);
         if t.find.as_ref().is_some_and(|f| f.tab == id) {

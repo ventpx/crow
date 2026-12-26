@@ -4,7 +4,6 @@ use super::{Crow, Recipient, SettingsTarget, WindowKey};
 use crow_config::State;
 use crow_editor::Editor;
 use std::path::PathBuf;
-use std::sync::Arc;
 use winit::application::ApplicationHandler;
 use winit::event_loop::ActiveEventLoop;
 
@@ -31,22 +30,12 @@ pub enum LspSettingsAction {
 pub enum EditorRequest {
     /// 打开可编辑的文件。
     OpenFile(PathBuf),
-    /// 在只读标签中打开插件目录中的说明文件或更新日志。
-    PluginDoc(PathBuf, crow_layout::PluginDoc),
+
     /// 打开只读的输出标签：标题、正文。
     Output(String, String),
-    /// 打开插件的输出记录标签：插件标识、设置窗口中记录的正文。
-    PluginLog(String, String),
-    /// 从设置窗口打开插件输出记录：优先使用编辑窗口自身日志，没有时回退到设置窗口日志。
-    ShowPluginLog(String, Option<String>),
+
     /// 打开全部版本的更新日志标签。
     ReleaseNotes,
-    /// 打开市场中的插件或仓库说明，保留所选版本及语言。
-    CommunityReadme(crate::app::plugins::MarketDoc),
-    /// 在阅读标签中显示已读入内存的更新日志：标题、正文。
-    Changelog(String, Arc<str>),
-    /// 运行插件命令：命令的完整标识。
-    RunPluginCommand(String),
 }
 
 impl Crow {

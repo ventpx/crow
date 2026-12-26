@@ -35,7 +35,7 @@ pub enum Hover {
     TabList,
     /// 标签栏右端「源代码 / 分栏 / 预览」三段切换中的一段。
     Preview(crow_editor::PreviewMode),
-    /// 栏上的内置按钮或插件按钮。
+    /// 栏上的内置按钮。
     BarButton(BarButtonId),
     /// Markdown 预览里的链接（`MarkdownPreview::links` 的序号）。
     MarkdownLink(usize),
@@ -79,16 +79,12 @@ pub enum Hover {
     Splitter,
     /// 编辑区和终端面板之间的间距（拖动可调整面板大小）。
     TerminalDivider(terminal::Dock),
-    /// 编辑区和插件面板之间的间距（拖动可调整面板宽度）。
-    PluginPanelDivider,
+
     /// Git 面板中可点击的位置：标题行的标签和按钮、上沿的间距。
     GitPanel(git::panel::PanelHit),
     /// 文件视图中大纲标题行的上沿（上下拖动可调整大纲的高度）。
     OutlineDivider,
-    /// 文件树下方第几个插件收缩栏的标题行。
-    Section(usize),
-    /// 第几个插件收缩栏的上沿（上下拖动可调整它的高度）。
-    SectionDivider(usize),
+
     /// 调试面板中的按钮或行。
     Debug(debug::DebugHit),
     /// 问题面板中的第几条诊断。
@@ -114,8 +110,7 @@ pub enum Hover {
     /// 终端中命令块的色带与吸顶的命令行。
     TerminalBlock(terminal::BlockHit),
     Placeholder(PlaceholderAction),
-    /// 插件页面中的按钮，参数是按钮在本帧命中范围中的序号。
-    PluginPage(usize),
+
     /// 开始页上的一个可点击项。
     Start(StartAction),
     /// 文件树工具栏上的按钮。
@@ -144,8 +139,7 @@ pub enum Hover {
     Folded(usize),
     /// `.http` 文件行号栏中发送请求的按钮，参数是请求行的行号（从 0 起）。
     HttpRun(usize),
-    /// 插件在行尾或行号栏显示的标注。
-    PluginNote(plugins::code::NoteKey),
+
     /// 超长行截断说明中的「显示整行」，参数是行号（从 0 起）。
     LongLine(usize),
     /// 滚动条的可点击区域。
@@ -197,11 +191,8 @@ impl Hover {
                     StatusItem::Position
                         | StatusItem::Run(_)
                         | StatusItem::Debug
-                        | StatusItem::Lsp
-                        | StatusItem::PluginPanel(_)
-                        | StatusItem::Plugin(_)
-                )
-                | Hover::StatusMessage
+                        | StatusItem::Lsp)
+                        | Hover::StatusMessage
                 | Hover::Start(StartAction::Recent(_) | StartAction::RecentFile(_))
                 | Hover::TreeMore
                 // 文件树、搜索结果和改动列表的行：文件详情，或放不下的完整路径。
@@ -308,7 +299,6 @@ impl Hover {
                 )
                 | Hover::Blame(_)
                 | Hover::InlineBlame(_)
-                | Hover::PluginNote(_)
                 | Hover::PickerPart(
                     PickerPart::Pull
                         | PickerPart::StarRow(_)

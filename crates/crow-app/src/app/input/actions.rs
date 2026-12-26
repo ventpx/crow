@@ -10,7 +10,7 @@ use crow_preview::markdown::paragraph::Kind;
 use winit::keyboard::NamedKey;
 
 use super::*;
-use crate::app::plugins::SnippetPlace;
+
 use crow_keymap::{Action, Context, Group};
 use crow_layout::{PanelButton, SearchButton, SettingsPage, SidebarView};
 
@@ -29,38 +29,11 @@ impl App {
         if self.lsp_renaming() && !renames_inline(action) {
             self.commit_lsp_rename();
         }
-        if matches!(action, Copy | SelectAll)
-            && self.plugins.is_some()
-            && matches!(
-                self.focus,
-                Focus::Editor
-                    | Focus::SidebarPage
-                    | Focus::PanelPage
-                    | Focus::DockPage
-                    | Focus::SectionPage(_)
-            )
-            && let Some(doc) = self.keyboard_page()
-        {
-            self.page_text_action(doc, action == SelectAll);
-            return true;
-        }
+
         if self.run_field_action(action) {
             return true;
         }
-        if matches!(action, Undo | Redo)
-            && self.plugins.is_some()
-            && matches!(
-                self.focus,
-                Focus::Editor
-                    | Focus::SidebarPage
-                    | Focus::PanelPage
-                    | Focus::DockPage
-                    | Focus::SectionPage(_)
-            )
-            && self.ink_history(action == Redo)
-        {
-            return true;
-        }
+
         // 「未提交的更改」中编辑的命令（复制、粘贴、撤销等）交给当前段，按差异标签处理。
         if (action.group() == crow_keymap::Group::Edit
             || matches!(action, Save | SaveWithoutFormatting))
@@ -148,10 +121,6 @@ impl App {
             }
             RecordKeys if self.settings.open => self.toggle_recording(),
             RecordKeys => return false,
-            NewPlugin => self.open_new_plugin_dialog(false),
-            NewCodePlugin => self.open_new_plugin_dialog(true),
-            EditSnippets => self.edit_snippet_file(SnippetPlace::User),
-            EditProjectSnippets => self.edit_snippet_file(SnippetPlace::Project),
 
             NewFile => self.new_file(),
             NewFileInCurrentFolder => self.start_new_file_in_current_folder(),
@@ -476,7 +445,7 @@ impl App {
             DetectIndentation => self.detect_indentation(),
             ChangeEndOfLine => self.open_line_ending_menu(),
             ChangeLanguageMode => self.open_language_menu(),
-            InsertSnippet => self.open_snippet_picker(),
+
             Fold => self.run_fold(FoldCommand::Fold),
             Unfold => self.run_fold(FoldCommand::Unfold),
             ToggleFold => self.run_fold(FoldCommand::Toggle),
@@ -629,8 +598,6 @@ impl App {
             ThemeDark => self.set_theme_choice(ThemeChoice::Dark),
             ToggleStickyScroll => self.settings_toggle(crow_layout::Setting::StickyScroll),
             ToggleVimMode => self.settings_toggle(crow_layout::Setting::VimMode),
-            PreviewWith => self.preview_menu(),
-            GoToSource | RevealInPreview => self.preview_jump(action == RevealInPreview),
             TogglePreview => self.toggle_preview(),
             ShowPreviewSource => self.choose_preview_mode(crow_editor::PreviewMode::Source),
             ShowPreviewSplit => self.choose_preview_mode(crow_editor::PreviewMode::Split),
@@ -925,13 +892,6 @@ impl App {
 
     /// 命令当前是否可用：属于某个模块的命令只在模块开着时可用。
     pub(in crate::app) fn action_available(&self, action: Action) -> bool {
-        if self.focus == Focus::Editor
-            && action.group() == Group::Edit
-            && !matches!(action, Action::Copy | Action::SelectAll)
-            && self.preview_has_focus()
-        {
-            return false;
-        }
         match action {
             Action::Save | Action::SaveWithoutFormatting | Action::SaveAs
                 if self.editor.active().is_some_and(|doc| doc.terminal) =>
@@ -948,7 +908,6 @@ impl App {
             Action::GitFocusChanges if self.git.root.is_none() => return false,
             Action::ToggleProblems if !self.lsp_problems_enabled() => return false,
             Action::RunConfiguration
-            | Action::EditProjectSnippets
             | Action::CollapseAllFolders
             | Action::NewFileInCurrentFolder
             | Action::NewFileInRoot
@@ -975,17 +934,8 @@ impl App {
                         .as_ref()
                         .is_some_and(|ws| ws.current_path().is_some());
             }
-            Action::InsertSnippet if !self.can_insert_plugin_snippet() => return false,
-            Action::LspComplete
-                if self.focus != Focus::GitPanel
-                    && (self.snippet_completion_available()
-                        || self.completion_plugin_declared()) =>
-            {
-                return true;
-            }
+
             Action::RunCurrentFile if !self.may_run_active_file() => return false,
-            Action::PreviewWith => return self.provider_width() > 0.,
-            Action::GoToSource | Action::RevealInPreview => return self.preview_page().is_some(),
             Action::OpenInBrowser if self.browser_page().is_none() => return false,
             Action::ShowPreviewSource | Action::ShowPreviewSplit | Action::ShowPreviewOnly => {
                 return self.can_show_preview();
@@ -1178,7 +1128,7 @@ impl App {
             Some(crow_keymap::Module::Terminal) => self.terminal_enabled(),
             Some(crow_keymap::Module::Remote) => self.remote_enabled(),
             Some(crow_keymap::Module::Lsp) => self.lsp_enabled(),
-            Some(crow_keymap::Module::Plugins) => self.plugins_enabled(),
+
             Some(crow_keymap::Module::Debug) => self.debug_enabled(),
             None => true,
         }
@@ -1230,7 +1180,6 @@ impl App {
             SidebarView::Files => Focus::Tree,
             SidebarView::Search => Focus::GlobalQuery,
             SidebarView::Commit => self.commit_view_focus(),
-            SidebarView::Plugin(_) => Focus::SidebarPage,
         };
         self.set_focus(focus);
     }

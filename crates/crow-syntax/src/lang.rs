@@ -10,13 +10,12 @@ use crate::LanguageRegistry;
 
 mod generated;
 mod names;
-mod plugins;
+
 pub use names::FileNames;
-pub use plugins::LanguageDefinition;
 
 /// 一种语言的元数据，全部是静态数据。
 ///
-/// 内置语言和插件语言均复用静态实例。相等性由实例地址确定。
+/// 内置语言和额外语言均复用静态实例。相等性由实例地址确定。
 #[derive(Debug)]
 pub struct Language {
     /// 语言的唯一标识，小写，用于按 id 查找（例如 `rust`、`cpp`）。
@@ -36,7 +35,7 @@ pub struct Language {
     ///
     /// 解释器名去掉路径和末尾的版本号（`/usr/bin/python3.12` 为 `python`），`env` 取其后的参数。
     pub interpreters: &'static [&'static str],
-    /// 复用其着色规则的内置语言。插件语言用它沿用内置语言的高亮，同时保持自己的标识。
+    /// 复用其着色规则的内置语言。额外语言用它沿用内置语言的高亮，同时保持自己的标识。
     pub(crate) base: Option<&'static Language>,
     /// 按需返回用于连续分析的 limn 规则。
     pub(crate) limn: Option<fn() -> &'static limn::Grammar>,
@@ -148,7 +147,7 @@ impl Language {
         rules.limn.is_some() || crate::runtime::has_builtin_rules(rules.id)
     }
 
-    /// 返回提供着色规则的语言：插件语言复用内置语言时为该内置语言，其他语言为自身。
+    /// 返回提供着色规则的语言：额外语言复用内置语言时为该内置语言，其他语言为自身。
     pub(crate) fn rules(&'static self) -> &'static Language {
         self.base.unwrap_or(self)
     }
@@ -347,14 +346,13 @@ static EXTENSION_LANGUAGES: RwLock<BTreeMap<String, UserLanguage>> = RwLock::new
 enum UserLanguage {
     /// 内置语言。
     Builtin(&'static Language),
-    /// 内置语言中没有的标识，识别文件时在窗口的插件语言中查找。
+    /// 内置语言中没有的标识，识别文件时在窗口的额外语言中查找。
     Other(String),
 }
 
 /// 设置用户为扩展名指定的语言，替换之前的设置；`pairs` 中每项为（扩展名，语言 id）。
 ///
 /// 设置对整个进程生效，优先于内置规则对同一扩展名的识别。扩展名不区分大小写，语言可写 id 或
-/// 名字（不区分大小写）。内置语言中没有的语言只在提供它的插件启用的窗口中生效。
 pub fn set_extension_languages<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) {
     let table = (pairs.into_iter())
         .map(|(extension, id)| {
@@ -393,7 +391,7 @@ impl FileAssociations {
         &EMPTY
     }
 
-    /// 记录该窗口提供词法规则的插件语言。
+    /// 记录该窗口提供词法规则的额外语言。
     pub fn set_runtime(
         &mut self,
         registry: LanguageRegistry,
@@ -422,7 +420,7 @@ impl FileAssociations {
         }
     }
 
-    /// 在内置语言和当前窗口的插件语言中按标识查找。
+    /// 在内置语言和当前窗口的额外语言中按标识查找。
     pub fn by_id(&self, id: &str) -> Option<&'static Language> {
         if id == PLAIN.id {
             Some(&PLAIN)
@@ -434,7 +432,7 @@ impl FileAssociations {
         }
     }
 
-    /// 在内置语言和当前窗口的插件语言中按标识或名称查找。
+    /// 在内置语言和当前窗口的额外语言中按标识或名称查找。
     pub fn find(&self, name: &str) -> Option<&'static Language> {
         self.languages()
             .iter()
@@ -442,7 +440,7 @@ impl FileAssociations {
             .copied()
     }
 
-    /// 注册一种插件语言。
+    /// 注册一种额外语言。
     pub fn register(&mut self, language: &'static Language) {
         if self.languages.is_empty() {
             self.languages.extend_from_slice(languages());

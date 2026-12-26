@@ -33,7 +33,6 @@ impl App {
         self.insert_parsed_snippet_with(&Snippet::parse(source), span, additional, true, false)
     }
 
-    /// 同 [`Self::insert_code_snippet`]，但禁用 `$CLIPBOARD` 变量（用于不受信任的插件补全）。
     pub(in crate::app) fn insert_code_snippet_without_clipboard(
         &mut self,
         source: &str,
@@ -41,27 +40,6 @@ impl App {
         additional: Vec<Change>,
     ) -> Option<()> {
         self.insert_parsed_snippet_with(&Snippet::parse(source), span, additional, false, false)
-    }
-
-    /// 在选区或指定范围插入已解析的代码片段。
-    pub(in crate::app) fn insert_parsed_snippet(
-        &mut self,
-        snippet: &Snippet,
-        span: Option<Range<usize>>,
-        additional: Vec<Change>,
-    ) -> Option<()> {
-        self.insert_parsed_snippet_with(snippet, span, additional, true, false)
-    }
-
-    /// 只在主选区的 `span` 处插入已解析的代码片段，其余光标不展开片段，修改后随之取消。
-    /// `additional` 是按起点从后向前排列、位置均指修改之前文本的其他修改，与片段在同一事务中应用。
-    pub(in crate::app) fn insert_snippet_once(
-        &mut self,
-        snippet: &Snippet,
-        span: Range<usize>,
-        additional: Vec<Change>,
-    ) -> Option<()> {
-        self.insert_parsed_snippet_with(snippet, Some(span), additional, false, true)
     }
 
     fn insert_parsed_snippet_with(
@@ -218,29 +196,6 @@ impl App {
         }
         self.snippet_reveal();
         Some(())
-    }
-
-    /// 展开片段以供补全说明卡片预览，不读取剪贴板。
-    pub(in crate::app) fn preview_snippet(&self, snippet: &Snippet) -> String {
-        let Some(doc) = self
-            .editor
-            .active()
-            .filter(|doc| doc.text().rope().is_some())
-        else {
-            return snippet
-                .expand("", "    ", "\n", |_| {
-                    crow_editor::snippet::Variable::Unavailable
-                })
-                .text;
-        };
-        let mut shared = variables::Shared::default();
-        let root = self.editor.root();
-        let selection = doc.selection;
-        snippet
-            .expand("", doc.indent().unit(), "\n", |name| {
-                shared.resolve_preview(doc, selection, root, name)
-            })
-            .text
     }
 
     /// 跟随文档编辑并检查当前选区是否仍处于片段中。

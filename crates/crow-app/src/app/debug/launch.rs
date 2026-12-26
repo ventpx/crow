@@ -6,14 +6,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use crow_config::Json;
-use crow_config::plugin::Debugger;
+
 use crow_editor::shell::{LspPlace, Shell, lsp_local_path, lsp_native_path};
 use crow_lsp::dap::{self, Client};
 
 use super::DebugEntry;
 use crate::app::{App, UserEvent};
 
-/// 一个可用的调试适配器，来自内置的列表或插件。
+/// 一个可用的调试适配器，来自内置列表。
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Adapter {
     /// 调试配置中 `type` 的值。
@@ -38,10 +38,7 @@ pub(crate) struct Adapter {
     pub install_windows: &'static str,
     /// 适配器运行在项目的 Python 解释器中。
     pub python: bool,
-    /// 来自插件的适配器：按插件规则解析命令并优先查找 `bins`。
-    pub plugin: bool,
-    /// 插件声明的本地程序目录（如 `node_modules/.bin`）。
-    pub bins: Option<Arc<[String]>>,
+
     /// 启动适配器时附加的环境变量。
     pub env: Vec<(String, String)>,
     /// 启动适配器时使用的项目的解释器，没有找到时不设置。
@@ -63,8 +60,7 @@ impl From<&dap::Adapter> for Adapter {
             install: adapter.install,
             install_windows: adapter.install_windows,
             python: adapter.name == "python",
-            plugin: false,
-            bins: None,
+
             env: Vec::new(),
             interpreter: Arc::default(),
         }
@@ -72,33 +68,6 @@ impl From<&dap::Adapter> for Adapter {
 }
 
 impl Adapter {
-    /// 返回插件为语言 `language` 声明的适配器 `debugger`，`command` 是代入设置后的命令行。
-    pub(in crate::app) fn from_plugin(
-        debugger: &Debugger,
-        language: &str,
-        command: String,
-        bins: Option<Arc<[String]>>,
-        env: Vec<(String, String)>,
-    ) -> Self {
-        Self {
-            name: debugger.name.clone(),
-            commands: vec![command],
-            languages: vec![language.to_owned()],
-            port: debugger.port,
-            defaults: Json::Object(debugger.arguments.clone()),
-            common: Json::Null,
-            runs_file: debugger.program.clone(),
-            env_list: false,
-            install: "",
-            install_windows: "",
-            python: false,
-            plugin: true,
-            bins,
-            env,
-            interpreter: Arc::default(),
-        }
-    }
-
     /// 返回在目录 `folder` 所在的主机上安装适配器的命令，没有时为空。
     pub(super) fn install_command(&self, folder: &Path) -> String {
         if let Some(python) = self.interpreter.get() {
@@ -252,29 +221,16 @@ fn venv_python(root: &Path) -> Option<PathBuf> {
 
 /// 返回在目录 `root` 所在主机上运行适配器的程序和参数：依次尝试 `commands`，取第一个能找到的。
 ///
-/// 内置适配器与用户自定义命令按常规规则查找（支持 Windows 的 `.cmd`/`.bat` 包装脚本），插件适配器按
-/// 插件规则并优先查找 `bins`。不知道用户的主目录时跳过参数在主目录下的命令，脚本入口文件不存在时也
+/// 内置适配器与用户自定义命令按常规规则查找（支持 Windows 的 `.cmd`/`.bat` 包装脚本）。不知道用户的主目录时跳过参数在主目录下的命令，脚本入口文件不存在时也
 /// 跳过，避免启动解释器后才报找不到脚本。
 ///
 /// # Errors
 ///
 /// 一个程序也找不到时返回第一个错误，其中是首选命令的程序名。
-fn resolve(
-    shell: &Shell,
-    root: &Path,
-    commands: &[String],
-    plugin: bool,
-    bins: Option<&[String]>,
-) -> io::Result<(PathBuf, Vec<String>)> {
+fn resolve(shell: &Shell, root: &Path, commands: &[String]) -> io::Result<(PathBuf, Vec<String>)> {
     let mut error = None;
     for command in commands {
-        let found = if plugin {
-            shell
-                .lsp_plugin_program("debug", root, command, bins)
-                .map(|(program, args, _)| (program, args))
-        } else {
-            shell.lsp_program("debug", root, Some(command), &[])
-        };
+        let found = { shell.lsp_program("debug", root, Some(command), &[]) };
         match found {
             Ok((_, args)) if args.iter().any(|arg| arg.starts_with("~/")) => {}
             Ok((_, args))
@@ -289,14 +245,8 @@ fn resolve(
 }
 
 impl App {
-    /// 返回目录 `folder` 中可用的适配器：内置的在前，插件的在后。
-    pub(super) fn debug_adapters(&self, folder: &Path) -> impl Iterator<Item = Adapter> {
-        let plugins = self.contributions().into_iter();
-        (dap::ADAPTERS.iter().map(Adapter::from)).chain(
-            plugins
-                .flat_map(|found| found.debug_adapters(folder))
-                .cloned(),
-        )
+    pub(super) fn debug_adapters(&self) -> impl Iterator<Item = Adapter> {
+        dap::ADAPTERS.iter().map(Adapter::from)
     }
 
     /// 返回代替配置 `entry` 的默认适配器的命令：配置中的 `adapter` 优先，其次是用户设置中的命令。
@@ -325,8 +275,7 @@ impl App {
         let custom = self.custom_adapter(entry);
         let chosen = self.chosen_python();
         let python = adapter.python && custom.is_none();
-        let plugin = adapter.plugin && custom.is_none();
-        let bins = adapter.bins.clone();
+
         let env = if custom.is_none() {
             adapter.env.clone()
         } else {
@@ -354,7 +303,7 @@ impl App {
                         let _ = used.set(python.clone());
                         (python, vec!["-m".into(), "debugpy.adapter".into()])
                     }
-                    None => resolve(&shell, &root, &commands, plugin, bins.as_deref())?,
+                    None => resolve(&shell, &root, &commands)?,
                 };
                 shell.lsp_launch(&root, &program, &args, &env)
             },

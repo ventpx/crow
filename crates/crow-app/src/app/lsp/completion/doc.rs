@@ -6,7 +6,7 @@
 use std::cell::RefCell;
 use std::time::Instant;
 
-use crow_lsp::{CompletionItem, Markup, MarkupKind, Request};
+use crow_lsp::{CompletionItem, Markup, Request};
 
 use super::super::hover::{HoverLine, TipLayout, markup_lines, push_code_lines};
 use super::*;
@@ -21,8 +21,6 @@ const DEBOUNCE: Duration = Duration::from_millis(120);
 enum Watched {
     /// 语言服务器候选：列表序号与候选下标。
     Lsp(u64, usize),
-    /// 插件代码片段：片段列表代次与条目下标。
-    Snippet(u64, usize),
 }
 
 /// 说明卡片的内容及获取状态。
@@ -60,9 +58,6 @@ impl App {
                         self.show_completion_doc(index);
                     }
                 }
-                Some(Watched::Snippet(_, slot)) => {
-                    self.show_snippet_completion_doc(slot);
-                }
             }
         }
         let due = self.lsp.completion.doc.due?;
@@ -74,9 +69,7 @@ impl App {
             return None;
         };
         let list = self.lsp.completion.list.as_ref()?;
-        let Source::Server(key, from) = list.sources.get(index)?.clone() else {
-            return None;
-        };
+        let (key, from) = list.sources.get(index)?.clone();
         // 只取说明，范围按服务器自己的编码发回；无法换算时同样请求，说明不依赖范围。
         let item = list.items.get(index)?.clone();
         let item = converted(item.clone(), &list.text, list.encoding, from).unwrap_or(item);
@@ -140,14 +133,11 @@ impl App {
     /// 返回提供当前补全说明的服务器唤醒标识。
     pub(in crate::app::lsp) fn lsp_completion_doc_wake(&self) -> Option<u64> {
         let completion = &self.lsp.completion;
-        let Source::Server(key, _) = completion
+        let (key, _) = completion
             .list
             .as_ref()?
             .sources
-            .get(completion.doc.shown?)?
-        else {
-            return None;
-        };
+            .get(completion.doc.shown?)?;
         Some(self.link.shared.lsp.borrow().get(key)?.wake)
     }
 
@@ -174,11 +164,7 @@ impl App {
             return None;
         };
         let list = self.lsp.completion.list.as_ref()?;
-        if let Some(slot) = row.index.checked_sub(list.items.len()) {
-            (slot < list.snippets.len()).then_some(Watched::Snippet(list.snippet_generation, slot))
-        } else {
-            (row.index < list.items.len()).then_some(Watched::Lsp(list.serial, row.index))
-        }
+        (row.index < list.items.len()).then_some(Watched::Lsp(list.serial, row.index))
     }
 
     /// 是否需要向服务器获取第 `index` 项的说明：候选没有文档、尚未获取过，且服务器支持获取。
@@ -194,7 +180,7 @@ impl App {
         pending
             && matches!(
                 list.sources.get(index),
-                Some(Source::Server(key, _)) if self.lsp_server_resolves(key)
+                Some((key, _)) if self.lsp_server_resolves(key)
             )
     }
 
@@ -209,46 +195,6 @@ impl App {
         self.lsp.completion.doc.lines = lines;
         self.request_redraw();
     }
-
-    /// 以插件代码片段的说明和展开预览替换卡片内容。
-    fn show_snippet_completion_doc(&mut self, slot: usize) {
-        let Some(entry) = self
-            .lsp
-            .completion
-            .list
-            .as_ref()
-            .and_then(|list| list.snippets.get(slot))
-            .cloned()
-        else {
-            return;
-        };
-        let preview = self.preview_snippet(entry.body());
-        self.lsp.completion.doc.shown = None;
-        self.lsp.completion.doc.lines = snippet_doc_lines(&entry.description, &preview);
-        self.request_redraw();
-    }
-}
-
-/// 返回插件代码片段说明卡片的各行：先显示说明正文，再以分隔线隔出展开后的代码预览。
-fn snippet_doc_lines(description: &str, preview: &str) -> Vec<HoverLine> {
-    let mut lines = Vec::new();
-    let description = description.trim();
-    if !description.is_empty() {
-        lines.extend(markup_lines(&[Markup {
-            kind: MarkupKind::PlainText,
-            value: description.to_owned(),
-        }]));
-    }
-    if !preview.is_empty() {
-        if !lines.is_empty() {
-            lines.push(HoverLine::rule());
-        }
-        lines.extend(markup_lines(&[Markup {
-            kind: MarkupKind::Code(String::new()),
-            value: preview.to_owned(),
-        }]));
-    }
-    lines
 }
 
 /// 返回候选说明卡片的各行：签名 `detail` 作为代码行按当前文档的语言着色，`documentation` 按其

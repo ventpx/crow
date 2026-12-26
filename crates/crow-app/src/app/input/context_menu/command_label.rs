@@ -7,12 +7,6 @@ use super::*;
 /// 返回菜单项的标题；带数据的项（最近的目录、工作树）由调用方给出标题，这里返回空串。
 pub(super) fn command_label(command: MenuCommand) -> &'static str {
     match command {
-        MenuCommand::PluginContribution(_)
-        | MenuCommand::PageOption(_)
-        | MenuCommand::PluginButton(_)
-        | MenuCommand::OpenWith(_) => "",
-        MenuCommand::CustomizeSnippet(false) => t!("menu-customize-snippet"),
-        MenuCommand::CustomizeSnippet(true) => t!("menu-customize-snippet-project"),
         MenuCommand::GitAction(action) => {
             let title = action.title();
             let rest = title.split_once(['：', ':']).map(|(_, rest)| rest);
@@ -79,29 +73,7 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::ShortcutReset => t!("menu-shortcut-reset"),
         MenuCommand::KeymapPreset(preset) => preset.title(),
         MenuCommand::ResetAllShortcuts => t!("menu-shortcuts-reset-all"),
-        MenuCommand::PluginGrant(..)
-        | MenuCommand::PluginChoice(_)
-        | MenuCommand::PluginPick(_) => "",
-        MenuCommand::PickPluginFolder => t!("settings-plugin-pick-folder"),
-        MenuCommand::PickPluginArchive => t!("settings-plugin-pick-archive"),
-        MenuCommand::PluginCategory(category) => crow_layout::plugin_category_label(category),
-        MenuCommand::InstallPluginGit => t!("settings-plugin-install-git"),
-        MenuCommand::PickDevelopmentPluginFolder => t!("settings-plugin-install-development"),
-        MenuCommand::NewPlugin => t!("settings-plugin-new"),
-        MenuCommand::NewCodePlugin => t!("settings-plugin-new-code"),
-        MenuCommand::OpenPluginsFolder => t!("settings-plugins-open-folder"),
-        MenuCommand::InstallCommunityPlugin => t!("settings-plugin-community-install"),
-        MenuCommand::OpenCommunityPluginUrl => t!("settings-plugin-community-open-url"),
-        MenuCommand::ViewCommunityReadme => t!("settings-plugin-community-readme"),
-        MenuCommand::ViewCommunityOverview => t!("settings-plugin-community-overview"),
-        MenuCommand::UpdatePluginFromGit => t!("settings-plugin-update-git"),
-        MenuCommand::ViewPluginOverview => crow_layout::PluginDoc::Overview.label(),
-        MenuCommand::ViewPluginReadme => crow_layout::PluginDoc::Readme.label(),
-        MenuCommand::ViewPluginChangelog => crow_layout::PluginDoc::Changelog.label(),
-        MenuCommand::OpenPluginFolder => t!("settings-plugin-open-folder"),
-        MenuCommand::RestartPluginProcess => t!("settings-plugin-restart-process"),
-        MenuCommand::ShowPluginProcessLog => t!("settings-plugin-show-log"),
-        MenuCommand::RemovePlugin => t!("settings-plugin-remove"),
+
         MenuCommand::ImportThemeFile => t!("theme-import-file"),
         MenuCommand::ImportTheme(_) => "",
         MenuCommand::EditTheme => t!("menu-edit-theme"),

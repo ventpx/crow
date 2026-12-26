@@ -200,10 +200,7 @@ pub struct Vim {
     confirm: Option<substitute::Confirm>,
     /// 是否正在逐行执行 `:g` 的命令。
     in_global: bool,
-    /// 是否正在代插件回放按键：禁用宏回放与 Ex 命令行。
-    sandboxed: bool,
     /// 沙盒模式期间搁置的宏记录，退出时恢复。
-    held: Option<macros::Recording>,
     /// 命令行中正在执行的是否为以 `|` 分隔的最后一条命令。
     ex_last: bool,
     /// 等待映射的后续按键期间保存的按键，以及各按键是否已显示在文本里。
@@ -241,8 +238,6 @@ impl Default for Vim {
             failed: false,
             confirm: None,
             in_global: false,
-            sandboxed: false,
-            held: None,
             ex_last: true,
             mapped: Vec::new(),
         }
@@ -412,22 +407,6 @@ impl Vim {
     pub fn cancel_pending(&mut self) {
         self.parser.reset();
         self.mapped.clear();
-    }
-
-    /// 打开或关闭沙盒模式：插件经 `crow/sendKeys` 送入按键时启用，禁用宏回放与 Ex 命令行。
-    ///
-    /// 用户正在进行的宏记录在此期间搁置：送入的按键不进入记录，也不能结束它。期间开始的记录
-    /// 在退出时丢弃。
-    pub fn set_sandboxed(&mut self, on: bool) {
-        if on == self.sandboxed {
-            return;
-        }
-        self.sandboxed = on;
-        if on {
-            self.held = self.recording.take();
-        } else {
-            self.recording = self.held.take();
-        }
     }
 
     /// 回到普通模式并结束未完成的撤销分组；切换文档之前对原文档调用。

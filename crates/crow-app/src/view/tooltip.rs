@@ -29,7 +29,7 @@ pub(super) fn draw_tooltip(app: &mut App, frame: &mut Frame<'_>) {
         .since
         .is_some_and(|since| since.elapsed() >= delay);
     let mut language = None;
-    if !matches!(app.pointer.hover, Hover::LspDiagnostic(_)) || app.command_popup_active() {
+    if !matches!(app.pointer.hover, Hover::LspDiagnostic(_)) {
         app.lsp_note_pointer_card(None);
     }
     if let Some(signature) = app.lsp_signature_card()
@@ -55,7 +55,6 @@ pub(super) fn draw_tooltip(app: &mut App, frame: &mut Frame<'_>) {
         return;
     } else if let Hover::LspDiagnostic(index) = app.pointer.hover
         && rested
-        && !app.command_popup_active()
     {
         // 诊断的下划线或问题圆点：与跳转到诊断时相同的诊断卡片，不遮挡诊断所在的一行；
         // 名字的说明合并在同一张卡片中。
@@ -96,7 +95,6 @@ pub(super) fn draw_tooltip(app: &mut App, frame: &mut Frame<'_>) {
         .or_else(|| workspace::search_dialog::tooltip(app, frame))
         .or_else(|| git_tip(app))
         .or_else(|| button_tip(app))
-        .or_else(|| app.page_tip().map(|(rect, tip)| (rect, tip.to_string())))
         .or_else(|| link_tip(app))
         .or_else(|| log_tip(app))
         .or_else(|| app.hits.name_tip.clone())

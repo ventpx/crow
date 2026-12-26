@@ -127,7 +127,6 @@ impl App {
             started: Instant::now(),
             shown: false,
             cancel: cancel.clone(),
-            call: None,
         });
         let sender = self.format.sender.clone();
         let proxy = self.link.proxy.clone();
