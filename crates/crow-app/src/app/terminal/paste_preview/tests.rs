@@ -46,13 +46,35 @@ fn marker(tab: &TermTab, line: u64, col: usize) -> Option<(u8, Range<usize>)> {
 
 #[test]
 fn native_image_without_bracketed_paste_matches_the_new_marker() {
-    assert_native_preview(|_| {});
+    assert_native_preview("codex", "[Image #1]", |_| {});
+}
+
+#[test]
+fn claude_code_image_in_a_wsl_prompt_previews_on_hover() {
+    assert_native_preview("claude", "❯ [Image #1] ", |tab| {
+        if cfg!(windows) {
+            tab.wsl_distro = Some("Ubuntu".into());
+        }
+    });
+}
+
+#[test]
+fn agy_collapsed_image_renders_a_hover_preview() {
+    assert_native_preview(
+        "agy",
+        "  ▸ 📎 1 media attached (file, 132 KB, image/png)  (ctrl+o to expand)",
+        |tab| {
+            if cfg!(windows) {
+                tab.wsl_distro = Some("Ubuntu".into());
+            }
+        },
+    );
 }
 
 #[cfg(windows)]
 #[test]
 fn wsl_codex_native_paste_previews_the_new_marker() {
-    assert_native_preview(|tab| {
+    assert_native_preview("codex", "[Image #1]", |tab| {
         let target = crow_backend::Target::wsl("Ubuntu").unwrap();
         let root = crow_backend::virtual_path(&target, b"/home/me/project");
         tab.cwd = root.to_string_lossy().into_owned().into_bytes();
@@ -77,7 +99,7 @@ fn native_preview_distinguishes_wsl_from_unknown_unix_and_ssh_sessions() {
     assert!(!can_preview_native_paste(&tab));
 }
 
-fn assert_native_preview(configure: impl FnOnce(&mut TermTab)) {
+fn assert_native_preview(process: &str, marker: &str, configure: impl FnOnce(&mut TermTab)) {
     use crate::app::snapshot::{blank_app, paint};
     let mut app = blank_app(false);
     app.config.terminal_enabled = Some(true);
@@ -87,14 +109,14 @@ fn assert_native_preview(configure: impl FnOnce(&mut TermTab)) {
     let size = app.terminal_size();
     let mut term = crow_pty::Terminal::new(size.cols.into(), size.rows.into(), 100);
     let mut tab = TermTab::new(1, size);
-    tab.process = "codex".into();
+    tab.process = process.into();
     configure(&mut tab);
     app.terminal.tabs.push(tab);
     app.focus = crate::app::Focus::Terminal;
     app.clipboard.copied_image =
         Some(crow_editor::paste::encode_png(1, 1, &[17, 173, 231, 255]).unwrap());
     app.note_forwarded_image_paste();
-    term.feed(b"[Image #1]");
+    term.feed(marker.as_bytes());
     app.terminal
         .tab_mut()
         .unwrap()
@@ -118,6 +140,38 @@ fn assert_native_preview(configure: impl FnOnce(&mut TermTab)) {
     );
     app.on_mouse_move(x, y + app.fonts.terminal_line_height);
     assert!(app.hovered_terminal_attachment().is_none());
+}
+
+#[test]
+fn agy_media_only_binds_new_image_rows_and_follows_wrapping() {
+    let mut tab = tab();
+    let old = "1 media attached (file, 132 KB, image/png)";
+    observe(&mut tab, vec![row(old)]);
+    paste(&mut tab, 7);
+    let mut start = row("  ▸ 📎 1 media attached (file, ");
+    start.wrapped = true;
+    observe(
+        &mut tab,
+        vec![
+            row(old),
+            row("1 media attached (file, 1 KB, application/pdf)"),
+            row("example: 1 media attached (file, 132 KB, image/png)"),
+            start,
+            row("2.5 MB, image/jpeg)  (ctrl+o to expand)"),
+        ],
+    );
+    for line in 0..3 {
+        assert_eq!(marker(&tab, line, 8), None);
+    }
+    assert_eq!(marker(&tab, 3, 2).unwrap().0, 7);
+    assert_eq!(marker(&tab, 4, 12).unwrap().0, 7);
+    assert_eq!(marker(&tab, 4, 42), None);
+    paste(&mut tab, 9);
+    observe(
+        &mut tab,
+        vec![row(old), row("1 media attached (file, 144 KB, image/png)")],
+    );
+    assert_eq!(marker(&tab, 1, 10).unwrap().0, 9);
 }
 
 #[test]

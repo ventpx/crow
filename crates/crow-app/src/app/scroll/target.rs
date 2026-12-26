@@ -275,13 +275,14 @@ impl App {
     ///
     /// `origin` 是确定目标时的位置，用于需要位置的区域（菜单的层级、表格、Markdown 中的宽表格）；
     /// `shift` 表示竖直滚动按横向处理（按住 `Shift` 转动鼠标滚轮）。滚动后按鼠标的当前位置重新
-    /// 判断悬停目标。
+    /// 判断悬停目标。`speed` 是滚动量中已包含的倍率，终端据此处理 Alt 和上报次数上限。
     pub(crate) fn scroll_target_by(
         &mut self,
         target: ScrollTarget,
         origin: (f32, f32),
         shift: bool,
         (dx, dy): (f32, f32),
+        speed: f32,
     ) {
         let (x, y) = origin;
         // 滚在不在用的一栏上：把那一栏换进来滚，不改用它。
@@ -291,7 +292,7 @@ impl App {
         {
             return self.with_terminal_group(at, |app| {
                 let target = app.scroll_target_at(x, y);
-                app.scroll_target_by(target, origin, shift, (dx, dy));
+                app.scroll_target_by(target, origin, shift, (dx, dy), speed);
             });
         }
         // 补全列表浮在编辑区之上，滚轮落在列表上时滚动列表。
@@ -368,7 +369,7 @@ impl App {
                 };
                 self.terminal.strip.wheel(delta);
             }
-            ScrollTarget::Terminal => self.terminal_wheel(dy),
+            ScrollTarget::Terminal => self.terminal_wheel(dy, speed),
             ScrollTarget::Markdown => {
                 // 横向滚动落在比正文宽的表格上时滚动该表格，其余按竖直方向滚动预览。
                 let table =

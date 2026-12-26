@@ -1110,10 +1110,10 @@ impl Config {
     /// 留出约 0.2 个字号的间隙。上限 2 即双倍行距，取自调参：一屏的行数已降到默认的约 77%。
     /// 超出范围的值在读入时忽略并报告。
     pub const LINE_HEIGHT_RANGE: std::ops::RangeInclusive<f32> = 1.2..=2.0;
-    /// 快速滚动的默认倍率，终端滚轮每格从 3 行加快到 15 行。
-    pub const FAST_SCROLL_MULTIPLIER: u64 = 5;
+    /// 快速滚动的默认倍率，终端回滚每格从 3 行加快到 24 行。
+    pub const FAST_SCROLL_MULTIPLIER: u64 = 8;
     /// 快速滚动的整数倍率范围。
-    pub const FAST_SCROLL_MULTIPLIER_RANGE: std::ops::RangeInclusive<f32> = 1.0..=10.0;
+    pub const FAST_SCROLL_MULTIPLIER_RANGE: std::ops::RangeInclusive<f32> = 1.0..=15.0;
     /// 界面字号的合法范围（点）。
     ///
     /// 超出范围的值在读入时忽略并报告；上下限取自调参。

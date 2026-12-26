@@ -440,7 +440,7 @@ impl App {
     /// 滚轮在终端上（`dy` 是逻辑像素，正数往上）。
     ///
     /// 翻回滚缓冲时按像素移动；上报给程序、改发方向键时攒够一行才发一次。
-    pub(in crate::app) fn terminal_wheel(&mut self, dy: f32) {
+    pub(in crate::app) fn terminal_wheel(&mut self, dy: f32, speed: f32) {
         let line_height = self.fonts.terminal_line_height;
         let reports = self.terminal_reports_mouse();
         let Some(tab) = self.terminal.tab_mut() else {
@@ -461,27 +461,84 @@ impl App {
             return;
         }
         let modes = tab.modes;
-        if reports {
-            let button = if lines > 0 {
-                Button::WheelUp
-            } else {
-                Button::WheelDown
+        let mouse = if reports {
+            let (x, y) = self.pointer.mouse;
+            let Some(cell) = self.terminal_cell(x, y) else {
+                return;
             };
-            for _ in 0..lines.unsigned_abs().min(10) {
-                self.report_terminal_mouse(button, MouseAction::Press, self.pointer.mouse);
-            }
-        } else if modes.has(Modes::ALT_SCROLL) {
-            // 备用屏上没有回滚缓冲：分页器里滚轮换成方向键。
-            let key = if lines > 0 {
-                input::Key::Up
-            } else {
-                input::Key::Down
-            };
-            let mut bytes = Vec::new();
-            for _ in 0..lines.unsigned_abs().min(10) {
-                input::encode(key, input::Mods::default(), modes, 0, &mut bytes);
-            }
+            self.terminal.last_mouse_cell = Some(cell);
+            Some(((cell.1, cell.0), self.terminal_mods()))
+        } else {
+            None
+        };
+        let bytes = wheel_input(lines, speed, modes, mouse);
+        if !bytes.is_empty() {
             self.terminal_input(bytes);
         }
+    }
+}
+
+/// 滚动量已乘过倍率。把同一次滚动的上报合并写入，避免每一行都唤醒终端。
+fn wheel_input(
+    lines: isize,
+    speed: f32,
+    modes: Modes,
+    mouse: Option<((u16, u16), input::Mods)>,
+) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    if let Some((cell, mut mods)) = mouse {
+        // Alt 用于加速时，CLI 收到普通滚轮；1× 时仍可使用程序的 Alt 快捷键。
+        if speed > 1.0 {
+            mods.alt = false;
+        }
+        let button = if lines > 0 {
+            Button::WheelUp
+        } else {
+            Button::WheelDown
+        };
+        input::mouse(button, MouseAction::Press, cell, mods, modes, &mut bytes);
+    } else if modes.has(Modes::ALT_SCROLL) {
+        let key = if lines > 0 {
+            input::Key::Up
+        } else {
+            input::Key::Down
+        };
+        input::encode(key, input::Mods::default(), modes, 0, &mut bytes);
+    }
+    // 保留每次最多处理十个原始行的限制，避免截断加速后的一格滚动。
+    bytes.repeat(lines.unsigned_abs().min(10 * speed as usize))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accelerated_wheel_sends_plain_reports_and_keeps_other_modifiers() {
+        let modes = Modes(Modes::MOUSE_PRESS | Modes::MOUSE_SGR);
+        let mut mods = input::Mods {
+            alt: true,
+            ..Default::default()
+        };
+        let mouse = Some(((2, 4), mods));
+        assert_eq!(
+            wheel_input(8, 8.0, modes, mouse),
+            b"\x1b[<64;3;5M".repeat(8)
+        );
+        assert_eq!(wheel_input(-1, 1.0, modes, mouse), b"\x1b[<73;3;5M");
+        mods.ctrl = true;
+        assert_eq!(
+            wheel_input(-4, 4.0, modes, Some(((2, 4), mods))),
+            b"\x1b[<81;3;5M".repeat(4)
+        );
+    }
+
+    #[test]
+    fn accelerated_alternate_scroll_does_not_clip_a_notch_or_force_disabled_input() {
+        let modes = Modes(Modes::ALT_SCREEN | Modes::ALT_SCROLL);
+        assert_eq!(wheel_input(24, 8.0, modes, None), b"\x1b[A".repeat(24));
+        assert_eq!(wheel_input(-45, 15.0, modes, None), b"\x1b[B".repeat(45));
+        assert_eq!(wheel_input(100, 1.0, modes, None), b"\x1b[A".repeat(10));
+        assert!(wheel_input(5, 5.0, Modes(Modes::ALT_SCREEN), None).is_empty());
     }
 }

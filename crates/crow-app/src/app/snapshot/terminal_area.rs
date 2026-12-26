@@ -63,6 +63,8 @@ fn alt_v_image_paste_in_wsl_respects_terminal_and_clipboard() {
     DIR.set(Some(cache.path().to_owned()));
     app.terminal.tab_mut().unwrap().process = "vim".into();
     assert!(!app.on_shortcut(key));
+    app.terminal.tab_mut().unwrap().process = "/home/me/.local/bin/claude".into();
+    assert!(app.on_shortcut(key));
     app.terminal.tab_mut().unwrap().process.clear();
     assert!(app.on_shortcut(key));
     app.terminal
@@ -72,6 +74,10 @@ fn alt_v_image_paste_in_wsl_respects_terminal_and_clipboard() {
     assert!(!app.on_shortcut(key));
     DIR.set(None);
     let mut files = std::fs::read_dir(cache.path()).unwrap();
+    assert_eq!(
+        std::fs::read(files.next().unwrap().unwrap().path()).unwrap(),
+        png
+    );
     assert_eq!(
         std::fs::read(files.next().unwrap().unwrap().path()).unwrap(),
         png
@@ -174,7 +180,7 @@ fn ctrl_wheel_text_zoom_is_opt_in() {
 }
 
 #[test]
-fn fast_scroll_only_accelerates_terminal_history() {
+fn fast_scroll_accelerates_terminal_history_and_cli_input() {
     use crow_pty::protocol::Modes;
     use winit::event::TouchPhase;
     use winit::keyboard::ModifiersState;
@@ -188,21 +194,38 @@ fn fast_scroll_only_accelerates_terminal_history() {
     assert_eq!(app.terminal.tabs[0].scroll_position().0, 3.0);
     app.pointer.modifiers = ModifiersState::ALT;
     app.on_wheel_event(notch, TouchPhase::Moved);
-    assert_eq!(app.terminal.tabs[0].scroll_position().0, 18.0);
+    assert_eq!(app.terminal.tabs[0].scroll_position().0, 27.0);
 
     let setting = Setting::FastScrollMultiplier;
+    assert_eq!(app.setting_value(setting).0, "8×");
     app.settings_adjust(setting, false);
-    assert_eq!(app.setting_value(setting).0, "4×");
+    assert_eq!(app.setting_value(setting).0, "7×");
     let line = f64::from(app.fonts.terminal_line_height * SCALE);
     let pixels = |y| MouseScrollDelta::PixelDelta(PhysicalPosition::new(0.0, y));
     app.on_wheel_event(pixels(line), TouchPhase::Started);
-    assert_eq!(app.terminal.tabs[0].scroll_position().0, 22.0);
+    assert_eq!(app.terminal.tabs[0].scroll_position().0, 34.0);
     app.on_wheel_event(MouseScrollDelta::LineDelta(0.0, -0.25), TouchPhase::Started);
-    assert_eq!(app.terminal.tabs[0].scroll_position().0, 19.0);
+    assert_eq!(app.terminal.tabs[0].scroll_position().0, 28.75);
+    app.config.fast_scroll_multiplier = Some(15);
+    app.settings_adjust(setting, true);
+    assert_eq!(app.setting_value(setting).0, "15×");
 
-    // 程序接管滚轮时，不放大发给程序的事件或方向键。
-    for mode in [Modes::MOUSE_PRESS, Modes::ALT_SCREEN] {
+    // 程序接管滚轮时，触控板的小幅移动也按同一倍率累计。
+    for (process, mode) in [
+        ("codex", Modes::MOUSE_PRESS),
+        ("agy", Modes::ALT_SCREEN),
+        (
+            "claude",
+            Modes::ALT_SCREEN | Modes::MOUSE_PRESS | Modes::MOUSE_SGR,
+        ),
+    ] {
+        app.terminal.tabs[0].process = process.into();
         app.terminal.tabs[0].modes.set(mode, true);
+        app.config.fast_scroll_multiplier = Some(15);
+        app.terminal.tabs[0].scroll_rest = 0.0;
+        app.on_wheel_event(pixels(line / 32.0), TouchPhase::Started);
+        assert_eq!(app.terminal.tabs[0].scroll_rest, 15.0 / 32.0);
+        app.config.fast_scroll_multiplier = Some(1);
         app.terminal.tabs[0].scroll_rest = 0.0;
         app.on_wheel_event(pixels(line / 8.0), TouchPhase::Started);
         assert_eq!(app.terminal.tabs[0].scroll_rest, 0.125);

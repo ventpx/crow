@@ -40,11 +40,17 @@ struct Entry {
     path: Option<(String, String)>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum MarkerKey {
+    Numbered(u32),
+    Agy(u64),
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Marker {
     at: Point,
     end: Point,
-    number: u32,
+    key: MarkerKey,
 }
 
 struct Bound {
@@ -189,7 +195,7 @@ impl Attachments {
                 continue;
             }
             if self.pending.is_empty() {
-                let same = |marker: &&Marker| marker.number == bound.marker.number;
+                let same = |marker: &&Marker| marker.key == bound.marker.key;
                 let mut moved = current.iter().filter(same);
                 if self.observed.iter().filter(same).count() <= 1
                     && let (Some(next), None) = (moved.next(), moved.next())
@@ -208,7 +214,7 @@ impl Attachments {
                 let seen = self.observed.iter().chain(&self.baseline);
                 if seen.clone().any(|old| old == marker)
                     || seen
-                        .filter(|old| old.number == marker.number)
+                        .filter(|old| old.key == marker.key)
                         .any(|old| !current.contains(old))
                 {
                     continue;
@@ -264,22 +270,24 @@ impl Attachments {
             return false;
         }
         self.deletion = None;
-        let sorted = |iter: &mut dyn Iterator<Item = u32>| {
+        let sorted = |iter: &mut dyn Iterator<Item = MarkerKey>| {
             let mut numbers: Vec<_> = iter.collect();
             numbers.sort_unstable();
             numbers
         };
         let expected = |marker: &Marker, renumber: bool| {
             if renumber
-                && marker.number > removed.number
+                && let (MarkerKey::Numbered(number), MarkerKey::Numbered(deleted)) =
+                    (marker.key, removed.key)
+                && number > deleted
                 && self
                     .bound
                     .iter()
                     .any(|bound| bound.marker == *marker && bound.hidden.is_none())
             {
-                marker.number - 1
+                MarkerKey::Numbered(number - 1)
             } else {
-                marker.number
+                marker.key
             }
         };
         let others: Vec<_> = self
@@ -291,7 +299,7 @@ impl Attachments {
         if others.len() != current.len() {
             return false;
         }
-        let actual = sorted(&mut current.iter().map(|marker| marker.number));
+        let actual = sorted(&mut current.iter().map(|marker| marker.key));
         let fits = |renumber| {
             sorted(&mut others.iter().map(|marker| expected(marker, renumber))) == actual
         };
@@ -301,16 +309,12 @@ impl Attachments {
         }
         let mut replacements = Vec::new();
         for (index, marker) in others.iter().enumerate() {
-            let number = expected(marker, renumber);
+            let key = expected(marker, renumber);
             let preceding = others[..index]
                 .iter()
-                .filter(|old| expected(old, renumber) == number)
+                .filter(|old| expected(old, renumber) == key)
                 .count();
-            if let Some(next) = current
-                .iter()
-                .filter(|at| at.number == number)
-                .nth(preceding)
-            {
+            if let Some(next) = current.iter().filter(|at| at.key == key).nth(preceding) {
                 replacements.push((*marker, *next));
             }
         }
@@ -373,11 +377,11 @@ impl Attachments {
                 }
             }
         }
-        for (start, end, number) in markers(&logical.text) {
+        for (start, end, key) in markers(&logical.text) {
             let Some(cols) = columns(start, end).filter(|cols| cols.contains(&point.col)) else {
                 continue;
             };
-            let marker = logical.marker(start, end, number)?;
+            let marker = logical.marker(start, end, key)?;
             let bound = self
                 .bound
                 .iter()
@@ -436,11 +440,11 @@ impl LogicalLine {
         Some(*self.offsets.get(start)?..*self.offsets.get(start + 1)?)
     }
 
-    fn marker(&self, start: usize, end: usize, number: u32) -> Option<Marker> {
+    fn marker(&self, start: usize, end: usize, key: MarkerKey) -> Option<Marker> {
         let at = self.point(start)?;
         let mut end = self.point(end - 1)?;
         end.col += 1;
-        Some(Marker { at, end, number })
+        Some(Marker { at, end, key })
     }
 
     fn point(&self, byte: usize) -> Option<Point> {
@@ -456,7 +460,42 @@ impl LogicalLine {
     }
 }
 
-fn markers(text: &str) -> impl Iterator<Item = (usize, usize, u32)> + '_ {
+// agy 没有附件编号。用大小和 MIME 类型区分同一位置更新的摘要，忽略展开按钮的变化。
+fn agy_marker(text: &str) -> Option<(usize, usize, MarkerKey)> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+
+    let (prefix, rest) = text.split_once("1 media attached (file, ")?;
+    if !prefix
+        .chars()
+        .all(|c| c.is_whitespace() || matches!(c, '▸' | '▶' | '▾' | '▼' | '📎' | '\u{fe0f}'))
+    {
+        return None;
+    }
+    let (details, hint) = rest.split_once(')')?;
+    let (size, subtype) = details.split_once(", image/")?;
+    if !size.starts_with(|c: char| c.is_ascii_digit())
+        || subtype.is_empty()
+        || !subtype
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b".+-".contains(&c))
+    {
+        return None;
+    }
+    let mut hash = DefaultHasher::new();
+    details.hash(&mut hash);
+    let end = if hint.trim() == "(ctrl+o to expand)" {
+        text.trim_end().len()
+    } else {
+        text.len() - hint.len()
+    };
+    Some((
+        text.len() - text.trim_start().len(),
+        end,
+        MarkerKey::Agy(hash.finish()),
+    ))
+}
+
+fn markers(text: &str) -> impl Iterator<Item = (usize, usize, MarkerKey)> + '_ {
     text.match_indices("[Image #")
         .filter_map(|(start, prefix)| {
             let digits = &text[start + prefix.len()..];
@@ -469,8 +508,13 @@ fn markers(text: &str) -> impl Iterator<Item = (usize, usize, u32)> + '_ {
                 return None;
             }
             let number = digits[..end].parse::<u32>().ok().filter(|&n| n > 0)?;
-            Some((start, start + prefix.len() + end + 1, number))
+            Some((
+                start,
+                start + prefix.len() + end + 1,
+                MarkerKey::Numbered(number),
+            ))
         })
+        .chain(agy_marker(text))
 }
 
 fn scan_range(rows: usize, cursor: u16) -> (usize, usize) {
@@ -491,8 +535,8 @@ fn screen_markers(rows: &[Line], first: u64, cursor: u16) -> Vec<Marker> {
             limit += 1;
         }
         if let Some(logical) = LogicalLine::from_rows(first + start as u64, &rows[start..limit]) {
-            for (start, end, number) in markers(&logical.text) {
-                if let Some(marker) = logical.marker(start, end, number) {
+            for (start, end, key) in markers(&logical.text) {
+                if let Some(marker) = logical.marker(start, end, key) {
                     sites.push(marker);
                 }
                 if sites.len() == SCAN_ROWS {

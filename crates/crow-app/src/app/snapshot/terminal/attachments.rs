@@ -166,6 +166,31 @@ fn native_image_paste_without_bracketed_paste_still_previews() {
 }
 
 #[test]
+fn agy_image_paste_previews_on_the_collapsed_attachment_row() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = blank_app(false);
+    let mut term = show_terminal(&mut app, "\x1b[?1049h\x1b[?2004h");
+    let tab = app.terminal.tab_mut().unwrap();
+    tab.process = "agy".into();
+    let id = tab.id;
+    let log = app.attach_recording_helper(dir.path());
+    app.clipboard.copied_image =
+        Some(crow_editor::paste::encode_png(1, 1, &PREVIEW_COLOR).unwrap());
+    app.terminal_input(vec![0x16]);
+    term.feed("  ▸ 📎 1 media attached (file, 132 KB, image/png)  (ctrl+o to expand)".as_bytes());
+    app.terminal_message(FromHelper::Frame {
+        tab: id,
+        frame: term.take_frame().unwrap(),
+    });
+    assert_eq!(app.input_sent_to(&log, id), [0x16]);
+    hovered(&mut app, 0, 14);
+    let (pixels, _) = app.hovered_terminal_attachment().expect("agy 图片预览");
+    assert_eq!(&pixels.rgba[..4], PREVIEW_COLOR);
+    hovered(&mut app, 1, 14);
+    assert!(app.hovered_terminal_attachment().is_none());
+}
+
+#[test]
 fn alternate_screen_native_pastes_follow_marker_deletion_and_renumbering() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = blank_app(false);

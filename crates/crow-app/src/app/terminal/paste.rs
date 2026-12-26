@@ -74,7 +74,7 @@ pub(super) fn can_preview_native_paste(tab: &TermTab) -> bool {
 }
 
 impl App {
-    /// Codex 在 WSL 中不一定能读取 Windows 剪贴板。只在确实存下图片时接管 Alt+V。
+    /// Codex 和 Claude Code 在 WSL 中不一定能读取 Windows 剪贴板。只在有图片时接管 Alt+V。
     #[cfg(windows)]
     pub(in crate::app) fn terminal_alt_v_image(&mut self) -> bool {
         let Some(tab) = self.terminal.tab() else {
@@ -91,7 +91,9 @@ impl App {
             .and_then(|s| s.to_str())
             .unwrap_or_default();
         let unknown = name.is_empty() || name.eq_ignore_ascii_case("wsl");
-        if !(name.eq_ignore_ascii_case("codex") || unknown && tab.modes.has(Modes::BRACKETED_PASTE))
+        if !(name.eq_ignore_ascii_case("codex")
+            || name.eq_ignore_ascii_case("claude")
+            || unknown && tab.modes.has(Modes::BRACKETED_PASTE))
         {
             return false;
         }

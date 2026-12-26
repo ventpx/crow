@@ -308,7 +308,7 @@ impl App {
         } else {
             self.scroll.wheel.glide = None;
             let shift = self.wheel_shift(dx, !continuous);
-            self.scroll_target_by(target, origin, shift, (dx, dy));
+            self.scroll_target_by(target, origin, shift, (dx, dy), speed);
         }
         self.pace_wheel_frame();
     }
@@ -321,17 +321,13 @@ impl App {
         self.pointer.modifiers.shift_key() && dx == 0.0 && line
     }
 
-    /// 按住 Alt（⌥）加快滚动。终端只加快回滚缓冲，不增加发给程序的鼠标事件或方向键。
+    /// 按住 Alt（⌥）加快滚动。终端内仅正文区域参与加速。
     fn wheel_speed(&self, target: ScrollTarget) -> f32 {
         if !self.pointer.modifiers.alt_key() {
             return 1.0;
         }
         let (x, y) = self.pointer.mouse;
-        if self.terminal_contains(x, y)
-            && (target != ScrollTarget::Terminal
-                || self.terminal_alternate_screen()
-                || self.terminal_reports_mouse_at(x, y))
-        {
+        if self.terminal_contains(x, y) && target != ScrollTarget::Terminal {
             return 1.0;
         }
         self.config
@@ -429,7 +425,7 @@ impl App {
                 self.scroll.wheel.glide = Some(glide);
                 continued = true;
             } else if !same_place {
-                self.scroll_target_by(glide.target, glide.origin, glide.shift, glide.rest());
+                self.scroll_target_by(glide.target, glide.origin, glide.shift, glide.rest(), 1.0);
             }
         }
         if !continued {
@@ -481,7 +477,7 @@ impl App {
             self.scroll.wheel.glide = None;
         }
         if !gone {
-            self.scroll_target_by(target, origin, shift, delta);
+            self.scroll_target_by(target, origin, shift, delta, 1.0);
         }
     }
 

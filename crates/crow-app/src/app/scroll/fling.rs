@@ -86,7 +86,7 @@ impl App {
         }
         let (travel, velocity) = decay(fling.velocity, now.saturating_duration_since(fling.at));
         let before = self.scroll_probe(target);
-        self.scroll_target_by(target, origin, false, travel);
+        self.scroll_target_by(target, origin, false, travel, 1.0);
         let stuck = before.is_some() && self.scroll_probe(target) == before;
         let slow = velocity.0.hypot(velocity.1) < MIN_FLING_SPEED;
         self.scroll.fling = (!stuck && !slow).then_some(Fling {
