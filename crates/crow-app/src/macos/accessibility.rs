@@ -94,6 +94,7 @@ pub fn publish_selection(window: &Window, selected: Option<((usize, usize), Sele
 }
 
 /// 紧凑按钮获得或失去焦点时更新窗口公开的角色与名称。
+#[expect(dead_code, reason = "当前没有紧凑按钮发布辅助功能焦点")]
 pub(crate) fn publish_page_button(window: &Window, label: Option<&str>) {
     let Some(view) = ns_view(window) else { return };
     let key = std::ptr::from_ref(view) as usize;

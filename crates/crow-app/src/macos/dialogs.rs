@@ -20,6 +20,7 @@ pub enum Panel<'a> {
         types: &'a [&'a str],
     },
     /// 打开：只能选文件，不能选目录。
+    #[expect(dead_code, reason = "当前文件选择入口只使用 Open 和 Save")]
     Files {
         /// 面板上方的说明，为空时没有。
         message: &'a str,
@@ -40,6 +41,7 @@ pub enum Panel<'a> {
 }
 
 /// 返回系统当前是否按住 ⌥ 键。
+#[expect(dead_code, reason = "现有输入处理使用窗口事件的修饰键状态")]
 pub fn option_pressed() -> bool {
     // SAFETY: `+[NSEvent modifierFlags]` 是只读类方法，无对象所有权转移。
     let flags: usize = unsafe { msg_send![class!(NSEvent), modifierFlags] };

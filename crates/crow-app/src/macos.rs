@@ -26,6 +26,7 @@ mod updates;
 mod window;
 mod window_menu;
 
+pub use accessibility::{SelectedText, expose_selection, publish_selection};
 pub use app_menu::{
     add_install_command_menu, add_release_notes_menu, add_settings_menu, intercept_quit,
     keep_key_equivalents, on_menu_command, on_open_files, on_reopen, release_chord_keys,
@@ -36,7 +37,7 @@ pub use command_menus::{
 };
 pub use dialogs::{
     AlertButton, MOD_COMMAND, MenuIcon, MenuItem, MenuPlace, Panel, alert, key_equivalent,
-    option_pressed, popup_menu, show_panel, show_panel_many,
+    popup_menu, show_panel,
 };
 pub use display_link::DisplayLink;
 pub use dock_icon::set_dock_icon;
@@ -46,8 +47,6 @@ pub use drag::dragging_out;
 pub use files::{default_browser, move_to_trash};
 pub use folder_menu::{FolderItem, on_folder_menu, popup_folder_menu};
 // 测试中由 `App` 上的字段代替剪贴板，不使用这两个函数。
-pub(crate) use accessibility::publish_page_button;
-pub use accessibility::{SelectedText, expose_selection, publish_selection};
 #[cfg_attr(test, allow(unused_imports))]
 pub use pasteboard::{pasteboard_has_image, pasteboard_png, set_pasteboard_png};
 pub use recent_documents::sync_recent_documents;
