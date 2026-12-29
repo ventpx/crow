@@ -20,7 +20,6 @@ fn entry(folder: &Path, config: RunConfig) -> RunEntry {
     RunEntry {
         folder: folder.to_path_buf(),
         config,
-        detected: false,
         install: None,
 
         debug: true,
@@ -118,7 +117,6 @@ impl App {
             args,
             cwd: Some(cwd),
             env: set,
-            ..RunConfig::default()
         };
         // 程序在新的终端标签中运行，调试标签原本显示着时保持显示。
         let shown = self.debug_tab_shown();

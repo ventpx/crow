@@ -157,9 +157,21 @@ impl Scene {
         self.target = size;
     }
 
-    /// Frames that read no intermediate or retained pixels can be shaded on the surface.
+    /// Retained layers can be sampled on the surface. Other effects require staged shading.
     pub(super) fn can_render_direct(&self) -> bool {
-        self.cuts.is_empty() && self.captures.is_empty() && !self.alpha && !self.export_bitmap
+        self.cuts.is_empty()
+            && !self.alpha
+            && !self.export_bitmap
+            && (self.captures.is_empty()
+                || self
+                    .draws
+                    .iter()
+                    .all(|d| d.operation[1] == 10 || d.capture_offset().is_none()))
+    }
+
+    /// History also checks the identity of the single immutable capture.
+    pub(super) fn can_reuse_frame(&self) -> bool {
+        self.captures.len() <= 1 && self.can_render_direct()
     }
 
     pub(super) fn cuts(&self) -> &[CaptureCut] {

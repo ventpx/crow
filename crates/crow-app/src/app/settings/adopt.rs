@@ -41,11 +41,6 @@ impl App {
         let align = (old.align_columns != new.align_columns).then_some(new.align_columns);
         let controls = (old.render_control_characters != new.render_control_characters)
             .then_some(new.render_control_characters);
-        let defaults = old.tab_width != new.tab_width
-            || old.insert_spaces != new.insert_spaces
-            || old.word_wrap != new.word_wrap
-            || old.editor_rulers != new.editor_rulers
-            || old.format_on_save != new.format_on_save;
         let images = old.markdown_remote_images != new.markdown_remote_images;
         let minimap = old.minimap != new.minimap
             || old.line_numbers != new.line_numbers
@@ -143,7 +138,7 @@ impl App {
         if extension_languages {
             self.extension_languages_changed();
         }
-        if defaults {}
+
         if wrap {
             self.word_wrap_changed();
         }
@@ -281,7 +276,7 @@ impl App {
         if self.settings.open && !SettingsPage::listed(self.settings_modules()).any(|p| p == page) {
             self.settings_show_page(SettingsPage::Modules);
         }
-        self.reload_run_configs();
+        self.reload_debug_configs();
         if title_bar {
             self.sync_title_bar();
         }

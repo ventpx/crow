@@ -293,12 +293,12 @@ impl ApplicationHandler<UserEvent> for App {
             let _ = proxy.send_event(UserEvent::OfferMoveToApplications);
         }
         self.install_system_hooks();
-        // 启动时恢复的目录在事件循环创建之前打开，此时才能开始监视、读取运行配置和恢复终端、
+        // 启动时恢复的目录在事件循环创建之前打开，此时才能开始监视、读取调试配置和恢复终端、
         // 辅助栏、侧栏。
         self.refresh_exclude();
         self.watch_folder();
         self.watch_extra_folders();
-        self.load_run_configs_for_window();
+        self.switch_debug_configs();
         self.restore_terminal_for_window();
         self.restore_aux_for_window();
         self.restore_sidebar_for_window();
@@ -771,7 +771,7 @@ impl App {
             | UserEvent::Latex
             | UserEvent::Reread
             | UserEvent::TreeScanned
-            | UserEvent::RunConfigsLoaded
+            | UserEvent::DebugConfigsLoaded
             | UserEvent::ProjectConfigRead
             | UserEvent::ProjectIconRead
             | UserEvent::TabsResolved(..)
@@ -820,7 +820,6 @@ impl App {
             }
             UserEvent::GitUndoCommit => self.undo_last_commit(),
             UserEvent::ReplaceAllConfirmed(total) => self.replace_all_confirmed(total),
-            UserEvent::RunApproved(config) => self.approved_run(*config),
             UserEvent::Debug => self.poll_debug(),
             UserEvent::DebugApproved(entry) => self.approved_debug(*entry),
             UserEvent::DebugDrafted(drafted) => self.debug_drafted(&drafted),

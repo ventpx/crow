@@ -35,6 +35,7 @@ mod split;
 mod split_layout;
 mod start;
 pub(crate) mod strip;
+pub(crate) mod swap;
 mod tab;
 pub(crate) mod upload;
 
@@ -87,6 +88,11 @@ pub(crate) const EDITOR_MIN_WIDTH: f32 = 360.0;
 const HEADER: f32 = crow_theme::TAB_HEIGHT + 10.0;
 /// 网格右边和下方的留白（逻辑像素）。
 pub(crate) const PAD: f32 = 8.0;
+
+/// 分隔线两侧各留半个间隙，拖动和方向键仍按原始分隔线定位。
+pub(crate) fn pane_card(body: Rect) -> Rect {
+    body.inset(2.5, 2.5)
+}
 /// 网格左边的留白（逻辑像素），命令块的色带画在这里。
 pub(crate) const GUTTER: f32 = 14.0;
 /// 色带离面板左边的距离（逻辑像素）。
@@ -193,6 +199,21 @@ struct HeldInput {
     bytes: Vec<u8>,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum ResizeDivider {
+    Pane(u16, usize),
+    Groups(usize, usize),
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::app) struct KeyResize {
+    divider: ResizeDivider,
+    pub clock: Clock,
+    pub from: f32,
+    pub to: f32,
+    pub current: f32,
+}
+
 /// 终端面板的状态。
 #[derive(Default)]
 pub(crate) struct TerminalPanel {
@@ -255,7 +276,7 @@ pub(crate) struct TerminalPanel {
     shells_detected: bool,
     /// `want` 里的标签都建好以后看第几个（恢复上次的现场时）；`None` 是最后建的那个。
     want_active: Option<usize>,
-    /// 等着启动的运行配置。
+    /// 等着启动的临时命令。
     run_queue: Vec<run::RunStart>,
     /// 新建的标签起来以后先写给它的输入（⌃⇧↩ 发代码时还没有终端）。
     pub pending_input: Option<Vec<u8>>,
@@ -302,9 +323,21 @@ pub(crate) struct TerminalPanel {
     pub pending_notice: Option<String>,
     /// 标签栏的动画和拖动。
     pub strip: strip::Strip,
+    /// 键盘调整分隔线的显示进度，布局与会话保存使用最终份额。
+    pub(in crate::app) key_resize: Option<KeyResize>,
+    pub(crate) swap: Option<Box<swap::Preview>>,
 }
 
 impl TerminalPanel {
+    fn pane_resize(&self) -> Option<(usize, f32)> {
+        let motion = self.key_resize?;
+        let ResizeDivider::Pane(id, index) = motion.divider else {
+            return None;
+        };
+        self.tab()?.pane_index(id)?;
+        Some((index, motion.current))
+    }
+
     /// 正在看的标签。
     pub fn tab(&self) -> Option<&TermTab> {
         self.tabs.get(self.active)
@@ -1115,7 +1148,6 @@ impl App {
     /// 换了正在看的标签：把它攒着的额度发出去，马上拿到最新的一帧。
     fn terminal_activated(&mut self) {
         self.drop_other_tab_state();
-        self.sync_run_config_with_active_tab();
         let t = &mut self.terminal;
         let (Some(client), Some(tab)) = (&t.client, t.tabs.get_mut(t.active)) else {
             return;

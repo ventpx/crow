@@ -277,8 +277,10 @@ impl App {
                 || (self.terminal.editor_document().is_none()
                     && self.terminal.panel_groups().count() > 1))
         {
+            let source = tab.id;
+            self.terminal.swap = None;
             self.pointer.drag = Drag::TerminalSwap {
-                source: tab.id,
+                source,
                 from: (x, y),
                 moving: false,
                 target: None,
@@ -533,16 +535,6 @@ fn wheel_input(
 }
 
 impl App {
-    pub(crate) fn terminal_swap_index(&self) -> Option<usize> {
-        match self.pointer.drag {
-            Drag::TerminalSwap {
-                target: Some((group, id)),
-                ..
-            } if group == self.terminal.group_at => self.terminal.tab()?.pane_index(id),
-            _ => None,
-        }
-    }
-
     fn swap_target(&mut self, source: u16, x: f32, y: f32) -> Option<(usize, u16)> {
         if self.panel_covers(x, y)
             || self.modal_open()
@@ -559,14 +551,24 @@ impl App {
             return None;
         }
         self.with_terminal_group(group, |app| {
-            if app.terminal_split_at(x, y).is_some()
-                || app.terminal_find_bar().is_some_and(|r| r.contains(x, y))
-            {
+            if app.terminal_find_bar().is_some_and(|r| r.contains(x, y)) {
                 return None;
             }
             let tab = app.terminal.tab()?;
-            let id = if let Some(at) = app.terminal_pane_at(x, y) {
-                tab.split_order().get(at)?.id
+            let id = if tab.pane_count() > 1 {
+                let geometry = app.terminal_pane_geometry();
+                if geometry.dividers.iter().any(|d| d.hit(x, y)) {
+                    return None;
+                }
+                let at = geometry
+                    .bodies
+                    .iter()
+                    .position(|body| body.contains(x, y))?;
+                if at == tab.pane_at() && (tab.id == source || !app.terminal_view().contains(x, y))
+                {
+                    return None;
+                }
+                tab.pane_by_index(at)?.id
             } else if app.terminal_view().contains(x, y) {
                 tab.id
             } else {
@@ -589,8 +591,19 @@ impl App {
         if !moving && (x - from.0).hypot(y - from.1) < 5.0 {
             return;
         }
+        // 同一目标内部的高频指针事件复用已命中的窗格。边缘和松手仍完整校验。
+        if let Some((_, id)) = target
+            && let Some(rect) = self.terminal.swap.as_ref().and_then(|s| s.area(id))
+            && rect.inset(4.0, 4.0).contains(x, y)
+            && self.terminal.find.is_none()
+        {
+            self.request_redraw();
+            return;
+        }
         let next = self.swap_target(source, x, y);
+        self.request_redraw();
         if !moving || next != target {
+            self.start_swap_preview(source, next.map(|(_, id)| id), !moving, from);
             self.pointer.drag = Drag::TerminalSwap {
                 source,
                 from,
@@ -598,7 +611,6 @@ impl App {
                 target: next,
             };
             self.update_cursor_icon();
-            self.request_redraw();
         }
     }
 
@@ -624,6 +636,7 @@ impl App {
         } else if let Some((group, id)) = target
             && self.swap_target(source, x, y) == target
         {
+            self.land_swap_preview();
             self.swap_terminal_panes(group, id);
         }
     }

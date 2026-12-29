@@ -81,10 +81,6 @@ impl App {
         if let MenuCommand::DebugSelect(i) = command {
             return Some(self.debug_choice(&self.debug_choices()) == Some(i));
         }
-        if let MenuCommand::RunSelect(i) = command {
-            let current = self.run.current();
-            return Some(current.is_some_and(|c| self.run.list.get(i) == Some(c)));
-        }
         if let MenuCommand::MergeBlame(part) = command {
             let id = self.editor.active()?.id;
             let panes = self.merge_panes_for(id)?;

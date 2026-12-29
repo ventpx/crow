@@ -1146,13 +1146,11 @@ fn draw_clone(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
         app.form_plan(dialog),
     );
     let running = dialog.running.is_some();
-    let (title, placeholder, first) = match &dialog.kind {
-        _ => (
-            t!("git-clone-title"),
-            t!("git-clone-url-placeholder"),
-            t!("git-clone-url"),
-        ),
-    };
+    let (title, placeholder, first) = (
+        t!("git-clone-title"),
+        t!("git-clone-url-placeholder"),
+        t!("git-clone-url"),
+    );
 
     let card = layout.card;
     frame.rounded(card, RADIUS_CARD, p.editor_bg);

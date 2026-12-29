@@ -462,6 +462,17 @@ fn local_stamp() -> String {
     format!("{y:04}{mo:02}{d:02}-{h:02}{mi:02}{sec:02}")
 }
 
+impl App {
+    pub(in crate::app) fn insert_snippet(&mut self, snippet: Snippet) {
+        let length = snippet.text.chars().count();
+        self.run(Command::Paste(snippet.text));
+        if let (Some(range), Some(doc)) = (snippet.placeholder, self.editor.active()) {
+            let start = doc.selection.head.saturating_sub(length);
+            self.select(start + range.start, start + range.end);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -489,16 +500,5 @@ mod tests {
         );
         assert_eq!((doc.selection.from(), doc.selection.to()), (0, 4));
         assert_eq!(app.notices.text(), Some(t!("editor-paste-link-skipped")));
-    }
-}
-
-impl App {
-    pub(in crate::app) fn insert_snippet(&mut self, snippet: Snippet) {
-        let length = snippet.text.chars().count();
-        self.run(Command::Paste(snippet.text));
-        if let (Some(range), Some(doc)) = (snippet.placeholder, self.editor.active()) {
-            let start = doc.selection.head.saturating_sub(length);
-            self.select(start + range.start, start + range.end);
-        }
     }
 }

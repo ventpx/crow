@@ -64,6 +64,7 @@ impl App {
             Setting::RestoreWindow => self.config.restore_window != Some(false),
             Setting::OpenFilesInNewWindow => self.config.open_files_in_new_window == Some(true),
             Setting::Animations => self.animations_on(),
+            Setting::TerminalSplitCards => self.terminal_split_cards(),
             Setting::TerminalSplitHighlight => {
                 self.config.ui_terminal_split_highlight.unwrap_or(true)
             }
@@ -250,6 +251,7 @@ impl App {
             Setting::RestoreWindow => self.config.restore_window = Some(on),
             Setting::OpenFilesInNewWindow => self.config.open_files_in_new_window = Some(on),
             Setting::Animations => self.config.ui_animations = Some(on),
+            Setting::TerminalSplitCards => self.config.ui_terminal_split_cards = Some(on),
             Setting::TerminalSplitHighlight => self.config.ui_terminal_split_highlight = Some(on),
             Setting::SmoothScrolling => self.config.smooth_scrolling = Some(on),
             Setting::CompactFolders => self.config.compact_folders = Some(on),
@@ -328,7 +330,6 @@ impl App {
                 self.config.debug_enabled = Some(on);
                 if on && !self.terminal_enabled() {
                     self.config.terminal_enabled = Some(true);
-                    self.reload_run_configs();
                 }
             }
 
@@ -459,13 +460,11 @@ impl App {
             self.relayout();
         }
         // 关闭终端模块时辅助进程和里面的 shell 一起结束；开着时等用户按 ⌃` 再启动。
-        if setting == Setting::TerminalModule {
-            if !on {
-                self.stop_terminal();
-            }
-            self.reload_run_configs();
+        if setting == Setting::TerminalModule && !on {
+            self.stop_terminal();
         }
         if matches!(setting, Setting::TerminalModule | Setting::DebugModule) {
+            self.reload_debug_configs();
             self.debug_module_changed();
         }
         if matches!(

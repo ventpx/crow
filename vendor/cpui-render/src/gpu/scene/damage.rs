@@ -1,6 +1,8 @@
 //! Detect local edits from consecutive physical display lists. Surface textures rotate,
 //! so only a successfully submitted compute pass can seed the persistent canvas.
 
+use std::sync::{Arc, OnceLock, Weak};
+
 use super::{Draw, Identity, Scene};
 
 type Area = [u32; 4];
@@ -45,6 +47,7 @@ pub(in crate::gpu) struct History {
     size: Option<(u32, u32)>,
     resident: bool,
     presented: bool,
+    capture: Option<Weak<OnceLock<(wgpu::Device, wgpu::Buffer)>>>,
     base: u32,
     gamma: Option<[u8; 256]>,
     draws: Vec<Draw>,
@@ -60,10 +63,19 @@ impl History {
         self.resident = false;
     }
 
+    fn same_capture(&self, scene: &Scene) -> bool {
+        match (&self.capture, scene.captures.as_slice()) {
+            (None, []) => true,
+            (Some(old), [source]) => old.as_ptr() == Arc::as_ptr(&source.pixels.storage),
+            _ => false,
+        }
+    }
+
     pub(in crate::gpu) fn unchanged(&self, scene: &Scene, size: (u32, u32)) -> bool {
         self.presented
             && self.size == Some(size)
-            && scene.can_render_direct()
+            && scene.can_reuse_frame()
+            && self.same_capture(scene)
             && scene.wallpaper.is_none()
             && self.base == scene.base
             && self.gamma == scene.gamma
@@ -79,7 +91,7 @@ impl History {
 
     pub(in crate::gpu) fn plan(&mut self, scene: &Scene, size: (u32, u32)) -> Update {
         // Bound the extra CPU copy per window. Never retain image or outline objects.
-        if !scene.can_render_direct()
+        if !scene.can_reuse_frame()
             || scene.wallpaper.is_some()
             || scene.draws.len() > 16_384
             || scene.data.len() > 65_536
@@ -92,6 +104,7 @@ impl History {
         // command bytes would miss a different resource placed at the same index.
         let glyphs = scene.glyphs.iter().map(|g| g.id);
         let update = if self.size == Some(size)
+            && self.same_capture(scene)
             && self.base == scene.base
             && self.gamma == scene.gamma
             && self.data == scene.data
@@ -104,6 +117,10 @@ impl History {
         self.presented = false;
         self.resident = false;
         self.size = Some(size);
+        self.capture = scene
+            .captures
+            .first()
+            .map(|c| Arc::downgrade(&c.pixels.storage));
         self.views.clone_from(&scene.scroll_views);
         if update != Update::Reuse {
             self.base = scene.base;
@@ -346,7 +363,7 @@ impl Scene {
     /// Called only after remembering the complete frame. Keep geometry, glyph sampling
     /// origins and paint order unchanged when compacting the upload for a patch.
     pub(in crate::gpu) fn restrict_to(&mut self, bounds: &[Area]) {
-        debug_assert!(self.can_render_direct());
+        debug_assert!(self.can_reuse_frame());
         self.draws.retain(|draw| {
             let [x, y, r, b] = draw.clipped_area();
             bounds.iter().any(|rect| {

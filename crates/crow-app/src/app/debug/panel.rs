@@ -487,7 +487,7 @@ impl App {
             return;
         };
         match hit {
-            DebugHit::Choose => self.reload_run_configs_then(move |app| {
+            DebugHit::Choose => self.reload_debug_configs_then(move |app| {
                 let (button, target) = (MenuButton::DebugConfigs, MenuTarget::DebugConfigs);
                 app.open_button_menu(button, target, menu_below(rect));
             }),

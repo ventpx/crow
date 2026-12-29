@@ -265,16 +265,14 @@ pub enum MenuCommand {
     LspRename,
     /// LaTeX 编译的错误列表：询问要不要运行项目中没有运行的 `latexmkrc`。
     LatexRunRc,
-    /// 选中第几个运行配置。
-    RunSelect(usize),
     /// 选中第几个调试配置。
     DebugSelect(usize),
     /// 用第几个 shell 新建终端。
     NewTerminalShell(usize),
     /// 终端面板「+」菜单：选一台 SSH 主机，在其上新建终端。
     NewSshTerminal,
-    /// 打开运行配置文件。
-    RunEdit,
+    /// 打开调试配置文件。
+    DebugEdit,
     /// 项目名菜单：最近列表中的目录，参数为列表下标（从 0 起）。
     OpenRecent(usize),
     /// 移除菜单弹出时该位置显示的目录。

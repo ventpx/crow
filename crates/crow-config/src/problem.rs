@@ -1,4 +1,4 @@
-//! 用户配置、项目配置和运行配置共用的问题定位与显示。
+//! 用户配置、项目配置和调试配置共用的问题定位与显示。
 
 use std::path::{Path, PathBuf};
 
@@ -273,7 +273,7 @@ impl Pending {
 
 fn entry_message(tree: Option<&tree::Node>, steps: &[Step], message: String) -> String {
     if let [Step::Key(section), Step::Index(i), ..] = steps
-        && section == "configurations"
+        && section == "debug"
         && let Some(name) = tree
             .and_then(|root| root.get(section)?.items()?.get(*i)?.get("name")?.as_str())
             .filter(|s| !s.trim().is_empty())

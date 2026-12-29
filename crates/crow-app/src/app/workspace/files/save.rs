@@ -330,7 +330,6 @@ impl App {
         self.latex_saved(id);
         let lost_origin = saved_as && self.forget_saved_lsp_origin(id);
         self.lsp_saved(id);
-        self.run_file_saved(id);
         self.send_breakpoints(id);
         self.exclude_file_saved(id);
         if let Some(snapshot) = self.config_snapshot(id) {

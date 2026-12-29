@@ -112,7 +112,9 @@ pub struct Config {
     ///
     /// 没写时跟随系统的「减弱动态效果」设置；系统没有该设置或未读取时为是。
     pub ui_animations: Option<bool>,
-    /// 默认高亮当前终端窗格相邻的分隔线。
+    /// 分屏使用圆角卡片，关闭后使用简约分隔线。
+    pub ui_terminal_split_cards: Option<bool>,
+    /// 默认高亮当前终端窗格的边缘或相邻分隔线。
     pub ui_terminal_split_highlight: Option<bool>,
     /// 制表符的显示宽度（空格数）；文件用制表符缩进时，也是每级缩进的宽度。
     ///

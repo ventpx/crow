@@ -1061,24 +1061,11 @@ impl App {
                 if !entries.is_empty() {
                     entries.push(MenuEntry::Separator);
                 }
-                entries.push(MenuEntry::Item(MenuCommand::RunEdit, folder));
+                entries.push(MenuEntry::Item(MenuCommand::DebugEdit, folder));
                 entries
             }
             MenuTarget::DebugVariable(value) => {
                 vec![MenuEntry::Item(MenuCommand::Copy, !value.is_empty())]
-            }
-            MenuTarget::RunConfigs => {
-                // 各目录的配置之间以分隔线隔开。
-                let mut entries = Vec::new();
-                for (i, entry) in self.run.list.iter().enumerate() {
-                    if i > 0 && self.run.list[i - 1].folder != entry.folder {
-                        entries.push(MenuEntry::Separator);
-                    }
-                    entries.push(MenuEntry::Item(MenuCommand::RunSelect(i), true));
-                }
-                entries.push(MenuEntry::Separator);
-                entries.push(MenuEntry::Item(MenuCommand::RunEdit, true));
-                entries
             }
             MenuTarget::SearchHistory(_) => {
                 let count = self.state.search_history.len().min(20);

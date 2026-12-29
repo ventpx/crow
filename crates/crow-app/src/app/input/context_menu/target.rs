@@ -173,8 +173,6 @@ pub enum MenuTarget {
     LspProblems,
     /// 光标处的代码操作菜单。
     LspActions,
-    /// 状态栏上的运行配置列表。
-    RunConfigs,
     /// 调试面板工具栏上的调试配置名：选择配置。
     DebugConfigs,
     /// 调试面板变量列表中的一项：弹出菜单时记录变量的值。

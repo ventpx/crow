@@ -278,6 +278,36 @@ impl Frame<'_> {
         }
     }
 
+    /// Draw a retained GPU capture into a different rectangle, respecting the
+    /// frame clip. The caller chooses the aspect ratio and opacity.
+    pub fn preview(
+        &mut self,
+        capture: &Capture,
+        source: Rect,
+        rect: Rect,
+        radius: f32,
+        opacity: f32,
+    ) {
+        if capture.scale == self.scale
+            && let Some(pixels) = &capture.gpu
+            && opacity > 0.0
+            && rect.w > 0.0
+            && rect.h > 0.0
+        {
+            let area = self.area(rect);
+            let clip = self.clip(rect);
+            let src = source.to_pixels(self.scale).intersect(capture.area);
+            self.gpu.preview(
+                pixels,
+                [src.x0, src.y0, src.x1, src.y1],
+                [area.x0, area.y0, area.x1, area.y1],
+                [clip.x0, clip.y0, clip.x1, clip.y1],
+                radius * self.scale,
+                opacity,
+            );
+        }
+    }
+
     /// Fills `rect` with a checkerboard of `cell`-sized squares (logical pixels), `first` at the
     /// top left and `second` beside it, within `clip`; the backdrop of transparent images.
     ///

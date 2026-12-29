@@ -189,7 +189,6 @@ impl Hover {
                 )
                 | Hover::Status(
                     StatusItem::Position
-                        | StatusItem::Run(_)
                         | StatusItem::Debug
                         | StatusItem::Lsp)
                         | Hover::StatusMessage

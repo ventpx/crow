@@ -19,6 +19,20 @@ use crate::app::NoticeKind;
 use crate::app::terminal::python::TermPython;
 
 impl App {
+    pub(crate) fn terminal_split_cards(&self) -> bool {
+        self.config.ui_terminal_split_cards.unwrap_or(true)
+    }
+
+    // 绘制、命中和 PTY 行数使用同一范围。
+    pub(crate) fn split_content(&self, body: Rect) -> Rect {
+        if !self.terminal_split_cards() {
+            return super::area::lifted(body);
+        }
+        let card = pane_card(body);
+        let pad = 4.0_f32.min(card.h.max(0.0));
+        super::area::lifted(Rect::new(card.x, card.y + pad, card.w, card.h - pad))
+    }
+
     /// 竖向终端列表的区域，包含新建入口和终端条目；分栏时是正在用的一栏的。
     pub(crate) fn terminal_tab_list(&self) -> Option<Rect> {
         self.terminal_tab_list_in(self.terminal_group_card_in(self.active_terminal_dock_card()))
@@ -51,8 +65,12 @@ impl App {
         let Some(split) = self.terminal.tab().and_then(|tab| tab.split.as_ref()) else {
             return card;
         };
-        let geometry = split.layout.geometry(card, self.terminal_group_right());
-        super::area::lifted(geometry.bodies[split.at])
+        let geometry = split.layout.geometry(
+            card,
+            self.terminal_group_right(),
+            self.terminal.pane_resize(),
+        );
+        self.split_content(geometry.bodies[split.at])
     }
 
     /// 面板中除去竖排标签列表的部分，拆分前的整块。
@@ -75,7 +93,10 @@ impl App {
     /// 下面，此时增减行数不会有历史行进出网格，拖动分隔条时内容也不会跳。网格装满后切换到贴着下边
     /// 时，原来的第一行成为零头处的半行，位置不变。
     pub(crate) fn terminal_grid(&self) -> Rect {
-        let card = self.terminal_content_card();
+        self.terminal_grid_in(self.terminal_content_card())
+    }
+
+    fn terminal_grid_in(&self, card: Rect) -> Rect {
         let grid = grid_rect(card, self.fonts.terminal_line_height);
         let below = |tab: &TermTab| tab.view_top() > 0 && !tab.modes.has(Modes::ALT_SCREEN);
         if self.terminal.tab().is_some_and(below) {
@@ -89,20 +110,22 @@ impl App {
 
     /// 显示终端内容的区域：从标签栏下沿到网格下沿，左右与网格相同。
     pub(crate) fn terminal_view(&self) -> Rect {
-        let grid = self.terminal_grid();
-        let top = self.terminal_body_top();
-        Rect::new(grid.x, top, grid.w, grid.bottom() - top)
+        self.terminal_grid_view(self.terminal_content_card()).1
     }
 
-    /// 前台终端的终端区上沿：标签栏的下沿；面板在右侧、拆分成上下排时是它那一块的上沿。
-    fn terminal_body_top(&self) -> f32 {
-        let card = self.terminal_content_card();
-        card.y + header_height(card)
+    pub(crate) fn terminal_grid_view(&self, card: Rect) -> (Rect, Rect) {
+        let grid = self.terminal_grid_in(card);
+        let top = card.y + header_height(card);
+        (grid, Rect::new(grid.x, top, grid.w, grid.bottom() - top))
     }
 
     /// 视口最上面露出的显示行和它上沿的窗口坐标（对齐物理像素，文字不因滚动变模糊）。
     pub(crate) fn terminal_origin(&self) -> (u64, f32) {
-        let top = self.terminal_body_top();
+        let card = self.terminal_content_card();
+        self.terminal_origin_at(card.y + header_height(card))
+    }
+
+    pub(crate) fn terminal_origin_at(&self, top: f32) -> (u64, f32) {
         let Some((first, cut)) = self.terminal.tab().map(TermTab::viewport) else {
             return (0, top);
         };
@@ -309,7 +332,7 @@ impl App {
         let t = &mut self.terminal;
         if t.crashed {
             t.crashed = false;
-            // 重开以后还看着原来看的那一个，各标签回到原来的那一栏。运行配置的标签不重开，
+            // 重开以后还看着原来看的那一个，各标签回到原来的那一栏。临时命令的标签不重开，
             // 程序由用户决定是否再次运行。
             let focused = t.tab().map(|tab| tab.id);
             let (mut wanted, mut columns, mut active) = (Vec::new(), Vec::new(), 0);
@@ -449,7 +472,8 @@ impl App {
 
     /// 终端的大小是否正随拖动分隔条或侧栏、面板的动画持续变化。
     fn terminal_layout_moving(&self) -> bool {
-        self.text_width_changing()
+        self.terminal.key_resize.is_some()
+            || self.text_width_changing()
             || matches!(
                 self.pointer.drag,
                 crate::app::Drag::TerminalSplit { .. }
@@ -477,7 +501,7 @@ impl App {
             .terminal_pane_geometry()
             .bodies
             .into_iter()
-            .map(|body| metrics(super::area::lifted(body)))
+            .map(|body| metrics(self.split_content(body)))
             .collect();
         let at = self.terminal.tab()?.pane_at();
         let size_at = |i: usize| sizes.get(i).copied().unwrap_or((whole_size, whole_slack));
@@ -506,12 +530,9 @@ impl App {
             }
             // 静止之后的单次变化（例如收起侧栏）立即发；仍在变化、或刚变化过时等它稳定。
             let quiet = last.is_none_or(|(_, at)| now >= at + RESIZE_SETTLE);
-            let settled = tab
-                .settling
-                .is_some_and(|(_, at)| now >= at + RESIZE_SETTLE);
-            if moving || !(changed && quiet || settled) {
-                let at = tab.settling.map_or(now, |(_, at)| at);
-                due = earliest(due, Some(at + RESIZE_SETTLE));
+            let since = tab.settling.map_or(now, |(_, at)| at);
+            if let Some(next) = resize_deadline(now, since, moving, changed && quiet) {
+                due = earliest(due, Some(next));
                 return;
             }
             match tab.resizing {
@@ -587,7 +608,7 @@ impl App {
             self.size_terminal_groups();
             return;
         }
-        // 要替换的终端已关闭的运行配置改放默认面板。
+        // 要替换的终端已关闭的临时命令改放默认面板。
         let t = &self.terminal;
         if (t.run_queue.iter())
             .any(|start| start.replaces.and_then(|old| t.group_of(old)).is_none())
@@ -854,9 +875,6 @@ impl App {
         }
         self.retire_run_tabs(replaced);
         self.size_terminal_groups();
-        if waiting {
-            self.note_active_terminal_tab();
-        }
         self.drop_other_tab_state();
         self.fetch_terminal_history();
     }
@@ -1143,11 +1161,10 @@ impl App {
                     self.start_run_as(config, false);
                     return;
                 }
-                self.advance_compound_run(id, code);
                 // shell 正常退出（`exit`、⌃D）时关掉标签，不留一个等回车的空标签：POSIX shell
                 // 在无参 `exit` 或 ⌃D（EOF）时会沿用上一条命令（或启动脚本）的退出码，因此用户
                 // 已交互过的普通 shell 标签无论退出码如何都关闭；尚未输入就非零退出的（启动崩溃、
-                // 远端连接失败）和运行配置的标签留着，便于查看退出码和输出。
+                // 远端连接失败）和临时命令的标签留着，便于查看退出码和输出。
                 // 拆分出的终端也一样，只关它自己。
                 let close = (self.terminal.tabs.iter().flat_map(TermTab::panes))
                     .any(|tab| tab.id == id && tab.run.is_none() && (code == 0 || tab.typed));
@@ -1264,4 +1281,26 @@ impl App {
             grid_slack(group, self.fonts.terminal_line_height),
         )
     }
+}
+
+/// 拖住分隔线不动时，原定的稳定时间可能已经过去。避免用过期的时间反复唤醒事件循环。
+fn resize_deadline(now: Instant, since: Instant, moving: bool, immediate: bool) -> Option<Instant> {
+    if moving {
+        return Some(now + RESIZE_SETTLE);
+    }
+    let due = since + RESIZE_SETTLE;
+    (!immediate && now < due).then_some(due)
+}
+
+#[test]
+fn held_divider_rechecks_in_the_future_and_releases_immediately() {
+    let since = Instant::now();
+    let now = since + RESIZE_SETTLE;
+    assert_eq!(
+        resize_deadline(now, since, true, false),
+        Some(now + RESIZE_SETTLE)
+    );
+    assert_eq!(resize_deadline(now, since, false, false), None);
+    assert_eq!(resize_deadline(since, since, false, false), Some(now));
+    assert_eq!(resize_deadline(since, since, false, true), None);
 }

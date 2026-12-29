@@ -145,7 +145,6 @@ impl App {
             return;
         }
 
-        if !visible {}
         let from = self.sidebar_shown();
         if visible && self.panels.sidebar.view == crow_layout::SidebarView::Commit {
             self.restore_commit_folds();

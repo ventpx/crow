@@ -108,9 +108,7 @@ impl App {
         if setting == Setting::ReleaseNotes {
             return self.settings_open_release_notes();
         }
-        let url = match setting {
-            _ => crow_layout::about_link(setting),
-        };
+        let url = crow_layout::about_link(setting);
         let Some(url) = url else {
             return;
         };

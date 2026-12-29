@@ -766,11 +766,8 @@ impl App {
             ToggleTerminalPanel => self.click_terminal_button(),
             ToggleOtherTerminalPanel => self.toggle_other_terminal_dock(),
             EnableTerminal => self.settings_toggle(crow_layout::Setting::TerminalModule),
-            RunConfiguration => self.run_current_config(),
             RunCurrentFile => self.run_active_file(),
             SelectPythonInterpreter => self.open_python_picker(),
-            StopConfiguration => self.stop_current_config(),
-            EditRunConfigurations => self.edit_run_configs(),
             StartDebugging => self.start_debugging(),
             StopDebugging => self.stop_debugging(),
             RestartDebugging => self.restart_debugging(),
@@ -907,10 +904,7 @@ impl App {
             }
             Action::GitFocusChanges if self.git.root.is_none() => return false,
             Action::ToggleProblems if !self.lsp_problems_enabled() => return false,
-            Action::RunConfiguration
-            | Action::CollapseAllFolders
-            | Action::NewFileInCurrentFolder
-            | Action::NewFileInRoot
+            Action::CollapseAllFolders | Action::NewFileInCurrentFolder | Action::NewFileInRoot
                 if self.editor.root().is_none() =>
             {
                 return false;
@@ -1026,7 +1020,6 @@ impl App {
             Action::GitInit if self.editor.root().is_none() || self.git.root.is_some() => {
                 return false;
             }
-            Action::StopConfiguration if !self.run_config_running() => return false,
             // 可编辑的预览中 `⇧↩`、`⌘↩` 另有用途（段内换行、勾选任务项、表格加行），交给预览。
             Action::InsertLineBelow | Action::InsertLineAbove if self.markdown_live() => {
                 return false;
@@ -1042,7 +1035,6 @@ impl App {
                 return false;
             }
             action if action.markdown_only() && !self.markdown_keys() => return false,
-            Action::EditRunConfigurations if self.editor.root().is_none() => return false,
             Action::StartDebugging if !self.can_start_debugging() => return false,
             Action::StopDebugging if !self.debugging() && !self.debug_building() => return false,
             Action::RestartDebugging

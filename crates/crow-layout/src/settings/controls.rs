@@ -155,6 +155,7 @@ impl Setting {
             | Setting::RestoreWindow
             | Setting::OpenFilesInNewWindow
             | Setting::Animations
+            | Setting::TerminalSplitCards
             | Setting::TerminalSplitHighlight
             | Setting::SmoothScrolling
             | Setting::RemoteImages

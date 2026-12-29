@@ -106,7 +106,6 @@ impl App {
     }
 
     fn escape_settings(&mut self) {
-        if !self.settings_searching() {}
         self.close_settings();
     }
 }

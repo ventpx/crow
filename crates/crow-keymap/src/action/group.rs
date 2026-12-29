@@ -323,11 +323,8 @@ impl Action {
             | ToggleTerminalPanel
             | ToggleOtherTerminalPanel
             | EnableTerminal
-            | RunConfiguration
             | RunCurrentFile
             | SelectPythonInterpreter
-            | StopConfiguration
-            | EditRunConfigurations
             | StartDebugging
             | StopDebugging
             | RestartDebugging
@@ -445,11 +442,8 @@ impl Action {
             Action::ToggleTerminal
             | Action::ToggleTerminalPanel
             | Action::ToggleOtherTerminalPanel
-            | Action::RunConfiguration
             | Action::RunCurrentFile
             | Action::SelectPythonInterpreter
-            | Action::StopConfiguration
-            | Action::EditRunConfigurations
             | Action::ClearTerminal
             | Action::TerminalCopy
             | Action::TerminalPaste

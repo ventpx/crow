@@ -235,7 +235,7 @@ impl App {
             .collect()
     }
 
-    fn panel_clock(&mut self, duration: Duration) -> Option<Clock> {
+    pub(super) fn panel_clock(&mut self, duration: Duration) -> Option<Clock> {
         #[cfg(test)]
         if let Some(at) = self.terminal.frozen {
             return Some(Clock::frozen(at, duration));
@@ -285,7 +285,7 @@ impl App {
         if !open && aux_focus {
             self.set_focus(Focus::Editor);
         }
-        if !open && dock == Dock::Primary {}
+
         self.terminal.dock_mut(dock).open = open;
         if open {
             // 打开时各栏正在看的标签就在眼前，它们的未读点不需要保留。

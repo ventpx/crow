@@ -101,9 +101,11 @@ impl App {
             .tab()
             .and_then(|tab| tab.split.as_ref())
             .map_or_else(PaneGeometry::default, |split| {
-                split
-                    .layout
-                    .geometry(self.terminal_whole_card(), self.terminal_group_right())
+                split.layout.geometry(
+                    self.terminal_whole_card(),
+                    self.terminal_group_right(),
+                    self.terminal.pane_resize(),
+                )
             })
     }
 
@@ -129,11 +131,48 @@ impl App {
         }
     }
 
-    /// 同一轴固定移动右边或下边的分隔线，靠边时改用左边或上边，反向按键可原路调回。
+    /// 键盘只修改目标份额。连续按键从上一帧的可见位置继续，下一帧统一排版。
     pub(super) fn resize_terminal_by(&mut self, column: bool, delta: f32) {
-        let Some(tab) = self.terminal.tab() else {
+        let previous = self.terminal.key_resize.take();
+        let Some((divider, initial, to)) = self.resize_divider(column, delta) else {
+            self.terminal.key_resize = previous;
             return;
         };
+        let from = previous
+            .filter(|m| m.divider == divider)
+            .map_or(initial, |m| m.current);
+        match divider {
+            ResizeDivider::Pane(_, index) => self.apply_terminal_split(index, to),
+            ResizeDivider::Groups(a, b) => self.apply_terminal_group_split(a, b, to),
+        }
+        let duration = Duration::from_millis(90);
+        let clock = if previous.is_some() {
+            Some(Clock::new(duration))
+        } else {
+            self.panel_clock(duration)
+        };
+        self.terminal.key_resize = clock.map(|clock| KeyResize {
+            divider,
+            clock,
+            from,
+            to,
+            current: from,
+        });
+        self.request_redraw();
+    }
+
+    /// 同一轴固定移动右边或下边的分隔线，靠边时改用左边或上边，反向按键可原路调回。
+    fn resize_divider(&self, column: bool, delta: f32) -> Option<(ResizeDivider, f32, f32)> {
+        let resize = |divider, start: f32, end: f32, at: f32, min: f32| {
+            let size = end - start - DIVIDER;
+            if size < min * 2.0 {
+                return None;
+            }
+            let old = at - start;
+            let next = (old + delta).clamp(min, size - min);
+            ((next - old).abs() >= 0.5).then_some((divider, old / size, next / size))
+        };
+        let tab = self.terminal.tab()?;
         let geometry = self.terminal_pane_geometry();
         if let Some(body) = geometry.bodies.get(tab.pane_at()) {
             let (start, end, center) = if column {
@@ -153,21 +192,36 @@ impl App {
                     .enumerate()
                     .find(|(_, d)| d.column == column && d.line.contains(x, y))
                 {
-                    self.drag_terminal_split(index, (d.line.x + delta, d.line.y + delta));
-                    return;
+                    let at = if column { d.line.y } else { d.line.x };
+                    return resize(
+                        ResizeDivider::Pane(tab.id, index),
+                        d.start,
+                        d.end,
+                        at,
+                        PANE_MIN,
+                    );
                 }
             }
         }
         let group = self.terminal.group_at;
-        let splits = self.terminal_group_splits();
-        if let Some((index, (line, ..))) = splits
-            .iter()
-            .enumerate()
-            .filter(|(_, (_, vertical, a, b))| *vertical == column && (*a == group || *b == group))
-            .min_by_key(|(_, (_, _, a, _))| *a != group)
-        {
-            self.drag_terminal_group_split(index, (line.x + delta, line.y + delta));
-        }
+        let (line, _, a, b) = self
+            .terminal_group_splits()
+            .into_iter()
+            .filter(|&(_, vertical, a, b)| vertical == column && (a == group || b == group))
+            .min_by_key(|&(_, _, a, _)| a != group)?;
+        let cards = self.terminal_group_cards();
+        let (start, end, at) = if column {
+            (cards[a].y, cards[b].bottom(), line.y)
+        } else {
+            (cards[a].x, cards[b].right(), line.x)
+        };
+        resize(
+            ResizeDivider::Groups(a, b),
+            start,
+            end,
+            at,
+            groups::GROUP_MIN,
+        )
     }
 
     /// 把第 `index` 条分隔线拖到 `(x, y)`：两侧的终端重新分配它们合起来的大小，各自不小于
@@ -187,13 +241,17 @@ impl App {
         self.set_terminal_split(index, 0.5);
     }
 
-    fn set_terminal_split(&mut self, mut index: usize, fraction: f32) {
+    fn set_terminal_split(&mut self, index: usize, fraction: f32) {
+        self.terminal.key_resize = None;
+        self.apply_terminal_split(index, fraction);
+        self.relayout();
+        self.request_redraw();
+    }
+
+    fn apply_terminal_split(&mut self, mut index: usize, fraction: f32) {
         let dock_column = self.terminal_group_right();
-        if let Some(split) = self.terminal.tab_mut().and_then(|tab| tab.split.as_mut())
-            && split.layout.resize(&mut index, fraction, dock_column)
-        {
-            self.relayout();
-            self.request_redraw();
+        if let Some(split) = self.terminal.tab_mut().and_then(|tab| tab.split.as_mut()) {
+            split.layout.resize(&mut index, fraction, dock_column);
         }
     }
 

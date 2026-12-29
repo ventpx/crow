@@ -170,6 +170,8 @@ fn terminal_reserved(action: Action) -> bool {
             | Action::CloseTerminal
             | Action::NextTerminal
             | Action::PreviousTerminal
+            | Action::SplitTerminalDown
+            | Action::SplitTerminalRight
             | Action::FocusTerminalLeft
             | Action::FocusTerminalRight
             | Action::FocusTerminalUp

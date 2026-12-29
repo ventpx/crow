@@ -193,7 +193,9 @@ pub enum Setting {
     OpenFilesInNewWindow,
     /// 播放界面的过渡动画。
     Animations,
-    /// 高亮当前终端窗格相邻的分隔线。
+    /// 分屏使用圆角卡片，关闭后使用简约分隔线。
+    TerminalSplitCards,
+    /// 高亮当前终端窗格的边缘或相邻分隔线。
     TerminalSplitHighlight,
     /// 鼠标滚轮平滑滚动（`editor.smoothScrolling`）。
     SmoothScrolling,

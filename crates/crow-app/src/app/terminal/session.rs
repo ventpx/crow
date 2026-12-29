@@ -20,7 +20,7 @@ impl App {
         slots: &[(DocumentId, usize)],
     ) -> Option<TerminalSession> {
         let t = &self.terminal;
-        // 运行配置的标签不恢复；拆分出的终端各记成一个标签。还没建出来的（面板保存时恢复的）
+        // 临时命令的标签不恢复；拆分出的终端各记成一个标签。还没建出来的（面板保存时恢复的）
         // 也算，放进各自要去的那一栏。
         let mut columns: Vec<Vec<SavedShell>> = vec![Vec::new(); t.group_count()];
         let mut active = None;
@@ -51,7 +51,7 @@ impl App {
                 });
             }
         }
-        // 只有运行配置的那一栏不记。
+        // 只有临时命令的那一栏不记。
         let mut placements = Vec::new();
         for (pane, id) in self.editor.panes.tree.panes().into_iter().enumerate() {
             let (tabs, current) = self.editor.pane_tabs(id);

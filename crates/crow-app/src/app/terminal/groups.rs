@@ -13,7 +13,7 @@ use crate::app::workspace::panes::{DIVIDER, GRIP, drop_edge};
 /// 一栏最小的宽度（上下排时为高度，逻辑像素）：拖动分隔线时不再缩小。
 ///
 /// 取自调参：放得下一个收窄的标签、「+」和几个按钮，或者标签栏加四五行。
-const GROUP_MIN: f32 = 160.0;
+pub(super) const GROUP_MIN: f32 = 160.0;
 
 /// 不在用的一栏。正在用的一栏在 `TerminalPanel::groups` 里只占位置、记份额。
 #[derive(Default)]
@@ -160,6 +160,15 @@ impl TerminalPanel {
 
     /// 返回第 `at` 栏占所属面板的份额，省略分栏记录时为 1。
     fn group_share(&self, at: usize) -> f32 {
+        if let Some(motion) = self.key_resize
+            && let ResizeDivider::Groups(a, b) = motion.divider
+            && (at == a || at == b)
+            && let (Some(left), Some(right)) = (self.groups.get(a), self.groups.get(b))
+        {
+            let total = left.share + right.share;
+            let first = total * motion.current;
+            return if at == a { first } else { total - first };
+        }
         self.groups.get(at).map_or(1.0, |group| group.share)
     }
 
@@ -467,6 +476,9 @@ impl App {
             return self.editor_terminal_card(document);
         }
         let t = &self.terminal;
+        if t.group_count() == 1 {
+            return card;
+        }
         let dock = t.group_dock(t.group_at);
         let shares = t.dock_shares(dock);
         let column = self.dock_shown(dock).1;
@@ -968,12 +980,22 @@ impl App {
 
     /// 按指定比例重新分配两栏的份额，并重新排版。
     fn set_terminal_group_split(&mut self, first: usize, second: usize, fraction: f32) {
+        self.terminal.key_resize = None;
+        self.apply_terminal_group_split(first, second, fraction);
+        self.relayout();
+        self.request_redraw();
+    }
+
+    pub(super) fn apply_terminal_group_split(
+        &mut self,
+        first: usize,
+        second: usize,
+        fraction: f32,
+    ) {
         let t = &mut self.terminal;
         let total = t.groups[first].share + t.groups[second].share;
         t.groups[first].share = total * fraction;
         t.groups[second].share = total - t.groups[first].share;
-        self.relayout();
-        self.request_redraw();
     }
 }
 

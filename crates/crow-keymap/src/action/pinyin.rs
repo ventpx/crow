@@ -403,11 +403,8 @@ impl Action {
             EnableTerminal => {
                 "zhongduanqiyongneizhizhongduan zdqynzzd qiyongneizhizhongduan qynzzd"
             }
-            RunConfiguration => "yunxingdangqianpeizhi yxdqpz",
             RunCurrentFile => "yunxingdangqianwenjian yxdqwj",
             SelectPythonInterpreter => "xuanzepythonjieshiqi xzpythonjsq",
-            StopConfiguration => "tingzhidangqianpeizhi tzdqpz",
-            EditRunConfigurations => "bianjiyunxingpeizhi bjyxpz",
             StartDebugging => "kaishihuojixutiaoshi kshjxts",
             StopDebugging => "tingzhitiaoshi tzts",
             RestartDebugging => "chongxinkaishitiaoshi cxksts",

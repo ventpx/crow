@@ -19,7 +19,6 @@ fn config(env: &[(&str, &str)]) -> RunConfig {
             .iter()
             .map(|&(name, value)| (name.to_owned(), value.to_owned()))
             .collect(),
-        ..RunConfig::default()
     }
 }
 

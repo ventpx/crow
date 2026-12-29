@@ -294,8 +294,6 @@ pub enum UserEvent {
     HttpDone,
     /// 提示框中回答了是否允许运行项目自带的格式化工具。
     ToolChoice(Box<ToolAnswer>),
-    /// 确认框中同意运行参数所指的运行配置。
-    RunApproved(Box<terminal::run::RunEntry>),
     /// 调试适配器有消息等待处理。
     Debug,
     /// 确认框中同意按参数所指的调试配置开始调试。
@@ -508,8 +506,8 @@ pub enum UserEvent {
     Latex,
     /// 确认框中同意运行项目的 `latexmkrc`：要重新编译的文档，文件所在的目录和内容。
     LatexRc(Box<(DocumentId, PathBuf, String)>),
-    /// 后台读好了运行配置。
-    RunConfigsLoaded,
+    /// 后台读好了调试配置。
+    DebugConfigsLoaded,
     /// 后台读好了远端目录的项目配置。
     ProjectConfigRead,
     /// 后台读好了当前目录的项目图标。
@@ -857,8 +855,8 @@ pub struct App {
     pub(crate) lsp: lsp::Manager,
     /// 终端面板（终端模块）。
     pub(crate) terminal: terminal::TerminalPanel,
-    /// 当前目录的运行配置。
-    pub(crate) run: terminal::run::RunConfigs,
+    /// 当前目录的调试配置加载状态。
+    pub(crate) debug_loader: terminal::run::DebugConfigLoader,
     /// 调试会话和调试面板（调试模块）。
     pub(crate) debug: debug::Debugger,
     /// 远端目录的项目配置（排除规则和格式化设置）。
@@ -1125,7 +1123,7 @@ impl App {
             UserEvent::Latex => self.poll_latex(),
             UserEvent::Reread => self.poll_rereads(),
             UserEvent::TreeScanned => self.poll_tree_scans(),
-            UserEvent::RunConfigsLoaded => self.poll_run_configs(),
+            UserEvent::DebugConfigsLoaded => self.poll_debug_configs(),
             UserEvent::ProjectConfigRead => self.poll_remote_projects(),
             UserEvent::ProjectIconRead => self.poll_project_icon(),
             UserEvent::TabsPrepared => self.poll_prepared_tabs(),

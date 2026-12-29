@@ -106,18 +106,10 @@ terminal-upload-elsewhere = Sent to the remote host: { $path }
 terminal-image-paste-failed = Couldn’t paste the clipboard image: { $error }
 terminal-image-saved-elsewhere = Saved the clipboard image to { $path }
 
-## 运行配置。
+## 终端命令。
 
 terminal-shell-select = Select Shell
-terminal-run-select = Select Run Configuration
 terminal-run-again = Run Again
-terminal-run-confirm = Run “{ $name }”?
-terminal-run-confirm-detail = This command comes from the project’s .crow/run.json and runs with your user permissions. Run it only if you trust this project.
-terminal-run-confirm-detected = crow generated this command from the project’s files, and it runs code from the project. Run it only if you trust this project.
-terminal-run-confirm-command = Command: { $command }
-terminal-run-confirm-cwd = Working directory: { $cwd }
-terminal-run-confirm-env = Environment variable: { $variable }
-terminal-run-confirm-action = Run
 terminal-python-confirm = Load this project’s Python environment in terminals?
 terminal-python-confirm-detail = The environment is at { $path }. Once loaded, its programs run ahead of system commands with the same name. Load it only if you trust this project.
 terminal-python-confirm-action = Load
@@ -131,13 +123,11 @@ terminal-python-none = No matching interpreters
 terminal-python-auto = Automatic
 terminal-python-auto-detail = The project’s virtual environment, uv or Poetry; otherwise the system interpreter
 terminal-python-chosen = Python interpreter: { $name }
-terminal-run-create-failed = Couldn’t create run configurations: { $error }
-terminal-run-add = Add Run Configuration
+debug-create-failed = Couldn’t create debug configurations: { $error }
 terminal-run-stopped = Stopped
 terminal-run-finished = Completed
 terminal-run-failed = “{ $name }” failed (exit code { $code })
 terminal-run-file-unsupported = Couldn’t run “{ $name }” in the terminal: this kind of file isn’t supported
-terminal-run-menu-running = Running · { $command }
 terminal-split-group = { $count ->
     [one] { $count } terminal
    *[other] { $count } terminals

@@ -1,40 +1,83 @@
 //! 标签的显示名称：同名标签的上级目录标注，以及用于选择图标的文件名。
 
+use std::borrow::Cow;
 use std::path::Path;
 
-/// 返回同名文件 `path` 的标签后标注的上级目录，用于与 `others`（其他同名文件）区分。
-///
-/// 从上一级目录起，不足以区分时逐级向上添加，直到与每个同名文件都不同，如 `a/src` 与
-/// `b/src`；无法区分时使用全部上级目录。
-pub(crate) fn distinct_folder(path: &Path, others: &[&Path]) -> Option<String> {
-    let parents = |p: &Path| -> Vec<String> {
-        p.parent()
-            .map(|d| d.iter().map(|c| c.to_string_lossy().into_owned()).collect())
-            .unwrap_or_default()
-    };
-    let mine = parents(path);
-    let theirs: Vec<_> = others.iter().map(|p| parents(p)).collect();
-    let suffix = |dirs: &[String], k: usize| dirs[dirs.len().saturating_sub(k)..].join("/");
-    let k = (1..=mine.len())
-        .find(|&k| theirs.iter().all(|t| suffix(t, k) != suffix(&mine, k)))
-        .unwrap_or(mine.len());
-    let folder = suffix(&mine, k).trim_start_matches('/').to_owned();
-    (!folder.is_empty()).then_some(folder)
+fn parents(path: &Path) -> Vec<Cow<'_, str>> {
+    path.parent()
+        .map(|dir| dir.iter().map(|c| c.to_string_lossy()).collect())
+        .unwrap_or_default()
 }
 
-/// 返回第 `index` 个标签在名称后标注的上级目录，见 [`distinct_folder`]。
-///
-/// 仅当存在同名的其他标签时返回 `Some`；标签栏与标签列表菜单共用。
+fn common_suffix(a: &[Cow<'_, str>], b: &[Cow<'_, str>]) -> usize {
+    a.iter()
+        .rev()
+        .zip(b.iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count()
+}
+
+fn folder_label(dirs: &[Cow<'_, str>], shared: usize) -> Option<String> {
+    let name = dirs[dirs.len().saturating_sub(shared + 1)..].join("/");
+    if name.starts_with('/') {
+        let trimmed = name.trim_start_matches('/');
+        return (!trimmed.is_empty()).then(|| trimmed.to_owned());
+    }
+    (!name.is_empty()).then_some(name)
+}
+
+/// 同名文件按从最近到最远的目录排序。最长相同后缀一定出现在相邻项之间，
+/// 因此每条路径只拆一次，再按原标签下标写回最短的可区分目录。
+pub(crate) fn tab_folders(
+    docs: &[crow_editor::Document],
+    names: &[Cow<'_, str>],
+) -> Vec<Option<String>> {
+    let mut counts = std::collections::HashMap::<&str, usize>::with_capacity(names.len());
+    for name in names {
+        *counts.entry(name).or_default() += 1;
+    }
+    let mut paths: Vec<_> = docs
+        .iter()
+        .zip(names)
+        .enumerate()
+        .filter_map(|(i, (doc, name))| {
+            let path = doc.path.as_deref()?;
+            (counts[name.as_ref()] > 1).then(|| (name, parents(path), i))
+        })
+        .collect();
+    paths.sort_unstable_by(|a, b| {
+        a.0.cmp(b.0)
+            .then_with(|| a.1.iter().rev().cmp(b.1.iter().rev()))
+    });
+    let mut folders = vec![None; docs.len()];
+    for group in paths.chunk_by(|a, b| a.0 == b.0) {
+        if group.len() < 2 {
+            continue;
+        }
+        let mut left = 0;
+        for (i, (_, dirs, index)) in group.iter().enumerate() {
+            let right = group
+                .get(i + 1)
+                .map_or(0, |next| common_suffix(dirs, &next.1));
+            folders[*index] = folder_label(dirs, left.max(right));
+            left = right;
+        }
+    }
+    folders
+}
+
+/// 标签列表菜单按需查询单个标签。
 pub(crate) fn tab_folder(docs: &[crow_editor::Document], index: usize) -> Option<String> {
     let doc = docs.get(index)?;
+    let dirs = parents(doc.path.as_deref()?);
     let name = doc.name();
-    let others: Vec<_> = docs
+    let shared = docs
         .iter()
         .filter(|d| d.id != doc.id && d.name() == name)
         .filter_map(|d| d.path.as_deref())
-        .collect();
-    let path = doc.path.as_deref().filter(|_| !others.is_empty())?;
-    distinct_folder(path, &others)
+        .map(|path| common_suffix(&dirs, &parents(path)))
+        .max()?;
+    folder_label(&dirs, shared)
 }
 
 /// 返回用于选择标签图标的文件名，标签栏与标签列表菜单共用。

@@ -29,7 +29,6 @@ impl Crow {
     /// 任一窗口在询问期间选择「取消」时终止整个退出流程，已经同意退出的窗口保持打开。窗口正在
     /// 进行其他询问（关闭标签时的保存确认）时，等该询问结束后再请求它退出。
     pub(super) fn advance_quit(&mut self) -> bool {
-        if self.left_screen {}
         if self.quitting.is_none() {
             if !self
                 .windows

@@ -183,6 +183,7 @@ impl SettingsPage {
                     S::StatusBar,
                     S::NotificationPosition,
                     S::Animations,
+                    S::TerminalSplitCards,
                     S::TerminalSplitHighlight,
                 ];
                 if cfg!(any(windows, target_os = "macos")) {
@@ -688,6 +689,7 @@ impl Setting {
             | S::StatusBar
             | S::NotificationPosition
             | S::Animations
+            | S::TerminalSplitCards
             | S::TerminalSplitHighlight
             | S::SmoothScrolling
             | S::FastScrollMultiplier

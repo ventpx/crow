@@ -135,7 +135,6 @@ impl App {
                 self.git_document_saved(id);
                 self.latex_saved(id);
                 self.lsp_saved(id);
-                self.run_file_saved(id);
                 self.send_breakpoints(id);
                 self.exclude_file_saved(id);
                 if let Some(checked) = checked {

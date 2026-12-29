@@ -21,16 +21,11 @@ config-custom-theme-root-not-object = The top level of the theme file should be 
 config-custom-theme-unknown-base = No built-in theme “{ $value }” for base; ignored
 config-custom-theme-invalid-color = { $name } should be a #RRGGBB or #RGB color; ignored
 
-## 运行配置（.crow/run.json）。
+## 调试配置（.crow/run.json）。
 
 config-run-read-failed = Couldn’t read ({ $error }); ignored
 config-run-unsupported-key = Unsupported field { $key }; ignored
 config-run-duplicate-name = Duplicate configuration name “{ $name }”; later entries were ignored
-config-run-depends-order-invalid = dependsOrder must be parallel or sequence; ignored
-config-run-unknown-dependency = Unknown configuration “{ $name }” in dependsOn
-config-run-dependency-cycle = Circular dependency in dependsOn: { $cycle }
-config-run-template-note = Each entry requires name and command (or dependsOn); args, cwd, env, and dependsOrder are optional.
-config-debug-template-note = Debug entries require name and type. Remove the slashes to use this example.
 config-debug-draft-build = <command that builds the program with debug information>
 config-debug-draft-program = <path of the built program>
 config-debug-draft-invalid = .crow/run.json has errors. Fix them and try again

@@ -3,6 +3,34 @@
 use super::*;
 
 #[test]
+fn terminal_split_keys_are_local_to_the_terminal() {
+    for os in [Os::Windows, Os::Linux, Os::Mac] {
+        for preset in Preset::ALL {
+            let table = Custom::default().apply(preset, os);
+            for (spec, action) in [
+                ("ctrl+shift+-", Action::SplitTerminalDown),
+                ("ctrl+shift+\\", Action::SplitTerminalRight),
+            ] {
+                let key = parse_spec(spec).unwrap().0;
+                assert_eq!(
+                    lookup(&table, key, None, Context::Terminal),
+                    Lookup::Run(vec![action])
+                );
+                assert_ne!(
+                    lookup(&table, key, None, Context::Editor),
+                    Lookup::Run(vec![action])
+                );
+                let binding = table
+                    .iter()
+                    .find(|b| b.action == action && b.first == key)
+                    .unwrap();
+                assert!(table.iter().all(|b| b == binding || !b.yields_to(binding)));
+            }
+        }
+    }
+}
+
+#[test]
 fn terminal_arrows_are_default_in_every_windows_preset() {
     for preset in [Preset::Idea, Preset::VsCode, Preset::Eclipse] {
         let table = Custom::default().apply(preset, Os::Windows);

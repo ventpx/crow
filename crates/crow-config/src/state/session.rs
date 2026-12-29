@@ -99,12 +99,6 @@ pub(super) fn session_json(
         }
         items.push(("terminal", Json::object(fields)));
     }
-    if let Some(run) = &session.run {
-        items.push(("run", Json::String(run.clone())));
-    }
-    if let Some(folder) = &session.run_folder {
-        items.push(("runFolder", path(folder)));
-    }
     if let Some(python) = &session.python {
         items.push(("python", path(python)));
     }
@@ -337,8 +331,6 @@ pub(super) fn read_session(
         outline,
         folds,
         terminal,
-        run: s.get("run").and_then(Json::as_str).map(str::to_owned),
-        run_folder: s.get("runFolder").and_then(Json::as_str).map(PathBuf::from),
         python: s.get("python").and_then(Json::as_str).map(PathBuf::from),
         folders,
         readonly,

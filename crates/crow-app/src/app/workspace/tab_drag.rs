@@ -487,16 +487,14 @@ impl App {
             |widths: &[f32], i: usize| -> f32 { widths[..i].iter().map(|w| w + TAB_GAP).sum() };
         let name = doc.name().into_owned();
         let icon = {
-            let icon = doc
-                .diff
+            doc.diff
                 .as_deref()
                 .and_then(|v| v.disk_path())
                 .and_then(|p| p.file_name())
                 .map_or_else(
                     || name.split(" · ").next().unwrap_or(&name).to_owned(),
                     |n| n.to_string_lossy().into_owned(),
-                );
-            icon
+                )
         };
         self.tabs.closing.push(TabGhost {
             left: slot(&widths, index),
@@ -528,14 +526,18 @@ impl App {
     ///
     /// 一次多出多个标签（启动时恢复现场、切换目录）、第一次画、动态效果关闭时不做，直接到位。
     pub(crate) fn note_opened_tabs(&mut self) {
-        let ids: Vec<DocumentId> = self.editor.tabs().iter().map(|d| d.id).collect();
+        let current = self.editor.tabs().iter().map(|d| d.id);
+        if let Some(known) = &self.tabs.known
+            && current.clone().eq(known.iter().copied())
+        {
+            return;
+        }
+        let ids: Vec<DocumentId> = current.collect();
         if let Some(known) = &self.tabs.known {
-            let new: Vec<DocumentId> = ids
-                .iter()
-                .filter(|id| !known.contains(id))
-                .copied()
-                .collect();
-            if let [id] = new[..]
+            let known: std::collections::HashSet<_> = known.iter().copied().collect();
+            let mut new = ids.iter().copied().filter(|id| !known.contains(id));
+            if let Some(id) = new.next()
+                && new.next().is_none()
                 && let Some(clock) = self.clock(TAB_SLIDE)
             {
                 self.tabs.opening.retain(|(o, _)| *o != id);

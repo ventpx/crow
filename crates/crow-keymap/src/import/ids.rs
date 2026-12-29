@@ -607,17 +607,7 @@ const IDS: &[(Action, &[&str], &[&str])] = &[
         &[],
         &["workbench.action.toggleAuxiliaryBar"],
     ),
-    (
-        RunConfiguration,
-        &["Run", "RunClass"],
-        &["workbench.action.debug.run"],
-    ),
-    (
-        StopConfiguration,
-        &["Stop"],
-        &["workbench.action.debug.stop"],
-    ),
-    (EditRunConfigurations, &["editRunConfigurations"], &[]),
+    (StopDebugging, &["Stop"], &["workbench.action.debug.stop"]),
     (
         StartDebugging,
         &["Debug", "DebugClass", "Resume"],

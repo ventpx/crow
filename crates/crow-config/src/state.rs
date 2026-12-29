@@ -105,7 +105,7 @@ pub struct BranchCleanup {
 }
 
 impl State {
-    /// 仅在打开设置时预填；自动获取只读已确认的 branch_cleanup。
+    /// 仅在打开设置时预填；自动获取只读已确认的 `branch_cleanup`。
     pub fn cleanup_form_rule(&self, root: &Path) -> BranchCleanup {
         self.branch_cleanup
             .get(root)
@@ -351,10 +351,6 @@ pub struct Session {
     pub folds: Vec<(PathBuf, Vec<(usize, usize)>)>,
     /// 终端面板；终端里没有标签时为 `None`。
     pub terminal: Option<TerminalSession>,
-    /// 选中的运行配置的名字。
-    pub run: Option<String>,
-    /// 选中的运行配置所属的附加目录；在打开的目录中时为 `None`。
-    pub run_folder: Option<PathBuf>,
     /// 用户为这组目录选择的 Python 解释器（可执行文件）；`None` 时按项目自动选择。
     pub python: Option<PathBuf>,
     /// 附加的目录，按添加的顺序。
@@ -1247,7 +1243,7 @@ impl State {
     }
 
     /// 记录用户同意运行 `folder` 名下内容为 `command` 的那一项，取代它此前同意过的内容：
-    /// 用于一个键只对应一项的情形（运行配置按名字各记一项）。
+    /// 用于一个键只对应一项的情形。
     pub fn approve_command_only(&mut self, folder: &Path, command: &str) {
         self.approved_commands.retain(|(path, _)| path != folder);
         self.approve_command(folder, command);

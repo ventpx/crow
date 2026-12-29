@@ -857,9 +857,7 @@ impl App {
         let layout = self.settings_layout();
         let selected = self.settings.selected;
 
-        let row_setting = match selected {
-            _ => selected,
-        };
+        let row_setting = selected;
         let Some(row) = layout.row(row_setting) else {
             return;
         };
@@ -984,9 +982,6 @@ impl App {
 
         if !self.setting_editable(setting) {
             return;
-        }
-        match setting {
-            _ => {}
         }
         match setting.control() {
             SettingControl::Font => self.settings_start_editing(setting),

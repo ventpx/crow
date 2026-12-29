@@ -115,26 +115,6 @@ impl App {
                     tooltip: None,
                 }
             }
-            MenuCommand::RunSelect(i) => {
-                let entry = self.run.list.get(i);
-                // 名字就是命令时不重复显示。
-                let subtitle = entry.and_then(|e| {
-                    let c = &e.config;
-                    if self.config_running(e) {
-                        Some(t!(
-                            "terminal-run-menu-running",
-                            command = c.command.as_str()
-                        ))
-                    } else {
-                        (c.command != c.name).then(|| c.command.clone())
-                    }
-                });
-                MenuLabel {
-                    title: entry.map(|e| self.run.label(e)).unwrap_or_default(),
-                    subtitle,
-                    tooltip: None,
-                }
-            }
             // 暂存区视图中这两项是暂存、取消暂存；勾选式下是勾选、取消勾选。
             MenuCommand::CommitCheck(on) if self.git.commit.staging() => MenuLabel::plain(if on {
                 t!("menu-git-stage")

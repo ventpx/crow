@@ -14,7 +14,9 @@ mod grid;
 mod list;
 mod powerline;
 mod problems;
+mod swap;
 mod tabs;
+pub(super) use swap::{cached_swap, draw_swap};
 
 pub(super) use attachment::draw_attachment_preview;
 /// 返回底部状态栏使用的调试状态胶囊（不含异常原因后缀）。
@@ -36,7 +38,7 @@ use crate::app::MARK_W;
 use crate::app::terminal::strip::{TAB_GAP, TAB_STANDARD};
 use crate::app::terminal::{
     BAND_X, BlockHit, Dock, FIND_OPTIONS_MIN, FindPart, HeaderHit, TabEnd, TermTab, ViewRow,
-    format_duration, header_height, tab_inset,
+    format_duration, header_height, pane_card, tab_inset,
 };
 use crow_theme::{BUTTON, BUTTON_GAP, BUTTON_SMALL, RADIUS_TAB, TOGGLE_W, readable};
 
@@ -73,6 +75,12 @@ const MIN_SHOWN_DURATION: u32 = 50;
 /// 面板关着时什么也不绘制。
 pub(super) fn draw_terminal(app: &mut App, frame: &mut Frame<'_>) {
     draw_panel(app, frame);
+    for dock in Dock::ALL {
+        let card = app.terminal_dock_card(dock);
+        if card.w > 0.0 && card.h > 0.0 {
+            round_island(app, frame, card);
+        }
+    }
     draw_tab_drop(app, frame);
     draw_aux_drop(app, frame);
 }
@@ -314,10 +322,27 @@ fn draw_editor_rename(app: &mut App, frame: &mut Frame<'_>) {
     }
 }
 
+fn trim_card(frame: &mut Frame<'_>, body: Rect, card: Rect, background: Color) {
+    // 只补窄边与圆角，避免为每个终端复制整张底图。
+    for edge in [
+        Rect::new(body.x, body.y, body.w, card.y - body.y),
+        Rect::new(body.x, card.bottom(), body.w, body.bottom() - card.bottom()),
+        Rect::new(body.x, card.y, card.x - body.x, card.h),
+        Rect::new(card.right(), card.y, body.right() - card.right(), card.h),
+    ] {
+        frame.surface(edge, background);
+    }
+    frame.round_surface_corners(card, RADIUS_ISLAND, background);
+}
+
 /// 绘制正在用的一栏（在 `card`）：标签栏、竖排标签列表和各个终端。
 fn draw_group(app: &mut App, frame: &mut Frame<'_>, card: Rect) {
     app.note_terminal_tabs();
     draw_header(app, frame, card);
+    if app.terminal_split_cards() && app.terminal.tab().is_some_and(|t| t.pane_count() > 1) {
+        let header = Rect::new(card.x, card.y, card.w, header_height(card));
+        trim_card(frame, header, pane_card(header), app.palette.frame_bg);
+    }
     let opacity = app
         .terminal
         .strip
@@ -330,23 +355,50 @@ fn draw_group(app: &mut App, frame: &mut Frame<'_>, card: Rect) {
     draw_find(app, frame);
 }
 
-/// 绘制当前终端标签的各个拆分：先画不在前台的，再画分隔线，最后画前台的。
+/// 绘制当前终端标签的各个拆分：绘制内容后修整卡片边缘和分隔线。
 fn draw_panes(app: &mut App, frame: &mut Frame<'_>) {
     let palette = std::sync::Arc::clone(&app.palette);
     let p = &*palette;
     let focused = app.focus == Focus::Terminal && !app.panes.drawing_background;
     // 拆分过的标签：先画不在前台的终端，最后画前台的。
-    let count = app.terminal.tab().map_or(1, |t| t.pane_count());
+    let geometry = app.terminal_pane_geometry();
     let at = app.terminal.tab().map_or(0, |t| t.pane_at());
-    for k in (0..count).filter(|&k| k != at) {
-        app.with_terminal_pane(k, |app| draw_content(app, frame, false));
+    for (k, &body) in geometry.bodies.iter().enumerate() {
+        if k != at {
+            let card = app.split_content(body);
+            app.with_terminal_pane(k, |app| draw_content(app, frame, card, false));
+        }
     }
     let focused = focused && !app.terminal.borrowed();
     let active = app.active_terminal_split();
-    let geometry = app.terminal_pane_geometry();
+    let card = geometry.bodies.get(at).map_or_else(
+        || app.terminal_whole_card(),
+        |&body| app.split_content(body),
+    );
     let highlight =
         focused && app.window.focused && app.config.ui_terminal_split_highlight.unwrap_or(true);
+    draw_content(app, frame, card, focused);
+    let cards = app.terminal_split_cards();
+    if cards {
+        for (index, &body) in geometry.bodies.iter().enumerate() {
+            let card = pane_card(body);
+            if card.w <= 2.0 || card.h <= 2.0 {
+                continue;
+            }
+            trim_card(frame, body, card, p.frame_bg);
+            let edge = if highlight && index == at {
+                p.border.mix(p.accent, 0.52)
+            } else {
+                p.border
+            };
+            frame.inset_border(card, RADIUS_ISLAND, 1.0, edge);
+        }
+    }
     for (i, divider) in geometry.dividers.iter().enumerate() {
+        if cards {
+            frame.surface(divider.line, p.frame_bg);
+            continue;
+        }
         if active == Some(i) {
             frame.rect(divider.line, p.accent);
             continue;
@@ -359,32 +411,14 @@ fn draw_panes(app: &mut App, frame: &mut Frame<'_>) {
             frame.rect_clipped(divider.line, 0.0, Color::hex(0x58A6FF), clip);
         }
     }
-    draw_content(app, frame, focused);
-    if let Some(index) = app.terminal_swap_index() {
-        let rect = geometry
-            .bodies
-            .get(index)
-            .copied()
-            .unwrap_or_else(|| app.terminal_view());
-        frame.rect(rect, p.accent.alpha(0.16));
-        for edge in [
-            Rect::new(rect.x, rect.y, rect.w, 2.0),
-            Rect::new(rect.x, rect.bottom() - 2.0, rect.w, 2.0),
-            Rect::new(rect.x, rect.y, 2.0, rect.h),
-            Rect::new(rect.right() - 2.0, rect.y, 2.0, rect.h),
-        ] {
-            frame.rect(edge, p.accent);
-        }
-    }
+    swap::note_panes(app, &geometry.bodies);
 }
 
 /// 绘制前台终端的内容：网格、命令块、选区、光标和滚动条。
-fn draw_content(app: &mut App, frame: &mut Frame<'_>, focused: bool) {
+fn draw_content(app: &mut App, frame: &mut Frame<'_>, card: Rect, focused: bool) {
     let palette = std::sync::Arc::clone(&app.palette);
     let p = &*palette;
-    let card = app.terminal_content_card();
-
-    let grid = app.terminal_grid();
+    let (grid, view) = app.terminal_grid_view(card);
     if let Some(error) = &app.terminal.error {
         let row = Rect::new(grid.x, grid.y, grid.w, app.fonts.terminal_line_height);
         ui_text(frame, app, grid.x, row, error, p.error, grid);
@@ -399,12 +433,14 @@ fn draw_content(app: &mut App, frame: &mut Frame<'_>, focused: bool) {
         return;
     }
     // 滚动条：先取显示状态（同时记下滚动位置），滑块最后绘制，压在吸顶的命令行上面。
-    let bar = app.terminal_scrollbar().map(|(track, scroll, content)| {
-        let thumb = scrollbar_thumb(track, scroll, content);
-        let id = app.terminal.tab().map_or(0, |t| u64::from(t.id));
-        let look = app.scrollbar_look(ScrollArea::Terminal, id, scroll, thumb.map(|_| track));
-        (thumb, look)
-    });
+    let bar = app
+        .terminal_scrollbar_in(card, view)
+        .map(|(track, scroll, content)| {
+            let thumb = scrollbar_thumb(track, scroll, content);
+            let id = app.terminal.tab().map_or(0, |t| u64::from(t.id));
+            let look = app.scrollbar_look(ScrollArea::Terminal, id, scroll, thumb.map(|_| track));
+            (thumb, look)
+        });
     let Some(tab) = app.terminal.tab() else {
         return;
     };
@@ -429,9 +465,8 @@ fn draw_content(app: &mut App, frame: &mut Frame<'_>, focused: bool) {
         .and_then(|id| tab.blocks.iter().find(|b| b.id == id));
     let mut cursor_y = None;
     // 色带和文字裁到内容区域：滚动时最上面和最下面的行只露出一部分。
-    let view = app.terminal_view();
     let band_clip = Rect::new(card.x, view.y, card.w, view.h);
-    let (first, origin) = app.terminal_origin();
+    let (first, origin) = app.terminal_origin_at(view.y);
     // 吸顶命令、底部光标和右侧滚动条不随正文一起平移。
     let interior = Rect::new(view.x, view.y + lh, view.w - 12.0, view.h - 3.0 * lh);
     frame.scroll_view(u64::from(tab.id), interior, first, origin, lh);
@@ -770,7 +805,7 @@ fn draw_sticky(
     }
 }
 
-/// 终端工具栏：横向模式左侧为标签，竖向模式左侧为运行配置；面板操作固定在右侧。
+/// 终端工具栏：横向模式左侧为标签；面板操作固定在右侧。
 fn draw_header(app: &mut App, frame: &mut Frame<'_>, card: Rect) {
     let palette = std::sync::Arc::clone(&app.palette);
     let p = &*palette;
@@ -793,10 +828,10 @@ fn draw_header(app: &mut App, frame: &mut Frame<'_>, card: Rect) {
     };
     // 按钮的尺寸和间距与编辑区标签栏相同；标签放不下时「+」紧贴右边的按钮。
     let button_y = card.y + (header.h - BUTTON) / 2.0;
-    // 分栏时面板的按钮（运行配置、最大化、换位置、收起）只放在挨着面板右上角的那一栏，
+    // 分栏时面板的按钮（最大化、换位置、收起）只放在挨着面板右上角的那一栏，
     // 其他栏的右端只有拆分。
     let dock = app.terminal.group_dock(app.terminal.group_at);
-    // 显示辅助标签时没有可用的终端：不显示「+」、选 shell、拆分、移到编辑器标签和运行配置，
+    // 显示辅助标签时没有可用的终端：不显示「+」、选 shell、拆分、移到编辑器标签，
     // 只有「在对话框中打开」（「搜索」标签）或「全部展开」「全部折叠」（大纲）、最大化、移动
     // 辅助标签和收起。
     let aux = app.aux_tab_shown_in_group(app.terminal.group_at);

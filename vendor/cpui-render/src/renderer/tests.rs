@@ -58,6 +58,25 @@ fn lean(font: &str, italic: bool, c: char) -> (f32, f32) {
 }
 
 #[test]
+fn inset_border_only_paints_the_clipped_ring() {
+    let mut renderer = Renderer::offscreen(48.0, 32.0, 2.0, Color::hex(0)).unwrap();
+    renderer.draw(|frame| {
+        frame.within(Rect::new(0.0, 0.0, 40.0, 32.0), |frame| {
+            frame.inset_border(Rect::new(2.0, 2.0, 44.0, 28.0), 6.0, 1.0, Color::hex(0xffffff));
+        });
+    });
+    let image = renderer.snapshot().unwrap();
+    let value = |x: usize, y: usize| image.pixels[y * image.width as usize + x] & 0xff;
+    assert_eq!(value(4, 4), 0);
+    assert_eq!(value(4, 32), 255);
+    assert_eq!(value(5, 32), 255);
+    assert_eq!(value(6, 32), 0);
+    assert_eq!(value(48, 32), 0);
+    assert_eq!(value(48, 59), 255);
+    assert_eq!(value(91, 32), 0);
+}
+
+#[test]
 fn opacity_fades_everything_drawn_inside_it() {
     let mut renderer = Renderer::offscreen(20.0, 10.0, 1.0, Color::hex(0x000000)).unwrap();
     renderer.draw(|frame| {

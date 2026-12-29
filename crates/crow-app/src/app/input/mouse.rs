@@ -438,6 +438,14 @@ impl App {
     /// 同时结束指针和页面上的滑钮拖动。
     pub(in crate::app) fn end_pointer_drag(&mut self) {
         self.remember_dragged_size();
+        if self
+            .terminal
+            .swap
+            .as_ref()
+            .is_some_and(|s| s.landing.is_none())
+        {
+            self.terminal.swap = None;
+        }
 
         self.pointer.drag = Drag::None;
         self.apply_due_panel_sizes();

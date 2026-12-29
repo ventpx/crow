@@ -365,7 +365,15 @@ impl Canvas {
         if let Some(atlas) = atlas {
             self.atlas.encode(atlas, data, &buffers, device, encoder);
         }
-        let captures = if size == 0 {
+        // Bind one retained image directly instead of allocating and copying it every frame.
+        let single = scene.captures().len() == 1;
+        let captures = if single {
+            scene.captures()[0]
+                .pixels
+                .buffer(device)
+                .expect("device checked above")
+                .clone()
+        } else if size == 0 {
             self.empty_captures.clone()
         } else {
             device.create_buffer(&wgpu::BufferDescriptor {
@@ -375,7 +383,7 @@ impl Canvas {
                 mapped_at_creation: false,
             })
         };
-        let mut uploaded = vec![false; scene.captures().len()];
+        let mut uploaded = vec![single; scene.captures().len()];
         for (span, inputs) in spans.into_iter().enumerate() {
             if let Some((range, uniform, draws, bins, region)) = inputs {
                 for offset in all_draws[range]

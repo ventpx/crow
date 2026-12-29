@@ -8,8 +8,7 @@ use std::path::{Component, Path};
 
 use crow_i18n::t;
 
-use super::detect::{package_name, safe_name};
-use super::{DEBUG, create, parse_run_configs, run_configs_path, template};
+use super::{DEBUG, create, parse_debug_configs, run_configs_path};
 use crate::json::Json;
 use crate::json_edit::tree;
 
@@ -236,7 +235,7 @@ pub fn add_debug_config(root: &Path, draft: &DebugDraft) -> io::Result<String> {
     let source = match crow_backend::fs::read_to_string(&path) {
         Ok(source) => source,
         Err(e) if crow_backend::fs::is_absent(&e) => {
-            let text = template(root, Some(&draft.text("    ")));
+            let text = format!("{{\n  \"debug\": [\n{}\n  ]\n}}\n", draft.text("    "));
             return match create(root, &text)? {
                 true => Ok(draft.name.clone()),
                 false => Err(io::ErrorKind::AlreadyExists.into()),
@@ -244,7 +243,7 @@ pub fn add_debug_config(root: &Path, draft: &DebugDraft) -> io::Result<String> {
         }
         Err(e) => return Err(e),
     };
-    let (_, existing, _) = parse_run_configs(&path, &source);
+    let (existing, _) = parse_debug_configs(&path, &source);
     let taken = |name: &str| existing.iter().any(|config| config.name == name);
     let mut draft = draft.clone();
     let base = draft.name.clone();
@@ -287,4 +286,20 @@ fn insert(source: &str, entry: &str) -> Option<String> {
     out.insert_str(at, &text);
     Json::parse_jsonc(&out)?;
     Some(out)
+}
+
+/// 名字能否不加引号拼进命令行：只含字母、数字和常见的分隔符，且不以 `-` 开头。
+fn safe_name(name: &str) -> bool {
+    let allowed = |c: char| c.is_ascii_alphanumeric() || "_-:.+/@".contains(c);
+    !name.is_empty() && !name.starts_with('-') && name.chars().all(allowed)
+}
+
+/// 返回 `[package]` 一节里的 `name`。
+fn package_name(text: &str) -> Option<String> {
+    let section = text.split_once("[package]")?.1;
+    let line = section.lines().find(|line| {
+        let name = line.trim_start().strip_prefix("name");
+        name.is_some_and(|name| name.trim_start().starts_with('='))
+    })?;
+    line.split('"').nth(1).map(str::to_owned)
 }

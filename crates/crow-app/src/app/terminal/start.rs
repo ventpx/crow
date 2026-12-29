@@ -42,7 +42,7 @@ impl App {
             .find(crate::app::remote::shell_pending)
     }
 
-    /// 是否开着终端，且都没有输入过内容、没有运行配置。
+    /// 是否开着终端，且都没有输入过内容、没有临时命令。
     pub(in crate::app) fn terminals_untouched(&self) -> bool {
         let t = &self.terminal;
         let mut panes = t.all_tabs().flat_map(TermTab::panes);

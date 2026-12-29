@@ -109,10 +109,10 @@ impl App {
         self.debug.selected = Some((draft.folder.clone(), name.clone()));
         if draft.config.build.is_none() {
             self.open_path(&run_configs_path(&draft.folder));
-            self.reload_run_configs();
+            self.reload_debug_configs();
             return;
         }
-        self.reload_run_configs_then(move |app| {
+        self.reload_debug_configs_then(move |app| {
             let entry = (app.debug.entries.iter()).find(|entry| {
                 entry.folder == draft.folder
                     && entry.config.name == name

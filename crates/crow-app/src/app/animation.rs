@@ -409,6 +409,18 @@ impl App {
             self.panes.motion = None;
         }
 
+        settle(&mut self.terminal.key_resize, |m| m.clock);
+        if let Some(motion) = &mut self.terminal.key_resize {
+            motion.current = motion.clock.between(motion.from, motion.to);
+        }
+        if let Some(swap) = &mut self.terminal.swap {
+            if swap.landing.is_some_and(|clock| clock.done()) {
+                self.terminal.swap = None;
+            } else {
+                settle(&mut swap.lift, |c| *c);
+                settle(&mut swap.hover, |c| *c);
+            }
+        }
         settle(&mut self.panels.sidebar.motion, |m| m.clock);
 
         settle(&mut self.panels.tree.motion, |m| m.clock);
@@ -635,6 +647,12 @@ impl App {
             || !self.tabs.slides.is_empty()
             || !self.tabs.closing.is_empty()
             || !self.tabs.opening.is_empty()
+            || self
+                .terminal
+                .swap
+                .as_ref()
+                .is_some_and(|s| s.lift.is_some() || s.hover.is_some() || s.landing.is_some())
+            || self.terminal.key_resize.is_some()
             || self.terminal.strip.animating()
             || self.terminal.primary.motion.is_some()
             || self.terminal.primary.grow.is_some()

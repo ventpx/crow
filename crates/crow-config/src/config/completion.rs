@@ -16,7 +16,7 @@ pub enum ConfigFile {
     User,
     /// 项目配置。
     Project,
-    /// 运行配置。
+    /// 调试配置。
     Run,
 }
 
@@ -132,11 +132,7 @@ impl ConfigFile {
         if let Some((members, skip, colon)) = cursor.object {
             let mut options = Vec::new();
             let keys = match path {
-                [] if run => &[run::CONFIGURATIONS, run::DEBUG][..],
-                [run::CONFIGURATIONS, "[]"] if run => {
-                    options.extend(run::FIELDS.iter().map(|&k| (k, Some(command_hint(k)))));
-                    &[]
-                }
+                [] if run => &[run::DEBUG][..],
                 [run::DEBUG, "[]"] if run => {
                     let fields = run::DEBUG_FIELDS.iter();
                     options.extend(fields.map(|&k| (k, Some(command_hint(k)))));
@@ -208,12 +204,6 @@ impl ConfigFile {
             return (!items.is_empty()).then_some(Completion { range, items });
         }
         let choices: &[&str] = match path {
-            [run::CONFIGURATIONS] if run => Hint::Array.choices(),
-            [run::CONFIGURATIONS, "[]"] if run => Hint::Object.choices(),
-            [run::CONFIGURATIONS, "[]", name] if run && run::FIELDS.contains(name) => {
-                command_hint(name).choices()
-            }
-            [run::CONFIGURATIONS, "[]", "args" | "env", _] if run => Hint::String.choices(),
             _ if run => return None,
             [s] if section(s).is_some() => Hint::Object.choices(),
             [name] => fields::find(top, name)?.hint.choices(),

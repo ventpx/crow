@@ -177,11 +177,7 @@ impl Notices {
                 }
         };
         let existing = self.cards.iter().position(same);
-        // 同一文本可以原地更新，但新一轮授权需要新的按钮身份和历史记录。
-        let new_request = existing.is_some_and(|i| match (&self.cards[i].action, &posted.action) {
-            _ => false,
-        });
-        if (existing.is_none() || new_request) && posted.key.is_none() && posted.life.is_some() {
+        if existing.is_none() && posted.key.is_none() && posted.life.is_some() {
             self.history.push_front(Logged {
                 id: self.next_logged,
                 kind: posted.kind,
@@ -194,11 +190,6 @@ impl Notices {
         }
         // 同一来源或内容相同：原地更新，不重新播放出现的动画。
         if let Some(i) = existing {
-            if new_request {
-                self.cards[i].id = self.next_id;
-                self.cards[i].seen = false;
-                self.next_id += 1;
-            }
             let card = &mut self.cards[i];
             card.kind = posted.kind;
             card.text = posted.text;

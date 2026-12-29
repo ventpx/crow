@@ -980,10 +980,8 @@ impl App {
             let id = doc.id;
             let edited_preview =
                 doc.history.has_changes() && self.preview_tabs().any(|tab| tab == id);
-            if closing {
-                if let Some(path) = doc.path.clone() {
-                    self.remember_closed(path, ClosedView::Text(doc.selection.head));
-                }
+            if closing && let Some(path) = doc.path.clone() {
+                self.remember_closed(path, ClosedView::Text(doc.selection.head));
             }
             if edited_preview {
                 self.queue_recent_file(index);
@@ -1056,9 +1054,7 @@ impl App {
                 continue;
             }
 
-            let caret = match view {
-                ClosedView::Text(caret) => caret,
-            };
+            let ClosedView::Text(caret) = view;
             // 读好以后再恢复光标位置。
             self.open_path_then(&path.clone(), move |app| {
                 if let Some(doc) = app.editor.active_mut()

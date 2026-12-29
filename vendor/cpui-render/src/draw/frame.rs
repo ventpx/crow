@@ -651,6 +651,20 @@ impl Frame<'_> {
         self.trim_corners(rect, radius.into().0, color, true);
     }
 
+    /// Draws a solid rounded border inside the rectangle, without tessellating a path.
+    pub fn inset_border(&mut self, rect: Rect, radius: f32, width: f32, color: Color) {
+        let area = self.area(rect);
+        let clip = self.clip(rect);
+        let argb = self.faded(color).argb();
+        self.gpu.inset_border(
+            gpu_rect(area),
+            gpu_rect(clip),
+            radius * self.scale,
+            width * self.scale,
+            argb,
+        );
+    }
+
     fn trim_corners(&mut self, rect: Rect, radii: [f32; 4], color: Color, surface: bool) {
         let color = self.faded(color);
         if rect.w <= 0.0 || rect.h <= 0.0 || color.a <= 0.0 {

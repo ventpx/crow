@@ -308,7 +308,7 @@ impl App {
     }
 
     /// 从磁盘重新加载：重新扫描打开的目录和附加的目录，按磁盘核对全部已打开的文档（外部改过的
-    /// 重新读取，有未保存修改的提示冲突），刷新 `⌘P` 的文件表、全局搜索结果、运行配置和 Git
+    /// 重新读取，有未保存修改的提示冲突），刷新 `⌘P` 的文件表、全局搜索结果、调试配置和 Git
     /// 状态；中断的监视重新启动。
     ///
     /// 与监视报告丢失通知时的处理相同，用于补上监视漏掉的变化；读取在后台进行，不重建窗口。
@@ -367,7 +367,7 @@ impl App {
             }
         }
 
-        self.run_configs_changed(changes.rescan, &changes.paths);
+        self.debug_configs_changed(changes.rescan, &changes.paths);
         if self.lsp_enabled() {
             self.lsp_projects_changed(changes.rescan, &changes.paths);
         }

@@ -80,7 +80,7 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::DeleteTheme => t!("menu-delete-theme"),
         MenuCommand::CloseAll => t!("cmd-close-all-tabs"),
         MenuCommand::RevealInTree => t!("menu-reveal-in-tree"),
-        MenuCommand::RunEdit => t!("cmd-edit-run-configurations"),
+        MenuCommand::DebugEdit => t!("cmd-edit-debug-configurations"),
         MenuCommand::LspStart => t!("cmd-lsp-start"),
         MenuCommand::LspStop => t!("cmd-lsp-stop"),
         MenuCommand::LspRestart => t!("cmd-lsp-restart"),
@@ -105,7 +105,6 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         | MenuCommand::ShowTab(_)
         | MenuCommand::CompareWithTab(_)
         | MenuCommand::LatexProblem(_)
-        | MenuCommand::RunSelect(_)
         | MenuCommand::DebugSelect(_)
         | MenuCommand::NewTerminalShell(_)
         | MenuCommand::NewEditorTerminalShell(_)

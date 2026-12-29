@@ -253,7 +253,7 @@ impl App {
                 } else {
                     self.cancel_completion_refresh();
                 }
-                if edited {}
+
                 self.show_completion_rows(cursor);
                 if (refresh || need_lsp) && !keep_lsp {
                     let kind = match need_lsp {

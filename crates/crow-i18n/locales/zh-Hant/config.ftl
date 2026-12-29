@@ -21,18 +21,13 @@ config-custom-theme-root-not-object = 主題檔案的頂層應為物件，已忽
 config-custom-theme-unknown-base = base 中的內建主題「{ $value }」不存在，已忽略
 config-custom-theme-invalid-color = { $name } 應為 #RRGGBB 或 #RGB 格式的顏色，已忽略
 
-## 執行設定（.crow/run.json）。
+## 偵錯設定（.crow/run.json）。
 
 config-run-read-failed = 無法讀取（{ $error }），已忽略
 config-run-unsupported-key = 不支援欄位 { $key }，已忽略
 config-run-duplicate-name = 設定名「{ $name }」重複，已忽略後一項
-config-run-depends-order-invalid = dependsOrder 的值只能是 parallel 或 sequence，已忽略
-config-run-unknown-dependency = dependsOn 引用的配置「{ $name }」不存在
-config-run-dependency-cycle = dependsOn 存在迴圈依賴：{ $cycle }
-config-run-template-note = 每項需要 name 和 command（或 dependsOn）；args、cwd、env、dependsOrder 為可選項。
 
 ## 各項設定的值不符合要求時。
-config-debug-template-note = 每項偵錯設定都需要 name 和 type。移除行首的斜線即可使用這個範例。
 config-debug-draft-build = <建置含偵錯資訊的程式所用的命令>
 config-debug-draft-program = <建置後的程式路徑>
 config-debug-draft-invalid = .crow/run.json 的內容有誤，請修正後再試

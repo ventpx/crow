@@ -45,7 +45,6 @@ use crow_theme::SCROLLBAR_HIT;
 ///   面板、提交视图。
 pub(in crate::view) fn draw_sidebar(app: &mut App, frame: &mut Frame<'_>) {
     panel::draw_view_tabs(app, frame);
-    if app.panels.sidebar.view != SidebarView::Files {}
 
     if app.panels.sidebar.view == SidebarView::Search {
         let right = if app.editor.workspace.is_some() {
@@ -650,20 +649,29 @@ fn draw_tree_entry(
     // 名称放不下时，底色一直铺到侧栏边缘、右侧不留圆角，看起来像被侧栏边缘截断；
     // 鼠标移上去时在编辑区上方继续绘制完整名称（见 `draw_tree_overflow`）。
     let label_x = tree_label_x(row, entry.depth, shift);
-    let label = entry.label();
     // 合并显示的一行放不下时折叠中间的各级；鼠标在这一行上时展开完整路径，任意一级都点得到。
     let room = name_limit(app, entry) - label_x;
     let folded = chain_folded(app, frame, entry, room);
-    let full = label_width(app, frame, entry);
+    let full = match &folded {
+        Some((_, width)) if !expand => *width,
+        _ => label_width(app, frame, entry),
+    };
     // 悬停和收回时名字的内容、宽度都缓动；放不下的普通名字收回到侧栏边缘。
-    let shown: Vec<Cow<'_, str>> = match &folded {
-        Some((parts, _)) if !expand => parts.iter().map(|&part| part_name(entry, part)).collect(),
-        Some(_) => entry
-            .chain()
-            .iter()
-            .map(|p| crow_editor::segment_name(p))
-            .collect(),
-        None => vec![Cow::Borrowed(entry.name.as_str())],
+    let single = [Cow::Borrowed(entry.name.as_str())];
+    let chain: Vec<_>;
+    let shown = if let Some((parts, _)) = &folded {
+        chain = if expand {
+            entry
+                .chain()
+                .iter()
+                .map(|p| crow_editor::segment_name(p))
+                .collect()
+        } else {
+            parts.iter().map(|&part| part_name(entry, part)).collect()
+        };
+        chain.as_slice()
+    } else {
+        &single
     };
     let target = match &folded {
         Some((_, width)) if !expand => *width,
@@ -679,7 +687,7 @@ fn draw_tree_entry(
         .panels
         .tree
         .labels
-        .sync(label_key(entry), cause, &shown, target);
+        .sync(label_key(entry), cause, shown, target);
     let label_end = match &folded {
         None if !expand => label_x + full,
         _ => label_x + view.width,
@@ -778,7 +786,7 @@ fn draw_tree_entry(
         } else {
             color.alpha(color.a * view.alpha)
         };
-        ui_text(frame, app, label_x, row, &label, shown, text_clip);
+        ui_text(frame, app, label_x, row, &entry.name, shown, text_clip);
     } else {
         let style = (color, selected);
         let parts = folded

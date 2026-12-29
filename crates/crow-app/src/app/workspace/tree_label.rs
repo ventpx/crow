@@ -179,34 +179,41 @@ impl<K: Hash + Eq + Clone> TreeLabels<K> {
             row.parts.len() == parts.len() && row.parts.iter().zip(parts).all(|(a, b)| a == b)
         };
         let mut rows = self.rows.borrow_mut();
-        if !rows.contains_key(key) {
-            rows.insert(
-                key.to_owned(),
-                Label {
-                    parts: parts.iter().map(|p| p.clone().into_owned()).collect(),
-                    width,
-                    cause,
-                    motion: None,
-                    frame: self.frame,
-                },
-            );
-        }
-        let row = rows.get_mut(key).expect("刚刚插入");
+        let Some(row) = rows.get_mut(key) else {
+            let row = Label {
+                parts: parts.iter().map(|p| p.clone().into_owned()).collect(),
+                width,
+                cause,
+                motion: None,
+                frame: self.frame,
+            };
+            let view = row.view();
+            rows.insert(key.to_owned(), row);
+            return view;
+        };
         row.frame = self.frame;
         if !animate {
             row.motion = None;
         }
         let caused = row.cause != cause;
         row.cause = cause;
-        if !same(row) || (row.width - width).abs() >= STILL {
-            let current = row.view().width;
-            let from = std::mem::replace(
-                &mut row.parts,
-                parts.iter().map(|p| p.clone().into_owned()).collect(),
-            );
+        let changed = !same(row);
+        if changed || (row.width - width).abs() >= STILL {
+            let motion = caused && self.animate && animate;
+            let current = if motion { row.view().width } else { row.width };
+            let from = if changed {
+                std::mem::replace(
+                    &mut row.parts,
+                    parts.iter().map(|p| p.clone().into_owned()).collect(),
+                )
+            } else if motion {
+                row.parts.clone()
+            } else {
+                Vec::new()
+            };
             row.width = width;
             if caused {
-                row.motion = (self.animate && animate).then(|| Motion {
+                row.motion = motion.then(|| Motion {
                     from,
                     from_width: current,
                     clock: self.clock(),

@@ -113,7 +113,7 @@ impl App {
                 kind.is_some() && kind == panel.shown
             });
             let shown = saved.or(spare);
-            if dock == Dock::Primary {}
+
             match shown {
                 Some(AuxTab::Outline) => self.panels.outline.in_panel = true,
                 Some(AuxTab::Debug) => self.debug.panel.in_panel = true,

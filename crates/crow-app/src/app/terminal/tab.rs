@@ -190,7 +190,7 @@ pub(crate) struct TermTab {
     remote_label: String,
     /// 标签运行的配置；普通的 shell 标签为 `None`。
     pub run: Option<crate::app::terminal::run::RunEntry>,
-    /// 程序退出后重新运行配置。
+    /// 程序退出后重新临时命令。
     pub rerun: bool,
     /// 程序是用户停止的，不是自己退出的。
     pub stopped: bool,
@@ -312,6 +312,15 @@ impl TermTab {
         let mut all: Vec<&TermTab> = self.split.iter().flat_map(|s| &s.others).collect();
         all.insert(self.pane_at().min(all.len()), self);
         all
+    }
+
+    /// 按布局下标直接取窗格，拖动命中测试无需创建排列列表。
+    pub(crate) fn pane_by_index(&self, index: usize) -> Option<&TermTab> {
+        if index == self.pane_at() {
+            return Some(self);
+        }
+        let split = self.split.as_ref()?;
+        split.others.get(index - usize::from(index > split.at))
     }
 
     /// shell 在该标签中的排列位置，即 `split_order` 中的下标。

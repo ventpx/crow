@@ -172,14 +172,28 @@ impl PaneLayout {
             .any(|(_, node)| node.resize(index, fraction, dock_column))
     }
 
-    fn place(&self, body: Rect, dock_column: bool, out: &mut PaneGeometry) {
+    fn place(
+        &self,
+        body: Rect,
+        dock_column: bool,
+        motion: Option<(usize, f32)>,
+        out: &mut PaneGeometry,
+    ) {
         match self {
             Self::Pane(_) => out.bodies.push(body),
             Self::Split { axis, .. } => {
                 let column = axis.map_or(dock_column, |a| a == Axis::Column);
                 let mut children = Vec::new();
                 self.line(dock_column, &mut children);
-                let shares: Vec<_> = children.iter().map(|(share, _)| *share).collect();
+                let mut shares: Vec<_> = children.iter().map(|(share, _)| *share).collect();
+                if let Some((index, fraction)) = motion
+                    && let Some(i) = index.checked_sub(out.dividers.len())
+                    && i + 1 < shares.len()
+                {
+                    let total = shares[i] + shares[i + 1];
+                    shares[i] = total * fraction;
+                    shares[i + 1] = total - shares[i];
+                }
                 let parts = groups::group_cards(body, &shares, column);
                 for pair in parts.windows(2) {
                     let (left, right) = (pair[0], pair[1]);
@@ -204,17 +218,22 @@ impl PaneLayout {
                     });
                 }
                 for ((_, child), part) in children.iter().zip(parts) {
-                    child.place(part, dock_column, out);
+                    child.place(part, dock_column, motion, out);
                 }
             }
         }
     }
 
-    pub(super) fn geometry(&self, card: Rect, dock_column: bool) -> PaneGeometry {
+    pub(super) fn geometry(
+        &self,
+        card: Rect,
+        dock_column: bool,
+        motion: Option<(usize, f32)>,
+    ) -> PaneGeometry {
         let header = header_height(card);
         let body = Rect::new(card.x, card.y + header, card.w, (card.h - header).max(0.0));
         let mut out = PaneGeometry::default();
-        self.place(body, dock_column, &mut out);
+        self.place(body, dock_column, motion, &mut out);
         out
     }
 }
@@ -253,7 +272,7 @@ mod tests {
     fn aligned_splits_share_evenly_and_default_splits_follow_the_dock() {
         let sizes = |layout: &PaneLayout, dock_column| -> Vec<_> {
             let card = Rect::new(0.0, 500.0, 302.0, 201.0 + HEADER);
-            let bodies = layout.geometry(card, dock_column).bodies;
+            let bodies = layout.geometry(card, dock_column, None).bodies;
             bodies.iter().map(|body| (body.w, body.h)).collect()
         };
         let mut layout = PaneLayout::Pane(1);

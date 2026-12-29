@@ -185,8 +185,6 @@ pub(crate) const ECLIPSE: &[PresetRow] = &[
     row(RevealActiveInTree, Global, &["alt+cmd+w"], &["shift+alt+w"]),
     row(Paste, Global, &["cmd+v"], &["ctrl+v", "shift+insert"]),
     row(Quit, Global, &["cmd+q"], &[]),
-    row(RunConfiguration, Global, &["cmd+f11"], &["ctrl+f11"]),
-    row(StopConfiguration, Global, &["cmd+f2"], &["ctrl+f2"]),
     row(IncreaseFontSize, Global, &["cmd+="], &["ctrl+="]),
     row(DecreaseFontSize, Global, &["cmd+-"], &["ctrl+-"]),
     row(

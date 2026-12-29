@@ -23,6 +23,13 @@ impl App {
     /// 处理鼠标移动到窗口坐标 (`x`, `y`)（逻辑像素）：更新悬停、指针样式和进行中的拖动。
     pub(in crate::app) fn on_mouse_move(&mut self, x: f32, y: f32) {
         let (old_x, old_y) = self.pointer.mouse;
+        if matches!(self.pointer.drag, Drag::TerminalSwap { .. }) {
+            if (old_x, old_y) != (x, y) {
+                self.pointer.mouse = (x, y);
+                self.drag_terminal_swap(x, y);
+            }
+            return;
+        }
         let hint = self.shortcut_hint_pointer(x, y);
         if hint.is_some() || self.shortcut_hint_pointer(old_x, old_y).is_some() {
             self.request_redraw();
@@ -214,7 +221,6 @@ impl App {
                 self.resize_search_dialog((x, y), edge, (from, rect));
             }
             Drag::Picture { at } => self.drag_picture(x, y, at),
-            Drag::TerminalSwap { .. } => self.drag_terminal_swap(x, y),
             Drag::TerminalSelect | Drag::TerminalMouse(_) => self.terminal_mouse_drag(x, y),
             Drag::None if self.terminal_group_focused_at(x, y) => self.terminal_mouse_hover(x, y),
             Drag::Select { by_word, origin } => self.drag_select(x, y, by_word, origin),
@@ -674,7 +680,7 @@ impl App {
                 self.request_redraw();
             }
             // 设置卡片在上面设置浮层打开时的分支中拖动；浮层已关闭时不再处理。
-            Drag::None | Drag::SettingsCard { .. } => {}
+            Drag::None | Drag::SettingsCard { .. } | Drag::TerminalSwap { .. } => {}
         }
     }
 

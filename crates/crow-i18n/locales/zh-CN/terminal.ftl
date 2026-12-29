@@ -90,18 +90,10 @@ terminal-upload-elsewhere = 已传到远端主机：{ $path }
 terminal-image-paste-failed = 无法粘贴剪贴板中的图片：{ $error }
 terminal-image-saved-elsewhere = 剪贴板中的图片已存为：{ $path }
 
-## 运行配置。
+## 终端命令。
 
 terminal-shell-select = 选择 Shell
-terminal-run-select = 选择运行配置
 terminal-run-again = 重新运行
-terminal-run-confirm = 要运行「{ $name }」吗？
-terminal-run-confirm-detail = 此命令来自项目的 .crow/run.json，将以当前用户的权限执行。请仅在信任此项目时运行。
-terminal-run-confirm-detected = 此命令由 crow 根据项目文件生成，将执行项目中的代码。请仅在信任此项目时运行。
-terminal-run-confirm-command = 命令：{ $command }
-terminal-run-confirm-cwd = 工作目录：{ $cwd }
-terminal-run-confirm-env = 环境变量：{ $variable }
-terminal-run-confirm-action = 运行
 terminal-python-confirm = 要为终端加载此项目的 Python 环境吗？
 terminal-python-confirm-detail = 环境位于 { $path }。加载后，其中的程序会先于系统中的同名命令运行。请仅在信任此项目时加载。
 terminal-python-confirm-action = 加载
@@ -112,12 +104,10 @@ terminal-python-none = 无匹配的解释器
 terminal-python-auto = 自动选择
 terminal-python-auto-detail = 项目的虚拟环境、uv 或 Poetry，否则为系统的解释器
 terminal-python-chosen = Python 解释器：{ $name }
-terminal-run-create-failed = 无法创建运行配置：{ $error }
-terminal-run-add = 添加运行配置
+debug-create-failed = 无法创建调试配置：{ $error }
 terminal-run-stopped = 已停止
 terminal-run-finished = 已完成
 terminal-run-failed = 「{ $name }」运行失败（退出码 { $code }）
 terminal-run-file-unsupported = 无法在终端中运行「{ $name }」：不支持此类文件
-terminal-run-menu-running = 运行中 · { $command }
 terminal-split-group = { $count } 个终端
 terminal-git-editor-new-only = 已打开的终端仍使用原来的 git 编辑器

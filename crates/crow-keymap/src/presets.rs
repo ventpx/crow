@@ -164,6 +164,18 @@ pub(super) const COMMON: &[PresetRow] = &[
     row(ShowPreviewSplit, Editor, &["alt+cmd+2"], &["shift+alt+2"]),
     row(ShowPreviewOnly, Editor, &["alt+cmd+3"], &["shift+alt+3"]),
     row(NewTerminal, Terminal, &["cmd+t"], &["ctrl+shift+t"]),
+    row(
+        SplitTerminalDown,
+        Terminal,
+        &["ctrl+shift+-"],
+        &["ctrl+shift+-"],
+    ),
+    row(
+        SplitTerminalRight,
+        Terminal,
+        &["ctrl+shift+\\"],
+        &["ctrl+shift+\\"],
+    ),
     row(CloseTerminal, Terminal, &["cmd+w"], &["ctrl+shift+w"]),
     row(FindInTerminal, Terminal, &["cmd+f"], &["ctrl+shift+f"]),
     row(
@@ -624,10 +636,8 @@ pub(super) const IDEA: &[PresetRow] = &[
     row(FocusTerminal8, Terminal, &["cmd+8"], &[]),
     row(FocusTerminal9, Everywhere, &["ctrl+9"], &["ctrl+shift+9"]),
     row(FocusTerminal9, Terminal, &["cmd+9"], &[]),
-    row(RunConfiguration, Global, &["ctrl+r"], &["shift+f10"]),
     // 调试的命令只在调试期间可用，其余时候同一个键执行后面的命令。
     row(StopDebugging, Global, &["cmd+f2"], &["ctrl+f2"]),
-    row(StopConfiguration, Global, &["cmd+f2"], &["ctrl+f2"]),
     row(
         StartDebugging,
         Global,
@@ -1041,7 +1051,6 @@ pub(super) const VSCODE: &[PresetRow] = &[
     ),
     // 调试的命令只在调试期间可用，其余时候同一个键执行后面的命令。
     row(StopDebugging, Global, &["shift+f5"], &["shift+f5"]),
-    row(StopConfiguration, Global, &["shift+f5"], &["shift+f5"]),
     row(StartDebugging, Global, &["f5"], &["f5"]),
     row(
         RestartDebugging,
@@ -1072,7 +1081,6 @@ pub(super) const VSCODE: &[PresetRow] = &[
     row(ResetZoom, Everywhere, &["cmd+numpad0"], &["ctrl+numpad0"]),
     // Windows、Linux 上的全屏；macOS 上的 ⌃⌘F 见 `COMMON`。
     row(ToggleFullScreen, Global, &[], &["f11"]),
-    row(RunConfiguration, Global, &["ctrl+f5"], &["ctrl+f5"]),
     row(SendHttpRequest, Editor, &["alt+cmd+r"], &["ctrl+alt+r"]),
     // macOS 上与系统文本框相同的 `⌃` 字母键。
     row(CursorLineStart, Editor, &["ctrl+a", "ctrl+shift+a"], &[]),

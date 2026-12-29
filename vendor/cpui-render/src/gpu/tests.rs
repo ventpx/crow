@@ -1,6 +1,24 @@
 use super::{Canvas, Scene};
 
 #[test]
+fn thin_pane_border_limits_coverage_to_edges_and_corners() {
+    let mut scene = Scene::default();
+    let area = [0, 0, 1280, 800];
+    scene.set_target((1280, 800));
+    scene.inset_border(area, area, 20.0, 2.0, 0xffff_ffff);
+    let pixels: u32 = scene
+        .draws()
+        .iter()
+        .map(|draw| {
+            let [l, t, r, b] =
+                Scene::visible_bounds(std::slice::from_ref(draw), 1280, 800).unwrap();
+            (r - l) * (b - t)
+        })
+        .sum();
+    assert_eq!(pixels, 4 * 20 * 20 + 2 * 2 * (1240 + 760));
+}
+
+#[test]
 fn queued_frames_preserve_capture_order_after_upload_slots_wrap() {
     const FRAMES: u32 = 8;
     const WIDTH: u32 = 48;
@@ -25,9 +43,17 @@ fn queued_frames_preserve_capture_order_after_upload_slots_wrap() {
         let base = 0xff00_ff00 + index;
         let foreground = 0xff00_0040 + index;
         scene.clear(base);
+        let crop = [27, 22, 30, 25];
+        let marker = 0xffab_4500 + index;
+        scene.rect(crop, all, marker, [0.0; 4]);
         let (_, capture) = scene.capture(restored).unwrap();
         scene.rect(covered, all, foreground, [0.0; 4]);
         scene.restore(&capture, 0);
+        let thumbnail = [31, 21, 34, 24];
+        scene.preview(&capture, crop, thumbnail, all, 0.0, 1.0);
+        let scaled = [5, 2, 14, 8];
+        scene.preview(&capture, crop, scaled, all, 0.0, 1.0);
+        assert_eq!(scene.captures().len(), 1);
         let mut encoder = device.create_command_encoder(&Default::default());
         assert!(canvas.encode_with_queue(&scene, &device, &queue, &mut encoder));
         let bytes = canvas.pixels().size();
@@ -43,11 +69,15 @@ fn queued_frames_preserve_capture_order_after_upload_slots_wrap() {
             |[x0, y0, x1, y1]: [i32; 4], x, y| (x0..x1).contains(&x) && (y0..y1).contains(&y);
         for y in 0..HEIGHT as i32 {
             for x in 0..WIDTH as i32 {
-                expected.push(if includes(covered, x, y) && !includes(restored, x, y) {
-                    foreground
-                } else {
-                    base
-                });
+                expected.push(
+                    if includes(crop, x, y) || includes(thumbnail, x, y) || includes(scaled, x, y) {
+                        marker
+                    } else if includes(covered, x, y) && !includes(restored, x, y) {
+                        foreground
+                    } else {
+                        base
+                    },
+                );
             }
         }
     }
@@ -282,6 +312,12 @@ fn direct_surface_composition_matches_packed_pixels_in_both_texture_orders() {
     let (device, queue) = crow_gpu_platform::offscreen_device().unwrap();
     let canvas = Canvas::new(&device, WIDTH, HEIGHT).unwrap();
     let mut scene = Scene::default();
+    scene.set_target((WIDTH, HEIGHT));
+    scene.clear(0xffde_8042);
+    let (_, retained) = scene.capture([2, 3, 20, 15]).unwrap();
+    let mut seed = device.create_command_encoder(&Default::default());
+    assert!(canvas.encode(&scene, &device, &mut seed));
+    queue.submit([seed.finish()]);
     scene.clear(0xff23_3072);
     let all = [0, 0, WIDTH as i32, HEIGHT as i32];
     scene.rect([0, 0, 31, 27], all, 0xff16_aa1a, [0.0; 4]);
@@ -307,6 +343,7 @@ fn direct_surface_composition_matches_packed_pixels_in_both_texture_orders() {
         ],
         false,
     );
+    scene.preview(&retained, retained.area, [38, 22, 47, 28], all, 1.0, 0.9);
     assert!(scene.can_render_direct());
     let bytes = canvas.pixels().size();
     let readback = device.create_buffer(&wgpu::BufferDescriptor {
@@ -388,8 +425,37 @@ fn direct_surface_composition_matches_packed_pixels_in_both_texture_orders() {
     }
 
     scene.set_target((WIDTH, HEIGHT));
-    scene.capture([0, 0, 4, 4]).unwrap();
+    let (_, retained) = scene.capture([0, 0, 4, 4]).unwrap();
     assert!(!scene.can_render_direct());
+    scene.clear(0xff00_0000);
+    scene.preview(
+        &retained,
+        retained.area,
+        [0, 0, 2, 2],
+        [0, 0, 2, 2],
+        0.0,
+        1.0,
+    );
+    assert!(scene.can_render_direct());
+    assert!(scene.can_reuse_frame());
+    use super::scene::damage::{History, Update};
+    let mut history = History::default();
+    let size = (WIDTH, HEIGHT);
+    assert_eq!(history.plan(&scene, size), Update::Full);
+    history.submitted(Update::Full);
+    assert_eq!(history.plan(&scene, size), Update::Seed);
+    history.submitted(Update::Seed);
+    assert!(history.unchanged(&scene, size));
+    scene.clear(0xff00_0000);
+    scene.preview(&retained, retained.area, [1, 0, 3, 2], all, 0.0, 1.0);
+    let patch = history.plan(&scene, size);
+    assert_eq!(patch.pixels(size), 6);
+    history.submitted(patch);
+    let (_, other) = scene.capture(retained.area).unwrap();
+    scene.clear(0xff00_0000);
+    scene.preview(&other, other.area, [1, 0, 3, 2], all, 0.0, 1.0);
+    assert!(!history.unchanged(&scene, size));
+    assert_eq!(history.plan(&scene, size), Update::Full);
 }
 
 #[test]

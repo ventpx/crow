@@ -146,7 +146,6 @@ impl App {
 
     /// 打开面板 `dock`，换到放辅助标签的第一栏（没有栏时建一个空栏），其中选中的停靠页面换下。
     pub(in crate::app) fn reveal_aux_panel(&mut self, dock: Dock) {
-        if dock == Dock::Primary {}
         self.reveal_terminal_dock(dock);
         let group = self.ensure_terminal_dock_group(dock);
         self.focus_terminal_group(group);

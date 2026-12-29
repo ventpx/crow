@@ -503,16 +503,10 @@ pub enum Action {
     ToggleOtherTerminalPanel,
     /// 启用终端模块；模块关闭时列出，使内置终端可以从命令面板找到。
     EnableTerminal,
-    /// 运行当前选中的配置；运行中时重新运行。
-    RunConfiguration,
     /// 在终端中运行当前标签的文件（见 `App::run_active_file`）。
     RunCurrentFile,
     /// 选择运行按钮和新建的终端使用的 Python 解释器（见 `App::open_python_picker`）。
     SelectPythonInterpreter,
-    /// 停止当前选中的配置。
-    StopConfiguration,
-    /// 打开运行配置文件。
-    EditRunConfigurations,
     /// 开始调试，程序停下时继续运行（见 `App::start_debugging`）。
     StartDebugging,
     /// 结束调试。

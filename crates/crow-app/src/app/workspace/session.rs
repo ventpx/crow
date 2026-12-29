@@ -410,7 +410,7 @@ impl App {
         self.disk.restoring.is_some()
     }
 
-    /// 后台读好了恢复标签要用的内容：恢复该目录上次的标签、终端和运行配置。期间换了目录时丢弃。
+    /// 后台读好了恢复标签要用的内容：恢复该目录上次的标签、终端和调试配置。期间换了目录时丢弃。
     ///
     /// 期间打开的文件仍是当前标签，不被现场里当时的当前标签取代。
     pub(in crate::app) fn poll_prepared_tabs(&mut self) {
@@ -453,11 +453,7 @@ impl App {
         self.terminal.other.motion = None;
         (self.panels.outline).restore(session.as_ref().is_some_and(|s| s.outline_open));
         self.restore_aux_session(session.as_ref().and_then(|s| s.aux.as_ref()));
-        let run = session
-            .as_ref()
-            .map(|s| (s.run.clone(), s.run_folder.clone()));
-        let (run, folder) = run.unwrap_or_default();
-        self.switch_run_configs(run, folder);
+        self.switch_debug_configs();
 
         self.relayout();
         self.clamp_scroll();
@@ -771,7 +767,6 @@ impl App {
 
         let terminal = self.terminal_session_with_tabs(&slots);
         let aux = self.aux_session();
-        let (run, run_folder) = self.session_run();
         let workspace = self.editor.workspace.as_ref();
         // 第 0 项是打开的目录。
         let mut folders = workspace.map_or_else(Vec::new, |ws| ws.listed_folders().split_off(1));
@@ -842,8 +837,6 @@ impl App {
                 outline,
                 folds,
                 terminal,
-                run,
-                run_folder,
                 python,
                 folders,
                 name,

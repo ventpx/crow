@@ -771,9 +771,9 @@ impl App {
 
             MenuTarget::DebugConfigs => match command {
                 MenuCommand::DebugSelect(i) => self.select_debug_entry(i),
-                MenuCommand::RunEdit => {
+                MenuCommand::DebugEdit => {
                     if let Some(folder) = self.debug_config_folder() {
-                        self.edit_run_configs_in(folder);
+                        self.edit_debug_configs_in(folder);
                     }
                 }
                 _ => {}
@@ -783,11 +783,6 @@ impl App {
                     self.set_clipboard(value, false);
                 }
             }
-            MenuTarget::RunConfigs => match command {
-                MenuCommand::RunSelect(i) => self.select_run_config(i),
-                MenuCommand::RunEdit => self.edit_run_configs(),
-                _ => {}
-            },
             MenuTarget::SearchHistory(global) => match command {
                 MenuCommand::PickSearchHistory(i) => self.pick_search_history(global, i),
                 MenuCommand::ClearSearchHistory => self.clear_search_history(),

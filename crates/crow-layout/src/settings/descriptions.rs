@@ -107,6 +107,7 @@ impl Setting {
             Setting::OpenFolderInNewWindow => Some(t!("settings-open-folder-in-new-window-desc")),
             Setting::OpenFilesInNewWindow => Some(t!("settings-open-files-in-new-window-desc")),
             Setting::Animations => Some(t!("settings-animations-desc")),
+            Setting::TerminalSplitCards => Some(t!("settings-terminal-split-cards-desc")),
             Setting::TerminalSplitHighlight => Some(t!("settings-terminal-split-highlight-desc")),
             Setting::SmoothScrolling => Some(t!("settings-smooth-scrolling-desc")),
             Setting::FastScrollMultiplier => Some(t!("settings-fast-scroll-multiplier-desc")),

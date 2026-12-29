@@ -150,10 +150,13 @@ impl App {
     ///
     /// 轨道是内容区域加右边的留白；内容按显示行算，最新的一屏在最下面。
     pub(crate) fn terminal_scrollbar(&self) -> Option<(Rect, f32, f32)> {
+        let card = self.terminal_content_card();
+        self.terminal_scrollbar_in(card, self.terminal_grid_view(card).1)
+    }
+
+    pub(crate) fn terminal_scrollbar_in(&self, card: Rect, view: Rect) -> Option<(Rect, f32, f32)> {
         let tab = self.terminal.tab()?;
         let lh = self.fonts.terminal_line_height;
-        let card = self.terminal_content_card();
-        let view = self.terminal_view();
         let track = Rect::new(view.x, view.y, card.right() - view.x, view.h);
         let (position, limit) = tab.scroll_position();
         let max = limit as f32 * lh;

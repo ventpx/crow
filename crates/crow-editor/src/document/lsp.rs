@@ -99,20 +99,6 @@ impl Drop for Subscription {
     }
 }
 
-/// 仅在移动范围内仍有活动订阅时读取远端目标的文件标识。
-pub(crate) fn followed_under(path: &Path) -> bool {
-    use std::ops::Bound::{Included, Unbounded};
-    let Some(paths) = REMOTE.get() else {
-        return false;
-    };
-    paths
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .range::<Path, _>((Included(path), Unbounded))
-        .take_while(|(file, _)| file.starts_with(path))
-        .any(|(_, owners)| owners.iter().any(|owner| owner.strong_count() != 0))
-}
-
 impl Link {
     fn live(&self) -> bool {
         self.owner

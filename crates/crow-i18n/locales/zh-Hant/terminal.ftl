@@ -90,18 +90,10 @@ terminal-upload-elsewhere = 已傳到遠端主機：{ $path }
 terminal-image-paste-failed = 無法貼上剪貼簿中的圖片：{ $error }
 terminal-image-saved-elsewhere = 剪貼簿中的圖片已存為：{ $path }
 
-## 執行設定。
+## 終端命令。
 
 terminal-shell-select = 選擇 Shell
-terminal-run-select = 選擇執行設定
 terminal-run-again = 重新執行
-terminal-run-confirm = 要執行「{ $name }」嗎？
-terminal-run-confirm-detail = 此命令來自專案的 .crow/run.json，將以目前使用者的許可權執行。請僅在信任此專案時執行。
-terminal-run-confirm-detected = 此命令由 crow 根據專案檔案生成，將執行專案中的程式碼。請僅在信任此專案時執行。
-terminal-run-confirm-command = 命令：{ $command }
-terminal-run-confirm-cwd = 工作目錄：{ $cwd }
-terminal-run-confirm-env = 環境變數：{ $variable }
-terminal-run-confirm-action = 執行
 terminal-python-confirm = 要為終端機載入此專案的 Python 環境嗎？
 terminal-python-confirm-detail = 環境位於 { $path }。載入後，其中的程式會先於系統中的同名命令執行。請僅在信任此專案時載入。
 terminal-python-confirm-action = 載入
@@ -112,12 +104,10 @@ terminal-python-none = 無匹配的直譯器
 terminal-python-auto = 自動選擇
 terminal-python-auto-detail = 專案的虛擬環境、uv 或 Poetry，否則為系統的直譯器
 terminal-python-chosen = Python 直譯器：{ $name }
-terminal-run-create-failed = 無法建立執行設定：{ $error }
-terminal-run-add = 新增執行設定
+debug-create-failed = 無法建立偵錯設定：{ $error }
 terminal-run-stopped = 已停止
 terminal-run-finished = 已完成
 terminal-run-failed = 「{ $name }」執行失敗（結束代碼 { $code }）
 terminal-run-file-unsupported = 無法在終端機中執行「{ $name }」：不支援此類檔案
-terminal-run-menu-running = 執行中 · { $command }
 terminal-split-group = { $count } 個終端機
 terminal-git-editor-new-only = 已開啟的終端機仍使用原來的 git 編輯器

@@ -1216,7 +1216,8 @@ pub fn rename_at(
         ));
     }
 
-    let resolve = crate::document::lsp::followed_under(path);
+    // 未连接语言服务器的文档也需要更新符号链接背后的真实路径。
+    let resolve = crow_backend::is_remote(path);
     if case_only {
         rename_case(path, target, resolve)
     } else {
@@ -1255,7 +1256,8 @@ pub fn move_at(root: &Path, path: &Path, dir: &Path) -> io::Result<crow_backend:
         return Err(io::Error::new(io::ErrorKind::AlreadyExists, message));
     }
 
-    let resolve = crate::document::lsp::followed_under(path);
+    // 未连接语言服务器的文档也需要更新符号链接背后的真实路径。
+    let resolve = crow_backend::is_remote(path);
     crow_backend::fs::Destination::rename(path, target, resolve)
 }
 

@@ -22,6 +22,54 @@ impl Scene {
         });
     }
 
+    pub(crate) fn inset_border(
+        &mut self,
+        area: PixelRect,
+        clip: PixelRect,
+        radius: f32,
+        width: f32,
+        argb: u32,
+    ) {
+        let [l, t, r, b] = area;
+        if r <= l || b <= t || width <= 0.0 {
+            return;
+        }
+        let radius = clamp_radius(area, radius);
+        // Only corners need the full radius. Keep long edges as thin as the
+        // stroke so resizing a pane invalidates fewer pixels on the canvas.
+        let edge = width.ceil() as i32;
+        let n = (radius.ceil() as i32).max(edge);
+        let top = (t + n).min(b);
+        let bottom = (b - n).max(top);
+        let left = (l + n).min(r);
+        let right = (r - n).max(left);
+        for [x0, y0, x1, y1] in [
+            [l, t, left, top],
+            [right, t, r, top],
+            [l, bottom, left, b],
+            [right, bottom, r, b],
+            [left, t, right, (t + edge).min(top)],
+            [left, (b - edge).max(bottom), right, b],
+            [l, top, (l + edge).min(left), bottom],
+            [(r - edge).max(right), top, r, bottom],
+        ] {
+            let visible = [
+                x0.max(clip[0]),
+                y0.max(clip[1]),
+                x1.min(clip[2]),
+                y1.min(clip[3]),
+            ];
+            if visible[0] < visible[2] && visible[1] < visible[3] {
+                self.draws.push(Draw {
+                    area,
+                    clip: visible,
+                    operation: [argb, 17, 0, 0],
+                    settings: [radius, width, 0.0, 0.0],
+                });
+            }
+        }
+    }
+
     pub(crate) fn trim(&mut self, area: PixelRect, clip: PixelRect, argb: u32, radii: [f32; 4]) {
         let radii = radii.map(|r| clamp_radius(area, r));
         let radius = radii.into_iter().fold(0.0, f32::max);

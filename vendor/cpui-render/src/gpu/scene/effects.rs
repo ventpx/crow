@@ -7,7 +7,7 @@ use super::{Draw, PixelRect, Scene};
 #[derive(Clone)]
 pub(crate) struct CapturedPixels {
     pub(in crate::gpu) area: PixelRect,
-    storage: Arc<OnceLock<(wgpu::Device, wgpu::Buffer)>>,
+    pub(super) storage: Arc<OnceLock<(wgpu::Device, wgpu::Buffer)>>,
 }
 
 impl CapturedPixels {
@@ -26,7 +26,9 @@ impl CapturedPixels {
             let buffer = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("CPUI retained capture"),
                 size: u64::from(self.words()) * 4,
-                usage: wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
+                usage: wgpu::BufferUsages::COPY_SRC
+                    | wgpu::BufferUsages::COPY_DST
+                    | wgpu::BufferUsages::STORAGE,
                 mapped_at_creation: false,
             });
             (device.clone(), buffer)
@@ -112,7 +114,13 @@ impl Scene {
         }
     }
 
-    pub(crate) fn blend(&mut self, capture: &CapturedPixels, opacity: f32, scale: f32, radius: f32) {
+    pub(crate) fn blend(
+        &mut self,
+        capture: &CapturedPixels,
+        opacity: f32,
+        scale: f32,
+        radius: f32,
+    ) {
         let area = capture.area;
         if area[2] > self.target.0 as i32 || area[3] > self.target.1 as i32 {
             return;
@@ -123,6 +131,33 @@ impl Scene {
                 clip: area,
                 operation: [0, 10, offset, 0],
                 settings: [opacity.clamp(0.0, 1.0), scale.max(0.01), radius, 0.0],
+            });
+        }
+    }
+
+    pub(crate) fn preview(
+        &mut self,
+        capture: &CapturedPixels,
+        source: PixelRect,
+        area: PixelRect,
+        clip: PixelRect,
+        radius: f32,
+        opacity: f32,
+    ) {
+        let [x, y, right, bottom] = source;
+        let [left, top, r, b] = capture.area;
+        if x < left || y < top || right > r || bottom > b || x >= right || y >= bottom {
+            return;
+        }
+        if let Some(offset) = self.capture_source(capture) {
+            // Keep the binding offset separate from the crop within the image.
+            let stride = (r - left) as u32;
+            let origin = (y - top) as u32 * stride + (x - left) as u32;
+            self.draws.push(Draw {
+                area,
+                clip,
+                operation: [origin, 10, offset, (right - x) as u32],
+                settings: [opacity.clamp(0.0, 1.0), stride as f32, radius, (bottom - y) as f32],
             });
         }
     }

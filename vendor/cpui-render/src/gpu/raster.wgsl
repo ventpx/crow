@@ -75,7 +75,8 @@ fn layer_pixel(offset: u32, width: u32, at: vec2<u32>) -> vec4<u32> {
 fn blend_layer(draw: Draw, at: vec2<u32>, color: vec4<u32>) -> vec4<u32> {
     let size = vec2<u32>(draw.area.zw - draw.area.xy);
     let center = vec2<f32>(size) * 0.5;
-    let scale = draw.settings.y;
+    let resample = draw.operation.w != 0u;
+    let scale = select(draw.settings.y, 1.0, resample);
     let extent = center * scale;
     let radius = draw.settings.z * scale;
     let pixel = vec2<f32>(at) + 0.5;
@@ -102,20 +103,24 @@ fn blend_layer(draw: Draw, at: vec2<u32>, color: vec4<u32>) -> vec4<u32> {
         return color;
     }
 
-    let offset = draw.operation.z;
-    if abs(scale - 1.0) < 0.0001 {
-        return layer_lerp(color, layer_pixel(offset, size.x, at), opacity);
+    let offset = draw.operation.z + draw.operation.x;
+    let stride = select(size.x, u32(draw.settings.y), resample);
+    let source_size = select(size, vec2<u32>(draw.operation.w, u32(draw.settings.w)), resample);
+    if all(source_size == size) && abs(scale - 1.0) < 0.0001 {
+        let value = layer_pixel(offset, stride, at);
+        if opacity == 256u { return value; }
+        return layer_lerp(color, value, opacity);
     }
-    let edge = size - 1u;
-    let sample_at = clamp(center + (pixel - center) / scale - 0.5,
-        vec2<f32>(0.0), vec2<f32>(edge));
+    let edge = source_size - 1u;
+    let coord = select(center + (pixel - center) / scale, pixel * vec2<f32>(source_size) / vec2<f32>(size), resample);
+    let sample_at = clamp(coord - 0.5, vec2<f32>(0.0), vec2<f32>(edge));
     let near = vec2<u32>(sample_at);
     let far = min(near + 1u, edge);
     let weight = vec2<u32>((sample_at - vec2<f32>(near)) * 256.0);
-    let left = layer_lerp(layer_pixel(offset, size.x, near),
-        layer_pixel(offset, size.x, vec2<u32>(near.x, far.y)), weight.y);
-    let right = layer_lerp(layer_pixel(offset, size.x, vec2<u32>(far.x, near.y)),
-        layer_pixel(offset, size.x, far), weight.y);
+    let left = layer_lerp(layer_pixel(offset, stride, near),
+        layer_pixel(offset, stride, vec2<u32>(near.x, far.y)), weight.y);
+    let right = layer_lerp(layer_pixel(offset, stride, vec2<u32>(far.x, near.y)),
+        layer_pixel(offset, stride, far), weight.y);
     return layer_lerp(color, layer_lerp(left, right, weight.x), opacity);
 }
 
@@ -540,9 +545,7 @@ fn shade(position: vec2<u32>, tile: u32, base: u32) -> vec4<u32> {
                 continue;
             }
             case 10u: {
-                if STAGED {
-                    color = blend_layer(draw, vec2<u32>(p - draw.area.xy), color);
-                }
+                color = blend_layer(draw, vec2<u32>(p - draw.area.xy), color);
                 continue;
             }
             case 12u: {
@@ -570,6 +573,12 @@ fn shade(position: vec2<u32>, tile: u32, base: u32) -> vec4<u32> {
             case 14u: {
                 argb = wallpaper_color(draw, p);
                 coverage = 255u - rounded(draw, vec2<f32>(p) + 0.5);
+            }
+            case 17u: {
+                let d = rounded_distance(draw.area, draw.settings.x, vec2<f32>(p) + 0.5);
+                let outer = clamp(0.5 - d, 0.0, 1.0);
+                let inner = clamp(0.5 - d - draw.settings.y, 0.0, 1.0);
+                coverage = u32((outer - inner) * 255.0);
             }
             case 16u: {
                 if STAGED { color = blur_backdrop(draw, p, color); }

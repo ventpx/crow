@@ -81,7 +81,7 @@ impl ConsoleLine {
 /// 窗口的调试状态。
 #[derive(Default)]
 pub(crate) struct Debugger {
-    /// 各目录配置文件中的调试配置，与运行配置一起读取。
+    /// 各目录配置文件中的调试配置。
     pub entries: Vec<DebugEntry>,
     /// 选中的配置所属的目录和名字，`None` 或已不存在时使用第一个，选中当前文件时名字为空。
     selected: Option<(PathBuf, String)>,
@@ -176,7 +176,7 @@ impl Debugger {
     }
 }
 
-/// 记录用户同意使用配置 `entry` 时使用的键，与同名的运行配置分开。
+/// 记录用户同意使用配置 `entry` 时使用的键。
 fn trust_key(entry: &DebugEntry) -> PathBuf {
     let mut key = run_configs_path(&entry.folder).into_os_string();
     key.push(std::path::MAIN_SEPARATOR_STR);
@@ -362,7 +362,7 @@ impl App {
             let target = self.editor.active().and_then(|doc| doc.path.clone());
             // 当前文件可能就是配置文件，保存后再读取。
             if self.save_for_debugging(target.as_deref()) {
-                self.reload_run_configs_then(|app| app.start_loaded_debug(target));
+                self.reload_debug_configs_then(|app| app.start_loaded_debug(target));
             }
         }
     }
@@ -434,7 +434,7 @@ impl App {
     pub(in crate::app) fn approved_debug(&mut self, entry: DebugEntry) {
         let (key, approval) = (trust_key(&entry), entry.config.approval());
         self.update_state(move |state| state.approve_command_only(&key, &approval));
-        if !entry.file && !self.run_folders().contains(&entry.folder) {
+        if !entry.file && !self.debug_folders().contains(&entry.folder) {
             return;
         }
         self.begin_debugging(entry);

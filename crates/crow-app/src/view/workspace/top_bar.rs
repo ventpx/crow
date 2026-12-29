@@ -137,25 +137,17 @@ fn tab_display_names(docs: &[crow_editor::Document]) -> Vec<std::borrow::Cow<'_,
 fn tab_labels(app: &App, frame: &mut Frame<'_>) -> Vec<TabLabel> {
     let widest = tab_width_limit(app);
     let docs = app.editor.tabs();
-    // 只有同名的标签需要标注上级目录：先数出各名字的标签数，名字唯一的标签不再与其余全部标签
-    // 逐一比较（每帧都要计算，标签多时是标签数的平方）。
     let names = tab_display_names(docs);
-    let mut counts: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
-    for name in &names {
-        *counts.entry(name.as_ref()).or_default() += 1;
-    }
-
+    let folders = crate::app::workspace::tab_names::tab_folders(docs, &names);
     docs.iter()
+        .zip(folders)
         .enumerate()
-        .map(|(index, doc)| {
+        .map(|(index, (doc, folder))| {
             let name: &str = &names[index];
-            let folder = (counts[name] > 1)
-                .then(|| app.tab_hint(index))
-                .flatten()
-                .map(|folder| {
-                    let width = frame.measure(Font::ui(app.fonts.ui_small), &folder);
-                    (folder, width)
-                });
+            let folder = folder.map(|folder| {
+                let width = frame.measure(Font::ui(app.fonts.ui_small), &folder);
+                (folder, width)
+            });
 
             let mut name_width = frame.measure(Font::ui(app.fonts.ui), name);
             if let Some((_, field)) = app.tabs.rename.as_ref().filter(|(id, _)| *id == doc.id) {
@@ -810,6 +802,50 @@ pub(in crate::view) fn draw_tab_close(
 mod tests {
     use super::*;
     use crow_editor::{Command, Document, DocumentId};
+
+    #[test]
+    fn tab_folders_match_menu_after_reordering_and_renaming() {
+        use crate::app::workspace::tab_names::{tab_folder, tab_folders};
+        let mut docs: Vec<_> = [
+            "b/client/src/lib.rs",
+            "a/src/main.rs",
+            "a/client/src/lib.rs",
+            "b/server/src/lib.rs",
+            "lib.rs",
+            "tests/lib.rs",
+        ]
+        .iter()
+        .enumerate()
+        .map(|(i, path)| {
+            let mut doc = Document::empty(DocumentId(i as u64));
+            doc.path = Some(path.into());
+            doc
+        })
+        .collect();
+        let check = |docs: &[Document]| {
+            let folders = tab_folders(docs, &tab_display_names(docs));
+            for (i, folder) in folders.iter().enumerate() {
+                assert_eq!(*folder, tab_folder(docs, i));
+            }
+            folders
+        };
+        assert_eq!(
+            check(&docs),
+            [
+                Some("b/client/src".into()),
+                None,
+                Some("a/client/src".into()),
+                Some("server/src".into()),
+                None,
+                Some("tests".into()),
+            ]
+        );
+        docs.swap(0, 3);
+        docs[2].path = Some("a/client/src/other.rs".into());
+        assert_eq!(check(&docs)[3].as_deref(), Some("client/src"));
+        docs[2].path = docs[3].path.clone();
+        assert_eq!(check(&docs)[3].as_deref(), Some("b/client/src"));
+    }
 
     #[test]
     fn untitled_tabs_extract_first_valid_line_and_number_empty_tabs() {

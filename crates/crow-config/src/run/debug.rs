@@ -1,4 +1,4 @@
-//! 运行配置文件中的调试配置：`debug` 列表的各项。
+//! 项目调试配置：`debug` 列表的各项。
 
 use std::collections::BTreeMap;
 

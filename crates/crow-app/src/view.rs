@@ -173,7 +173,9 @@ fn draw_tab_drop(app: &App, frame: &mut Frame<'_>) {
 /// 绘制顺序为：先绘制底色（[`base`]）和侧栏、顶栏、编辑区、状态栏，再绘制查找条、跳转条、
 /// 快速打开卡片、提示条等浮层；设置浮层打开时覆盖整个窗口并直接返回，其余情况最后绘制悬停提示。
 pub fn draw(app: &mut App, frame: &mut Frame<'_>) {
-    draw_contents(app, frame);
+    if !terminal::cached_swap(app, frame) {
+        draw_contents(app, frame);
+    }
     draw_linux_window_border(app, frame);
 }
 
@@ -365,6 +367,7 @@ fn draw_contents(app: &mut App, frame: &mut Frame<'_>) {
     draw_tree_drag(app, frame);
     draw_commit_drag(app, frame);
     draw_tab_drag(app, frame);
+    terminal::draw_swap(app, frame);
 
     // 新建工作树对话框覆盖整个窗口，打开时同样不绘制悬停提示。
     let dialog_open = app.overlays.form_dialog.is_some();

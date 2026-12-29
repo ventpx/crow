@@ -88,7 +88,6 @@ impl Install {
                 .iter()
                 .map(|path| ("PATH".to_owned(), path.clone()))
                 .collect(),
-            ..RunConfig::default()
         })
     }
 
@@ -280,7 +279,6 @@ impl App {
         self.start_run(RunEntry {
             folder: install.dir,
             config,
-            detected: false,
 
             debug: false,
             install: Some(index),
