@@ -244,6 +244,8 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::GitShowOutput => t!("menu-git-show-output"),
         MenuCommand::CommitUndo => t!("menu-commit-undo"),
         MenuCommand::CommitCopyOid => t!("menu-log-copy-oid"),
+        MenuCommand::CommitReview => t!("git-review-commit"),
+        MenuCommand::OpenReview => t!("git-review-open"),
         MenuCommand::CommitPush => t!("menu-commit-and-push"),
         MenuCommand::CommitSync => t!("menu-commit-and-sync"),
         MenuCommand::CommitAmend => t!("menu-commit-amend"),

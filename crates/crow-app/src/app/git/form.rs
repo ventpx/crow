@@ -29,13 +29,16 @@ use crow_layout::{DialogLayout, DialogPart};
 /// 表单对话框是哪一种。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum FormKind {
+    Review(Box<super::review::Review>),
     /// 新建工作树：分支、基于、位置，复制被忽略的文件、在新窗口中打开。
     Worktree,
     /// 新建分支：名称、基于，创建后签出。
     ///
     /// `at` 是日志里选的提交（完整的提交号），从它新建时「基于」不能改；`None` 时「基于」可以
     /// 选分支。
-    Branch { at: Option<String> },
+    Branch {
+        at: Option<String>,
+    },
     /// `git`、`ssh` 的输入请求，见 [`super::question`]；请求来自远端主机上的命令时，后一项是
     /// 那台主机。
     Question(Prompt, Option<String>),
@@ -43,13 +46,19 @@ pub(crate) enum FormKind {
     Clone(super::clone::CloneForm),
 
     /// 新建标签：名称、说明（可不填）；`at` 是标签指向的提交（完整的提交号）。
-    Tag { at: String },
+    Tag {
+        at: String,
+    },
     /// 添加远程仓库，或修改 `editing` 的地址。
-    Remote { editing: Option<String> },
+    Remote {
+        editing: Option<String>,
+    },
     /// 在 Git 日志中转到一个提交：输入提交号、分支名或标签名。
     GoToRevision,
     /// 把 Git 日志中的提交 `commit` 与输入的提交号、分支名或标签名比较。
-    CompareRevision { commit: String },
+    CompareRevision {
+        commit: String,
+    },
     /// 手动添加仓库：输入仓库中一个目录的路径，绝对路径或相对于打开的目录。
     AddRepository,
     /// 为指定的最近目录或项目设置别名。
@@ -72,6 +81,7 @@ impl FormKind {
         matches!(
             self,
             Self::Worktree
+                | Self::Review(_)
                 | Self::Branch { .. }
                 | Self::Tag { .. }
                 | Self::Remote { .. }
@@ -160,6 +170,7 @@ impl FormKind {
     /// 返回使用询问对话框版式的表单的内容；其他表单返回 `None`。
     pub(crate) fn view(&self) -> Option<QuestionView> {
         match self {
+            FormKind::Review(r) => Some(r.view()),
             FormKind::Question(prompt, origin) => Some(QuestionView::of(prompt, origin.as_deref())),
             FormKind::Remote { editing } => Some(QuestionView::remote(editing.as_deref())),
             FormKind::Tag { at } => Some(QuestionView::new_tag(at)),
@@ -550,6 +561,7 @@ impl App {
                 view.values.len(),
                 view.inputs.len(),
                 self.question_remembers(),
+                matches!(kind,FormKind::Review(r) if r.remove_option()),
             ),
             Some(FormKind::Branch { .. }) => {
                 let options: &[DialogPart] =
@@ -639,6 +651,7 @@ impl App {
     /// 按对话框当前填写的内容，说明「创建」会做什么。
     pub(crate) fn form_plan(&self, dialog: &FormDialog) -> FormPlan {
         match &dialog.kind {
+            FormKind::Review(r) => r.plan(dialog),
             FormKind::Worktree => self.worktree_plan(dialog),
             FormKind::Branch { at } => self.branch_plan(dialog, at.as_deref()),
             FormKind::Rebase(form) => self.rebase_plan(form, dialog.name.text()),
@@ -935,6 +948,10 @@ impl App {
             );
             return;
         }
+        if matches!(dialog.kind, FormKind::Review(_)) {
+            self.submit_review();
+            return;
+        }
         if matches!(dialog.kind, FormKind::Question(..)) {
             self.answer_git_question();
             return;
@@ -994,7 +1011,8 @@ impl App {
                 let track = self.branch_remote_base(dialog).map(|_| dialog.track);
                 self.git_new_branch(name, from, checkout, track);
             }
-            FormKind::Question(..)
+            FormKind::Review(_)
+            | FormKind::Question(..)
             | FormKind::Connect
             | FormKind::ForwardPort(_)
             | FormKind::GoToRevision
@@ -1108,6 +1126,9 @@ impl App {
             order.push(DialogPart::Base);
         }
 
+        if matches!(dialog.kind, FormKind::Review(_)) {
+            order.push(DialogPart::Branch);
+        }
         if layout.second.w > 0.0 {
             order.push(DialogPart::Second);
         }

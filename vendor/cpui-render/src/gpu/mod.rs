@@ -8,6 +8,7 @@ use wgpu::util::DeviceExt;
 
 pub(crate) use self::scene::CapturedPixels;
 pub use self::scene::{ImageFilter, PixelRect, Scene};
+pub(crate) use scene::damage::ScrollView;
 
 pub(crate) mod atlas;
 pub(crate) mod paths;
@@ -35,6 +36,7 @@ struct Params {
 pub struct Canvas {
     pixels: wgpu::Buffer,
     compute: wgpu::ComputePipeline,
+    scroll: std::cell::OnceCell<wgpu::ComputePipeline>,
     module: wgpu::ShaderModule,
     atlas: atlas::Atlas,
     wallpaper: RefCell<Option<(Arc<[u32]>, wgpu::Buffer)>>,
@@ -85,6 +87,7 @@ impl Canvas {
         Some(Self {
             pixels,
             compute,
+            scroll: Default::default(),
             module,
             atlas,
             wallpaper: RefCell::new(None),
@@ -122,7 +125,7 @@ impl Canvas {
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
     ) -> bool {
-        self.encode_impl(scene, device, None, encoder, None, None)
+        self.encode_impl(scene, device, None, encoder, None, &[])
     }
 
     /// Records a scene using queue-ordered, reusable input buffers.
@@ -136,7 +139,7 @@ impl Canvas {
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
     ) -> bool {
-        self.encode_impl(scene, device, Some(queue), encoder, None, None)
+        self.encode_impl(scene, device, Some(queue), encoder, None, &[])
     }
 
     fn encode_retained(
@@ -145,7 +148,7 @@ impl Canvas {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
-        update: scene::damage::Update,
+        update: &scene::damage::Update,
     ) -> bool {
         use scene::damage::Update;
         match update {
@@ -154,11 +157,76 @@ impl Canvas {
                 true
             }
             Update::Patch(rect) => {
-                scene.restrict_to(rect);
-                self.encode_impl(scene, device, Some(queue), encoder, None, Some(rect))
+                let regions = std::slice::from_ref(rect);
+                scene.restrict_to(regions);
+                self.encode_impl(scene, device, Some(queue), encoder, None, regions)
+            }
+            Update::Batch(regions, shift) => {
+                if let Some(shift) = shift {
+                    self.shift_pixels(*shift, device, encoder);
+                }
+                if regions.is_empty() {
+                    self.upload_bytes.set(size_of::<Params>() as u64);
+                    return true;
+                }
+                scene.restrict_to(regions);
+                let encoded = self.encode_impl(scene, device, Some(queue), encoder, None, regions);
+                if shift.is_some() {
+                    self.upload_bytes
+                        .set(self.upload_bytes.get() + size_of::<Params>() as u64);
+                }
+                encoded
             }
             Update::Seed | Update::Full => self.encode_with_queue(scene, device, queue, encoder),
         }
+    }
+
+    fn shift_pixels(
+        &self,
+        shift: scene::damage::Shift,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+    ) {
+        let pipeline = self.scroll.get_or_init(|| {
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some("CPUI vertical scroll"),
+                layout: None,
+                module: &self.module,
+                entry_point: Some("scroll_rows"),
+                compilation_options: Default::default(),
+                cache: None,
+            })
+        });
+        let [x, y, r, b] = shift.dest;
+        let params = Params {
+            width: self.width,
+            region: [x, y, r - x, b - y],
+            options: [shift.dy.unsigned_abs(), u32::from(shift.dy > 0), 0, 0],
+            ..Params::zeroed()
+        };
+        let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("CPUI scroll bounds"),
+            contents: bytemuck::bytes_of(&params),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        let bindings = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("CPUI scroll pixels"),
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.pixels.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: uniform.as_entire_binding(),
+                },
+            ],
+        });
+        let mut pass = encoder.begin_compute_pass(&Default::default());
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &bindings, &[]);
+        pass.dispatch_workgroups((r - x).div_ceil(64), shift.dy.unsigned_abs(), 1);
     }
 
     fn direct_pipeline(
@@ -178,7 +246,7 @@ impl Canvas {
         pass: surface_pass::SurfacePass<'_>,
     ) -> bool {
         debug_assert!(scene.can_render_direct());
-        self.encode_impl(scene, device, Some(queue), encoder, Some(pass), None)
+        self.encode_impl(scene, device, Some(queue), encoder, Some(pass), &[])
     }
 
     /// Bytes of CPU-generated scene data uploaded by the latest successful encode.
@@ -193,7 +261,7 @@ impl Canvas {
         queue: Option<&wgpu::Queue>,
         encoder: &mut wgpu::CommandEncoder,
         mut direct: Option<surface_pass::SurfacePass<'_>>,
-        damage: Option<[u32; 4]>,
+        damage: &[[u32; 4]],
     ) -> bool {
         let max = device.limits().max_storage_buffer_binding_size as usize;
         let size = u64::from(scene.capture_words()) * u64::from(PIXEL_BYTES);
@@ -208,11 +276,17 @@ impl Canvas {
         // may blend over the existing destination inside the region.
         let mut spans = Vec::with_capacity(scene.cuts().len() + 1);
         let mut start = 0;
-        let ends = scene.cuts().iter().map(|cut| cut.before);
-        for end in ends.chain(std::iter::once(scene.draws().len())) {
+        debug_assert!(damage.is_empty() || scene.can_render_direct());
+        for i in 0..damage.len().max(scene.cuts().len() + 1) {
+            let end = scene
+                .cuts()
+                .get(i)
+                .map_or(scene.draws().len(), |cut| cut.before);
             let draws = &scene.draws()[start..end];
-            let bounds = if spans.is_empty() {
-                Some(damage.unwrap_or([0, 0, self.width, self.height]))
+            let bounds = if !damage.is_empty() {
+                Some(damage[i])
+            } else if spans.is_empty() {
+                Some([0, 0, self.width, self.height])
             } else {
                 Scene::visible_bounds(draws, self.width, self.height)
             };
@@ -230,7 +304,9 @@ impl Canvas {
                 None
             };
             spans.push((start..end, pass));
-            start = end;
+            if damage.is_empty() {
+                start = end;
+            }
         }
 
         for cut in scene.cuts() {
@@ -250,6 +326,7 @@ impl Canvas {
             .atlas
             .prepare(scene, &mut all_draws, device, &mut uploads);
         let mut load = false;
+        let mut shared_draws = None;
         let spans: Vec<_> = spans
             .into_iter()
             .map(|(range, pass)| {
@@ -267,12 +344,17 @@ impl Canvas {
                             0,
                         ],
                     };
-                    load = true;
+                    load = damage.is_empty();
                     let uniform = uploads.push(bytemuck::bytes_of(&params), size_of::<Params>());
-                    let draws = uploads.push(
-                        bytemuck::cast_slice(&all_draws[range.clone()]),
-                        size_of::<scene::Draw>(),
-                    );
+                    let draws = shared_draws.unwrap_or_else(|| {
+                        uploads.push(
+                            bytemuck::cast_slice(&all_draws[range.clone()]),
+                            size_of::<scene::Draw>(),
+                        )
+                    });
+                    if !damage.is_empty() {
+                        shared_draws = Some(draws);
+                    }
                     let bins = uploads.push(bytemuck::cast_slice(&bins), 4);
                     (range, uniform, draws, bins, region)
                 })

@@ -152,7 +152,8 @@ fn draw_card(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
             [t!("common-dialog-name"), t!("common-dialog-base"), ""],
             Cow::Borrowed(t!("common-dialog-branch-placeholder")),
         ),
-        FormKind::Question(..)
+        FormKind::Review(_)
+        | FormKind::Question(..)
         | FormKind::Remote { .. }
         | FormKind::Tag { .. }
         | FormKind::Connect
@@ -680,6 +681,7 @@ fn draw_question(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
     );
     let running = dialog.running.is_some();
     let remember = dialog.checkout;
+    let remove_source = dialog.copy;
     let card = layout.card;
     frame.rounded(card, RADIUS_CARD, p.editor_bg);
 
@@ -731,8 +733,12 @@ fn draw_question(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
     for (input, (rect, part, button)) in view.inputs.iter().zip(fields) {
         draw_field(app, frame, rect, part, button, &plan, input.placeholder);
     }
-    for &(_, row) in &layout.options {
-        draw_check_option(app, frame, row, view.remember, remember);
+    for &(part, row) in &layout.options {
+        if part == DialogPart::Copy {
+            draw_check_option(app, frame, row, t!("git-review-remove"), remove_source);
+        } else {
+            draw_check_option(app, frame, row, view.remember, remember);
+        }
     }
     // 密钥文件右端选文件的按钮，样子同「位置」右端的目录按钮。
     if let Some(choose) = layout.choose {

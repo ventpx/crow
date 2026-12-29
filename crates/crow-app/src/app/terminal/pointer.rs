@@ -266,6 +266,29 @@ impl App {
         self.set_focus(Focus::Terminal);
         self.reset_blink();
         self.request_redraw();
+        let mods = self.pointer.modifiers;
+        if button == MouseButton::Left
+            && mods.alt_key()
+            && !mods.shift_key()
+            && !mods.control_key()
+            && !mods.super_key()
+            && let Some(tab) = self.terminal.tab()
+            && (tab.pane_count() > 1
+                || (self.terminal.editor_document().is_none()
+                    && self.terminal.panel_groups().count() > 1))
+        {
+            self.pointer.drag = Drag::TerminalSwap {
+                source: tab.id,
+                from: (x, y),
+                moving: false,
+                target: None,
+            };
+            return;
+        }
+        self.terminal_press(x, y, button);
+    }
+
+    fn terminal_press(&mut self, x: f32, y: f32, button: MouseButton) {
         // ⌘ 单击链接（程序要了鼠标时也是）。
         if button == MouseButton::Left
             && self.open_terminal_link(self.pointer.modifiers.shift_key())
@@ -507,6 +530,103 @@ fn wheel_input(
     }
     // 保留每次最多处理十个原始行的限制，避免截断加速后的一格滚动。
     bytes.repeat(lines.unsigned_abs().min(10 * speed as usize))
+}
+
+impl App {
+    pub(crate) fn terminal_swap_index(&self) -> Option<usize> {
+        match self.pointer.drag {
+            Drag::TerminalSwap {
+                target: Some((group, id)),
+                ..
+            } if group == self.terminal.group_at => self.terminal.tab()?.pane_index(id),
+            _ => None,
+        }
+    }
+
+    fn swap_target(&mut self, source: u16, x: f32, y: f32) -> Option<(usize, u16)> {
+        if self.panel_covers(x, y)
+            || self.modal_open()
+            || self.terminal_group_split_at(x, y).is_some()
+            || self.terminal.tab()?.id != source
+        {
+            return None;
+        }
+        let group = self.terminal_drop_group(x, y)?;
+        if group != self.terminal.group_at
+            && (self.terminal.editor_document().is_some()
+                || self.terminal.editor_at(group).is_some())
+        {
+            return None;
+        }
+        self.with_terminal_group(group, |app| {
+            if app.terminal_split_at(x, y).is_some()
+                || app.terminal_find_bar().is_some_and(|r| r.contains(x, y))
+            {
+                return None;
+            }
+            let tab = app.terminal.tab()?;
+            let id = if let Some(at) = app.terminal_pane_at(x, y) {
+                tab.split_order().get(at)?.id
+            } else if app.terminal_view().contains(x, y) {
+                tab.id
+            } else {
+                return None;
+            };
+            (id != source).then_some((group, id))
+        })
+    }
+
+    pub(in crate::app) fn drag_terminal_swap(&mut self, x: f32, y: f32) {
+        let Drag::TerminalSwap {
+            source,
+            from,
+            moving,
+            target,
+        } = self.pointer.drag
+        else {
+            return;
+        };
+        if !moving && (x - from.0).hypot(y - from.1) < 5.0 {
+            return;
+        }
+        let next = self.swap_target(source, x, y);
+        if !moving || next != target {
+            self.pointer.drag = Drag::TerminalSwap {
+                source,
+                from,
+                moving: true,
+                target: next,
+            };
+            self.update_cursor_icon();
+            self.request_redraw();
+        }
+    }
+
+    pub(in crate::app) fn release_terminal_swap(&mut self, button: MouseButton) {
+        let Drag::TerminalSwap {
+            source,
+            from,
+            moving,
+            target,
+        } = self.pointer.drag
+        else {
+            return;
+        };
+        self.pointer.drag = Drag::None;
+        self.request_redraw();
+        if button != MouseButton::Left || self.terminal.tab().is_none_or(|t| t.id != source) {
+            return;
+        }
+        let (x, y) = self.pointer.mouse;
+        if !moving && (x - from.0).hypot(y - from.1) < 5.0 {
+            // Alt 单击仍然移动命令行光标，或将按下、松开发给终端程序。
+            self.terminal_press(from.0, from.1, button);
+        } else if let Some((group, id)) = target
+            && self.swap_target(source, x, y) == target
+        {
+            self.swap_terminal_panes(group, id);
+        }
+    }
 }
 
 #[cfg(test)]

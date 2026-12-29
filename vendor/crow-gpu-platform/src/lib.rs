@@ -172,7 +172,8 @@ impl Presenter {
             );
         }
         let config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | (capabilities.usages & wgpu::TextureUsages::COPY_DST),
             format: surface_format,
             width: 1,
             height: 1,

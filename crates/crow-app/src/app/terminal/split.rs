@@ -14,6 +14,24 @@ use crate::app::workspace::panes::DIVIDER;
 const PANE_MIN: f32 = 80.0;
 
 impl TermTab {
+    /// 前台会话随鼠标移动，其他会话仍按布局的叶子顺序存放。
+    fn swap_active_pane(&mut self, target: u16) {
+        let Some(to) = self.pane_index(target) else {
+            return;
+        };
+        let Some(split) = self.split.as_mut() else {
+            return;
+        };
+        let from = split.at;
+        if from == to {
+            return;
+        }
+        let other = split.others.remove(to - usize::from(to > from));
+        split.others.insert(from - usize::from(from > to), other);
+        split.layout.swap_panes(self.id, target);
+        split.at = to;
+    }
+
     /// 把排列中的第 `at` 个终端换到前台，布局仍属于整个标签。
     pub(in crate::app) fn rotate_pane(&mut self, at: usize) {
         let Some(mut split) = self.split.take() else {
@@ -108,6 +126,47 @@ impl App {
             (_, crate::app::Drag::TerminalSplit { index }) => Some(*index),
             (Hover::TerminalSplit(index), _) => Some(index),
             _ => None,
+        }
+    }
+
+    /// 同一轴固定移动右边或下边的分隔线，靠边时改用左边或上边，反向按键可原路调回。
+    pub(super) fn resize_terminal_by(&mut self, column: bool, delta: f32) {
+        let Some(tab) = self.terminal.tab() else {
+            return;
+        };
+        let geometry = self.terminal_pane_geometry();
+        if let Some(body) = geometry.bodies.get(tab.pane_at()) {
+            let (start, end, center) = if column {
+                (body.y, body.bottom(), body.x + body.w / 2.0)
+            } else {
+                (body.x, body.right(), body.y + body.h / 2.0)
+            };
+            for edge in [end + DIVIDER / 2.0, start - DIVIDER / 2.0] {
+                let (x, y) = if column {
+                    (center, edge)
+                } else {
+                    (edge, center)
+                };
+                if let Some((index, d)) = geometry
+                    .dividers
+                    .iter()
+                    .enumerate()
+                    .find(|(_, d)| d.column == column && d.line.contains(x, y))
+                {
+                    self.drag_terminal_split(index, (d.line.x + delta, d.line.y + delta));
+                    return;
+                }
+            }
+        }
+        let group = self.terminal.group_at;
+        let splits = self.terminal_group_splits();
+        if let Some((index, (line, ..))) = splits
+            .iter()
+            .enumerate()
+            .filter(|(_, (_, vertical, a, b))| *vertical == column && (*a == group || *b == group))
+            .min_by_key(|(_, (_, _, a, _))| *a != group)
+        {
+            self.drag_terminal_group_split(index, (line.x + delta, line.y + delta));
         }
     }
 
@@ -360,5 +419,45 @@ impl App {
         let (id, cwd) = (tab.id, tab.cwd.clone());
         self.terminal.split_into = Some((id, axis));
         self.new_terminal_tab_in(cwd);
+    }
+}
+
+impl App {
+    /// 跨停靠栏时只交换两个会话，拆分树留在各自栏内。
+    pub(super) fn swap_terminal_panes(&mut self, group: usize, target: u16) {
+        let t = &mut self.terminal;
+        let Some(source) = t.tabs.get_mut(t.active) else {
+            return;
+        };
+        if group == t.group_at {
+            source.swap_active_pane(target);
+        } else {
+            let Some(dest) = t.groups.get_mut(group) else {
+                return;
+            };
+            let Some(other) = dest.tabs.get_mut(dest.active) else {
+                return;
+            };
+            let Some(at) = other.pane_index(target) else {
+                return;
+            };
+            other.rotate_pane(at);
+            if let Some(split) = &mut source.split {
+                split.layout.replace(source.id, target);
+            }
+            if let Some(split) = &mut other.split {
+                split.layout.replace(target, source.id);
+            }
+            std::mem::swap(&mut source.split, &mut other.split);
+            std::mem::swap(source, other);
+            // 当前会话没变，前台的滚动条也无需换出。
+            t.swap_group(group);
+            if let Some(hits) = self.hits.terminal_groups.get(group) {
+                self.hits.terminal.clone_from(hits);
+            }
+        }
+        self.relayout();
+        self.remember_session();
+        self.request_redraw();
     }
 }

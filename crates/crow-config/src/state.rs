@@ -254,6 +254,8 @@ pub struct State {
     /// `"split"`（分栏）或 `"preview"`（只看预览），没有记录的种类显示源代码。记录用户最近一次
     /// 在标签栏右端为该类文件选择的方式，下次启动沿用。
     pub preview_modes: BTreeMap<String, String>,
+    /// Last confirmed target project and branch, keyed by credential-free source URL.
+    pub review_targets: BTreeMap<String, String>,
     /// 上次关闭的窗口的大小和位置；没有记录时为 `None`。
     pub window: Option<WindowFrame>,
     /// 上次关闭的独立设置窗口的大小和位置；没有记录时为 `None`。
@@ -751,6 +753,12 @@ impl State {
             .and_then(Json::as_str)
             .filter(|v| !v.is_empty())
             .map(str::to_owned);
+        if let Some(targets) = root.get("reviewTargets").and_then(Json::as_object) {
+            state.review_targets = targets
+                .iter()
+                .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
+                .collect();
+        }
         state.preview_modes = preview_modes(root.get("previewMode"));
         for path in paths(root.get("otherWindows")) {
             if !state.others.contains(&path) && state.others.len() < MAX_SESSIONS {
@@ -1008,6 +1016,16 @@ impl State {
         fields.extend(widths::json("panelWidth", self.panel_width));
 
         fields.extend((self.panel_sizes.json()).map(|sizes| ("panelSizes", sizes)));
+        if !self.review_targets.is_empty() {
+            fields.push((
+                "reviewTargets",
+                Json::object(
+                    self.review_targets
+                        .iter()
+                        .map(|(k, v)| (k.clone(), Json::String(v.clone()))),
+                ),
+            ));
+        }
         if !self.preview_modes.is_empty() {
             let modes = self.preview_modes.iter();
             let modes = modes.map(|(kind, mode)| (kind.clone(), Json::String(mode.clone())));

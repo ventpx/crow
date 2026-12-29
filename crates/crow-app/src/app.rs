@@ -401,6 +401,7 @@ pub enum UserEvent {
     GitProgress,
     /// 提示框中确认提交已勾选的文件并推送；为 `true` 时提示框说明过要暂存全部更改。
     GitCommitAndPush(bool),
+    GitCommitReview(bool),
     /// 「提交并同步」的提示框确认了；参数同上。
     GitCommitAndSync(bool),
     /// 提示框中确认撤销上一次提交。
@@ -637,6 +638,13 @@ enum Drag {
     /// 拖动图片预览中的图片（`App::drag_picture`）；`at` 是上一次的鼠标位置（窗口坐标）。
     Picture {
         at: (f32, f32),
+    },
+    /// Alt 拖动终端。按会话编号记录目标，松手时再次检查位置。
+    TerminalSwap {
+        source: u16,
+        from: (f32, f32),
+        moving: bool,
+        target: Option<(usize, u16)>,
     },
     /// 在终端中拖选文字。
     TerminalSelect,

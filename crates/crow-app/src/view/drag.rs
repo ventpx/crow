@@ -49,15 +49,20 @@ pub(super) fn draw_tree_drag(app: &App, frame: &mut Frame<'_>) {
 
 /// 绘制变更列表中正在拖动的文件跟随鼠标的小卡片，复用 [`draw_move_card`] 与文件树拖动一致。
 pub(super) fn draw_commit_drag(app: &App, frame: &mut Frame<'_>) {
-    let Some(drag) = app.commit_dragging() else {
+    let (file, count) = if let Some((path, count)) = app.dragged_commit_file() {
+        let file = path.file_name().unwrap_or_default().to_string_lossy();
+        (file, count)
+    } else if let Some(drag) = app.commit_dragging() {
+        (Cow::Borrowed(drag.name.as_str()), drag.paths.len())
+    } else {
         return;
     };
-    let name = match drag.paths.len() {
-        1 => ellipsize(frame, &drag.name, app.fonts.ui, 240.0),
+    let name = match count {
+        1 => ellipsize(frame, &file, app.fonts.ui, 240.0),
         n => Cow::Owned(t!("workspace-tree-drag-items", count = n)),
     };
     let (card, icon_x, cy) = draw_move_card(app, frame, &name);
-    draw_file_icon(frame, app, (icon_x + 1.5, cy), &drag.name, card);
+    draw_file_icon(frame, app, (icon_x + 1.5, cy), &file, card);
 }
 
 /// 绘制拖出标签栏的标签跟随鼠标的小卡片，样式同拖动文件树条目时的卡片。

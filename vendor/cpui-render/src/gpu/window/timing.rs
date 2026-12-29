@@ -158,6 +158,10 @@ impl Timing {
         }
     }
 
+    pub fn copy_timestamp(&self, encoder: &mut wgpu::CommandEncoder, index: u32) {
+        encoder.write_timestamp(&self.queries.as_ref().unwrap().timestamps, index);
+    }
+
     pub fn resolve(&self, slot: usize, encoder: &mut wgpu::CommandEncoder) {
         let queries = self.queries.as_ref().expect("timestamp slot reserved");
         encoder.resolve_query_set(&queries.timestamps, 0..3, &queries.resolve, 0);

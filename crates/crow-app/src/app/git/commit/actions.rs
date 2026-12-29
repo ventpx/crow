@@ -510,13 +510,13 @@ impl App {
     /// 提交并推送：可以提交时用提示框询问，写明提交多少文件、推到哪个分支；不能提交时由提交的入口
     /// 说明原因。
     pub(in crate::app) fn confirm_commit_and_push(&mut self) {
-        self.confirm_commit_then(false);
+        self.confirm_commit_then(false, false);
     }
 
     /// 提交并同步：可以提交时用提示框询问，写明提交多少文件、在哪个分支上同步；不能提交时由提交的
     /// 入口说明原因。
     pub(in crate::app) fn confirm_commit_and_sync(&mut self) {
-        self.confirm_commit_then(true);
+        self.confirm_commit_then(true, false);
     }
 
     /// 是否有分支操作正在进行，此时在状态栏说明。推送、同步和并入历史提交要等它结束才能开始，因此
@@ -530,7 +530,7 @@ impl App {
     }
 
     /// 「提交并推送」（`sync` 为假）或「提交并同步」的询问。
-    fn confirm_commit_then(&mut self, sync: bool) {
+    pub(super) fn confirm_commit_then(&mut self, sync: bool, review: bool) {
         if self.commit_follow_up_blocked() {
             return;
         }
@@ -538,7 +538,7 @@ impl App {
             && (self.git.status.as_ref())
                 .is_some_and(|status| self.commit_blocker(status).is_none());
         if !ready {
-            self.git_commit_then(sync);
+            self.git_commit_then(sync, review);
             return;
         }
         let branch = self
@@ -597,6 +597,10 @@ impl App {
             }
         };
         let (message, button) = match sync {
+            false if review => (
+                t!("git-review-commit"),
+                t!("git-commit-push-confirm-button"),
+            ),
             false => (
                 t!("git-commit-push-confirm"),
                 t!("git-commit-push-confirm-button"),
@@ -612,6 +616,7 @@ impl App {
         ];
         self.show_alert(message, &detail, buttons, None, move |choice, _| {
             (choice == 0).then_some(match sync {
+                false if review => UserEvent::GitCommitReview(stages),
                 false => UserEvent::GitCommitAndPush(stages),
                 true => UserEvent::GitCommitAndSync(stages),
             })
@@ -1185,7 +1190,16 @@ impl App {
                                     Some(PushIntent::Push) if sync => {
                                         self.run_git_sync_with(others, false)
                                     }
-                                    Some(intent) => self.run_push_with(intent, others),
+                                    Some(intent) => {
+                                        let review =
+                                            std::mem::take(&mut self.git.commit.review_after);
+                                        let id = self.git.branch.started;
+                                        self.run_push_with(intent, others);
+                                        if review && self.git.branch.started != id {
+                                            self.git.branch.review_push =
+                                                Some(self.git.branch.started);
+                                        }
+                                    }
                                     // 当前仓库没有远程，已经说明：只推送其他仓库。
                                     None if !others.is_empty() => {
                                         let what = t!("git-op-push").into();

@@ -735,6 +735,8 @@ pub enum MenuCommand {
     CommitCopyOid,
     /// 「提交 ⌄」：提交以后继续推送。
     CommitPush,
+    CommitReview,
+    OpenReview,
     /// 「提交 ⌄」：提交以后与上游同步（先拉取再推送）。
     CommitSync,
     /// 「提交 ⌄」（卡片太窄、底行放不下勾选框时）和「上一次提交」的「⋯」：开关「修改上一次

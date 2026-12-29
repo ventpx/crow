@@ -583,7 +583,7 @@ impl App {
 
     /// 按各区域在屏幕上的滚动位置（见 `App::begin_scroll_frame`）用 `renderer` 绘制并提交一帧，
     /// 返回是否画成。
-    pub(in crate::app) fn draw_scrolled(&mut self, renderer: &mut FrameRenderer) -> bool {
+    fn draw_scrolled(&mut self, renderer: &mut FrameRenderer, requested: bool) -> bool {
         let scrolled = self.begin_scroll_frame();
         let damage = std::mem::replace(
             &mut self.frame.incremental.damage,
@@ -591,7 +591,15 @@ impl App {
         );
         self.frame.incremental.partial = self.begin_frame_damage(renderer, damage);
         self.prepare_background_hover();
-        let drawn = renderer.draw(|frame| view::draw(self, frame));
+        let drawn = if requested
+            && self.frame.presented >= 2
+            && !self.frame.bench.silent()
+            && !self.waits_for_callback()
+        {
+            renderer.draw_if_changed(|frame| view::draw(self, frame))
+        } else {
+            renderer.draw(|frame| view::draw(self, frame))
+        };
         self.end_frame_damage();
         self.end_scroll_frame(scrolled);
         drawn
@@ -621,7 +629,7 @@ impl App {
         self.prepare_frame();
         if let Some(mut renderer) = self.frame.renderer.take() {
             self.declare_base(&mut renderer);
-            self.draw_scrolled(&mut renderer);
+            self.draw_scrolled(&mut renderer, false);
             self.frame.renderer = Some(renderer);
         }
     }
@@ -685,16 +693,15 @@ impl App {
 
         self.caches.highlight_pending = false;
         self.ime.cursor = None;
-        // 此前的重画请求由这一帧满足；绘制之后（例如 `refresh_hover`）再提出的请求留到下一帧。
-        self.frame.dirty = false;
-
+        // 只有应用主动请求的帧可复用上次呈现；系统要求恢复窗口时必须重新提交。
+        let requested = std::mem::take(&mut self.frame.dirty);
         let Some(mut renderer) = self.frame.renderer.take() else {
             return;
         };
         let started = Instant::now();
         self.declare_base(&mut renderer);
         // GPU 呈现器在提交帧后请求 Wayland 的帧回调，避免获取图像失败时请求空帧。
-        let drawn = self.draw_scrolled(&mut renderer);
+        let drawn = self.draw_scrolled(&mut renderer, requested);
         let elapsed = started.elapsed();
         // 保留包含交换链等待的测量口径，避免把等待移出事件线程误报为出帧加速。
         #[cfg(target_os = "macos")]
@@ -750,6 +757,8 @@ impl App {
         self.publish_selection();
         #[cfg(target_os = "linux")]
         self.share_primary_selection();
+        self.terminal.last_frame = Some(started);
+        self.terminal.output_due = None;
         self.after_terminal_frame();
         self.frame.presented += 1;
 

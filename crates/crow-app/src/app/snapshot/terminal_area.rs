@@ -107,6 +107,70 @@ fn terminal_app(name: &str) -> (App, PathBuf, DocumentId) {
 }
 
 #[test]
+fn shift_tab_arrows_resize_the_active_nested_terminal() {
+    use winit::keyboard::{Key, ModifiersState, NamedKey::*};
+
+    let (mut app, dir, _) = terminal_app("terminal-resize-keys");
+    let size = app.terminal_size();
+    app.terminal.tabs[0].insert_pane(TermTab::new(2, size), Some(Axis::Row));
+    app.focus_terminal_pane(0);
+    app.terminal.tabs[0].insert_pane(TermTab::new(3, size), Some(Axis::Column));
+    app.relayout();
+    #[cfg(unix)]
+    let log = app.attach_recording_helper(&dir);
+    let before = app.terminal_content_card();
+    app.pointer.modifiers = ModifiersState::SHIFT;
+    for (key, repeat) in [
+        (Tab, false),
+        (Tab, true),
+        (ArrowUp, false),
+        (ArrowRight, false),
+        (ArrowRight, true),
+    ] {
+        assert!(app.terminal_resize_key(&Key::Named(key), repeat));
+    }
+    let after = app.terminal_content_card();
+    assert!((after.w - before.w - 32.0).abs() <= 2.0);
+    assert!((after.h - before.h - 16.0).abs() <= 1.0);
+    assert_eq!(app.terminal.tab().unwrap().id, 3);
+    for _ in 0..40 {
+        assert!(app.terminal_resize_key(&Key::Named(ArrowDown), true));
+    }
+    assert!((app.terminal_pane_geometry().bodies[1].h - 80.0).abs() <= 1.0);
+    app.finish_terminal_resize();
+    #[cfg(unix)]
+    assert!(app.input_sent_to(&log, 3).is_empty());
+    assert!(app.terminal_resize_key(&Key::Named(ArrowDown), true));
+    assert!(!app.terminal_resize_key(&Key::Named(ArrowDown), false));
+    assert!(!app.terminal_resize_key(&Key::Named(ArrowLeft), false));
+    assert!(app.terminal_resize_key(&Key::Named(Tab), false));
+    app.finish_terminal_resize();
+    #[cfg(unix)]
+    assert_eq!(app.input_sent_to(&log, 3), b"\x1b[Z");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn shift_tab_arrows_resize_terminal_groups() {
+    use winit::keyboard::{Key, ModifiersState, NamedKey::*};
+
+    let (mut app, dir, _) = terminal_app("terminal-resize-groups");
+    app.pointer.modifiers = ModifiersState::SHIFT;
+    assert!(!app.terminal_resize_key(&Key::Named(Tab), false));
+    app.terminal.tabs.push(TermTab::new(2, app.terminal_size()));
+    app.terminal.active = 1;
+    app.move_terminal_to_new_group();
+    paint(&mut app);
+    let width = app.terminal_content_card().w;
+    assert!(app.terminal_resize_key(&Key::Named(Tab), false));
+    assert!(app.terminal_resize_key(&Key::Named(ArrowLeft), false));
+    assert!((app.terminal_content_card().w - width - 16.0).abs() <= 1.0);
+    app.set_focus(Focus::Editor);
+    assert!(app.input.terminal_resize.is_none());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn terminal_arrows_follow_nested_splits_without_wrapping() {
     let (mut app, dir, _) = terminal_app("terminal-directions");
     let left = app.terminal.tab().unwrap().id;
@@ -466,5 +530,86 @@ fn terminal_editor_move_keeps_output_scrollback_and_split_layout() {
         (retained.history, retained.scroll, retained.scroll_frac),
         ((0, 100), 3, 0.25)
     );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn alt_drag_swaps_diagonal_terminal_panes_without_changing_splits() {
+    let (mut app, dir, _) = terminal_app("terminal-swap-diagonal");
+    let size = app.terminal_size();
+    app.terminal.tabs[0].insert_pane(TermTab::new(2, size), Some(Axis::Row));
+    app.terminal.tabs[0].insert_pane(TermTab::new(4, size), Some(Axis::Column));
+    app.focus_terminal_pane(0);
+    app.terminal.tabs[0].insert_pane(TermTab::new(3, size), Some(Axis::Column));
+    app.relayout();
+    app.focus_terminal_pane(0);
+    paint(&mut app);
+    let order = |app: &App| {
+        app.terminal
+            .tab()
+            .unwrap()
+            .split_order()
+            .iter()
+            .map(|t| t.id)
+            .collect::<Vec<_>>()
+    };
+    let bodies = app.terminal_pane_geometry().bodies;
+    assert_eq!(order(&app), [1, 3, 2, 4]);
+    let press = |app: &mut App, i: usize| {
+        app.pointer.modifiers = winit::keyboard::ModifiersState::ALT;
+        app.on_mouse_move(bodies[i].x + 30.0, bodies[i].y + 25.0);
+        app.on_mouse_down(MouseButton::Left);
+    };
+    press(&mut app, 1);
+    app.on_mouse_move(bodies[2].x + 30.0, bodies[2].y + 25.0);
+    assert!(matches!(
+        app.pointer.drag,
+        crate::app::Drag::TerminalSwap {
+            target: Some((_, 2)),
+            ..
+        }
+    ));
+    paint(&mut app);
+    app.on_mouse_up(MouseButton::Left);
+    assert_eq!(order(&app), [1, 2, 3, 4]);
+    assert_eq!(app.terminal.tab().unwrap().id, 3);
+    assert_eq!(app.terminal.tab().unwrap().pane_at(), 2);
+    assert_eq!(app.terminal_pane_geometry().bodies, bodies);
+    press(&mut app, 2);
+    app.on_mouse_move(bodies[1].x + 30.0, bodies[1].y + 25.0);
+    app.on_mouse_move(0.0, 0.0);
+    app.on_mouse_up(MouseButton::Left);
+    assert_eq!(order(&app), [1, 2, 3, 4]);
+    press(&mut app, 3);
+    app.on_mouse_move(bodies[0].x + 30.0, bodies[0].y + 25.0);
+    app.on_mouse_up(MouseButton::Left);
+    assert_eq!(order(&app), [4, 2, 3, 1]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn alt_drag_swaps_between_terminal_groups() {
+    let (mut app, dir, _) = terminal_app("terminal-swap-groups");
+    let size = app.terminal_size();
+    app.terminal.tabs[0].insert_pane(TermTab::new(3, size), Some(Axis::Column));
+    app.terminal.tabs.push(TermTab::new(2, size));
+    app.terminal.active = 1;
+    app.move_terminal_to_new_group();
+    paint(&mut app);
+    let from = app.terminal_view();
+    let to = app.with_terminal_group(0, |app| app.terminal_pane_geometry().bodies[0]);
+    app.pointer.modifiers = winit::keyboard::ModifiersState::ALT;
+    app.on_mouse_move(from.x + 30.0, from.y + 25.0);
+    app.on_mouse_down(MouseButton::Left);
+    app.on_mouse_move(to.x + 30.0, to.y + 25.0);
+    app.on_mouse_up(MouseButton::Left);
+    assert_eq!(app.terminal.group_at, 0);
+    assert_eq!(
+        app.terminal_pane_geometry().bodies[app.terminal.tab().unwrap().pane_at()],
+        to
+    );
+    assert_eq!(app.terminal.tab().unwrap().id, 2);
+    assert_eq!(app.terminal.group_tabs(1)[0].id, 1);
+    assert_eq!(app.terminal.tab().unwrap().pane_count(), 2);
     std::fs::remove_dir_all(dir).unwrap();
 }

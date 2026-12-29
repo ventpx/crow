@@ -963,6 +963,7 @@ pub(crate) struct CommitState {
     pub(crate) generating: generate::Generating,
     /// 提交成功以后继续推送（「提交并推送」）。
     push_after: bool,
+    review_after: bool,
     /// 与 `push_after` 一起：推送改为同步，先拉取上游的新提交再推送（「提交并同步」）。
     sync_after: bool,
     /// `HEAD` 指向的提交，「上一次提交」那一行用。
@@ -981,6 +982,7 @@ impl CommitState {
     /// 推送的意图只属于发起它的那一次提交；留到之后，下一次普通的提交会不经确认就推送。
     pub(super) fn drop_push_intent(&mut self) {
         self.push_after = false;
+        self.review_after = false;
         self.sync_after = false;
         self.stage_all = StageAll::Unasked;
     }
@@ -1118,6 +1120,7 @@ impl Default for CommitState {
             stage_all: StageAll::default(),
             generating: Default::default(),
             push_after: false,
+            review_after: false,
             sync_after: false,
             last: None,
             last_for: None,

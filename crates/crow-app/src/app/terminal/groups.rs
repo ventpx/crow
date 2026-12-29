@@ -872,7 +872,7 @@ impl App {
     }
 
     /// 相邻停靠栏的分隔线与两侧的栏，包含分隔线的排列方向。
-    fn terminal_group_splits(&self) -> Vec<(Rect, bool, usize, usize)> {
+    pub(super) fn terminal_group_splits(&self) -> Vec<(Rect, bool, usize, usize)> {
         let cards = self.terminal_group_cards();
         let mut splits = Vec::new();
         for dock in Dock::ALL {

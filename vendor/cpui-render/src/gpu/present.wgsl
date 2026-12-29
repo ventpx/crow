@@ -11,6 +11,5 @@ fn vertex(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
 fn fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let p = vec2<u32>(position.xy);
     let argb = pixels[p.y * dimensions.x + p.x];
-    let channels = (vec4<u32>(argb) >> vec4<u32>(16u, 8u, 0u, 24u)) & vec4<u32>(255u);
-    return vec4<f32>(channels) / 255.0;
+    return unpack4x8unorm(argb).bgra;
 }

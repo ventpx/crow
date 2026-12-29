@@ -35,6 +35,21 @@ struct Frame {
 @group(0) @binding(8) var<storage, read_write> atlas_write: array<u32>;
 @group(0) @binding(7) var<storage, read> glyph_jobs: array<GlyphJob>;
 
+// Each invocation owns one column and one residue modulo the scroll distance.
+// Traverse in memmove order so no other invocation reads a pixel we overwrite.
+@compute @workgroup_size(64)
+fn scroll_rows(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if gid.x >= frame.region.z { return; }
+    let step = frame.options.x;
+    let down = frame.options.y != 0u;
+    for (var row = gid.y; row < frame.region.w; row += step) {
+        let y = frame.region.y + select(row, frame.region.w - 1u - row, down);
+        let pos = y * frame.width + frame.region.x + gid.x;
+        let offset = step * frame.width;
+        pixels[pos] = pixels[select(pos + offset, pos - offset, down)];
+    }
+}
+
 fn contains(rect: vec4<i32>, p: vec2<i32>) -> bool {
     return all(p >= rect.xy) && all(p < rect.zw);
 }

@@ -113,13 +113,139 @@ impl WebRepo {
     }
 }
 
+/// Run only the authenticated forge CLI. Keep request contents out of argv.
+pub fn forge_api(forge: Forge, host: &str, endpoint: &str, body: Option<String>) -> Option<String> {
+    use super::{Cancel, process};
+    use std::process::{Command, Stdio};
+    let mut cmd = Command::new(match forge {
+        Forge::GitHub => "gh",
+        Forge::GitLab => "glab",
+        _ => return None,
+    });
+    cmd.args([
+        "api",
+        "--hostname",
+        host,
+        "--method",
+        if body.is_some() { "POST" } else { "GET" },
+    ])
+    .env("GH_PROMPT_DISABLED", "1")
+    .env("GLAB_PROMPT_DISABLED", "1")
+    .stderr(Stdio::piped());
+    if !matches!(host, "github.com" | "gitlab.com") {
+        for key in [
+            "GH_TOKEN",
+            "GITHUB_TOKEN",
+            "GITLAB_TOKEN",
+            "GITLAB_ACCESS_TOKEN",
+            "OAUTH_TOKEN",
+        ] {
+            cmd.env_remove(key);
+        }
+    }
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000);
+    if body.is_some() {
+        cmd.args(["--input", "-"]);
+    }
+    cmd.arg(endpoint);
+    let output = process::run(
+        &mut cmd,
+        body.unwrap_or_default().into_bytes(),
+        std::time::Duration::from_secs(15),
+        &Cancel::default(),
+    )
+    .ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+impl super::Git {
+    /// Only trust an explicit creation ref that still exists on this remote.
+    /// A tracking branch set by push -u is not evidence of ancestry.
+    pub fn review_origin(&self, push: &PushedBranch) -> Option<String> {
+        let root = &push.root;
+        let cancel = super::Cancel::default();
+        let mut cmd = self.command(root);
+        cmd.args([
+            "reflog",
+            "show",
+            "-100",
+            "--format=%gs",
+            "--end-of-options",
+            &format!("refs/heads/{}", push.branch),
+            "--",
+        ]);
+        let bytes = self.run(&mut cmd, super::STATUS_TIMEOUT, &cancel).ok()?;
+        let log = std::str::from_utf8(&bytes).ok()?;
+        let start = log.lines().last()?.strip_prefix("branch: Created from ")?;
+        if start == "HEAD" {
+            return None;
+        }
+        let remote = self
+            .remote_list(root, &cancel)
+            .ok()?
+            .1
+            .into_iter()
+            .find(|r| WebRepo::of(&r.url, |_| None).is_some_and(|r| r.base == push.repo.base))?;
+        let name = start.strip_prefix("refs/remotes/").unwrap_or(start);
+        let name = name
+            .strip_prefix(&format!("{}/", remote.name))
+            .or_else(|| start.strip_prefix("refs/heads/"))
+            .unwrap_or(start);
+        if name == "HEAD" || name == push.branch {
+            return None;
+        }
+        let tip = self.tracking_tip(root, &remote.name, name).ok()?;
+        (!tip.is_empty()).then(|| name.into())
+    }
+
+    /// Offline hint only. Use the tracking refs of the remote actually pushed to.
+    pub fn review_base(&self, push: &PushedBranch) -> Option<(String, bool)> {
+        let root = &push.root;
+        let cancel = super::Cancel::default();
+        let remote = self
+            .remote_list(root, &cancel)
+            .ok()?
+            .1
+            .into_iter()
+            .find(|r| WebRepo::of(&r.url, |_| None).is_some_and(|r| r.base == push.repo.base))?;
+        let prefix = format!("refs/remotes/{}/", remote.name);
+        let read = |args: &[&str]| {
+            let mut cmd = self.command(root);
+            cmd.args(args);
+            let out = self.run(&mut cmd, super::STATUS_TIMEOUT, &cancel).ok()?;
+            Some(String::from_utf8(out).ok()?.trim().to_owned())
+        };
+        let base = read(&["symbolic-ref", "-q", &format!("{prefix}HEAD")])?;
+        let name = base.strip_prefix(&prefix)?.to_owned();
+        let head = format!("{prefix}{}", push.branch);
+        let empty = read(&[
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--shortstat",
+            &format!("{base}...{head}"),
+            "--",
+        ])
+        .is_some_and(|out| out.is_empty());
+        Some((name, empty))
+    }
+}
+
 /// 推送实际更新的远程分支。只保留去掉凭据的项目地址。
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PushedBranch {
+    /// Local repository used by this particular push.
+    pub root: std::path::PathBuf,
     /// 目标分支，不含 refs/heads/ 前缀。
     pub branch: String,
     /// GitLab 返回的已有合并请求编号。
     pub iid: Option<u64>,
-    repo: WebRepo,
+    /// Credential-free destination.
+    pub repo: WebRepo,
 }
 
 impl PushedBranch {
@@ -143,6 +269,7 @@ impl PushedBranch {
 
 /// 只从 git push --porcelain 的标准输出取实际目标。远端消息仅用于识别同一项目的 MR 编号。
 pub(super) fn report_push(
+    root: &std::path::Path,
     stdout: &[u8],
     stderr: &[u8],
     reports: &std::sync::mpsc::Sender<PushedBranch>,
@@ -175,6 +302,7 @@ pub(super) fn report_push(
             && let Some(repo) = repo.clone()
         {
             branches.push(PushedBranch {
+                root: root.to_owned(),
                 repo,
                 branch: branch.to_owned(),
                 iid: None,
@@ -214,7 +342,12 @@ mod tests {
 
     fn pushes(output: &str, remote: &str) -> Vec<PushedBranch> {
         let (tx, rx) = std::sync::mpsc::channel();
-        report_push(output.as_bytes(), remote.as_bytes(), &tx);
+        report_push(
+            std::path::Path::new("."),
+            output.as_bytes(),
+            remote.as_bytes(),
+            &tx,
+        );
         rx.try_iter().collect()
     }
 

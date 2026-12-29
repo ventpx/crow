@@ -242,6 +242,9 @@ pub(crate) struct BranchState {
     pub finished: Option<Clock>,
     /// 起过几个操作；正在做的是第几个。
     pub(in crate::app) started: u64,
+    pub(super) review_push: Option<u64>,
+    pub(super) reviews: (Sender<super::review::Reply>, Receiver<super::review::Reply>),
+    pub(super) review_id: u64,
     results: (Sender<Done>, Receiver<Done>),
     /// 后台送达的输入请求及其所属操作的编号。
     pub(super) questions: QuestionChannel,
@@ -264,6 +267,9 @@ impl Default for BranchState {
             running: None,
             finished: None,
             started: 0,
+            review_push: None,
+            reviews: channel(),
+            review_id: 0,
             results: channel(),
             questions: channel(),
             asking: None,
@@ -1231,10 +1237,18 @@ impl App {
 
     /// 收下后台做完的分支操作。
     pub(in crate::app) fn poll_branch_ops(&mut self) {
+        self.poll_reviews();
         while let Ok(done) = self.git.branch.results.1.try_recv() {
             self.end_git_questions(done.id);
+            let review = self.git.branch.review_push == Some(done.id);
+            if review {
+                self.git.branch.review_push = None;
+            }
             for push in done.pushed {
-                self.offer_merge_request(push);
+                let open = review
+                    && done.root.as_ref() == Some(&push.root)
+                    && self.git.branch.started == done.id;
+                self.offer_merge_request(push, open);
             }
             if self
                 .git

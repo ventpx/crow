@@ -1082,15 +1082,30 @@ impl Renderer {
     /// declarations are hints. A successful frame is submitted to the GPU in draw order.
     /// Returns false when a drawable or the resources needed for the frame are unavailable.
     pub fn draw(&mut self, user: impl FnMut(&mut Frame<'_>)) -> bool {
+        self.draw_frame(false, user)
+    }
+
+    /// Skip acquiring and presenting an identical application frame. Use `draw` for
+    /// OS exposure, resize and benchmark frames that must actually be presented.
+    pub fn draw_if_changed(&mut self, user: impl FnMut(&mut Frame<'_>)) -> bool {
+        self.draw_frame(!self.stale && !cfg!(target_os = "macos"), user)
+    }
+
+    fn draw_frame(&mut self, defer: bool, user: impl FnMut(&mut Frame<'_>)) -> bool {
         let (size, drawable, mut scene, timing) = match &mut self.target {
             Target::Gpu(target) => {
                 let started = target.timing_enabled().then(Instant::now);
-                let Ok(drawable) = target.platform.acquire() else {
-                    return false;
+                let drawable = if defer {
+                    None
+                } else {
+                    let Ok(frame) = target.platform.acquire() else {
+                        return false;
+                    };
+                    Some(frame)
                 };
                 (
                     target.platform.size(),
-                    Some(drawable),
+                    drawable,
                     std::mem::take(&mut target.scene),
                     started.map(|start| (start.elapsed(), Instant::now())),
                 )
@@ -1111,11 +1126,23 @@ impl Renderer {
         let drawn = match &mut self.target {
             Target::Gpu(target) => {
                 target.scene = scene;
-                target.draw(
-                    drawable.expect("window drawable acquired before recording"),
-                    timing.map(|(acquire, start)| (acquire, start.elapsed())),
-                    self.stale,
-                )
+                let mut times = timing.map(|(acquire, start)| (acquire, start.elapsed()));
+                let frame = if let Some(frame) = drawable {
+                    frame
+                } else {
+                    if target.unchanged() {
+                        return true;
+                    }
+                    let start = times.map(|_| Instant::now());
+                    let Ok(frame) = target.platform.acquire() else {
+                        return false;
+                    };
+                    if let Some((time, (wait, _))) = start.zip(times.as_mut()) {
+                        *wait += time.elapsed();
+                    }
+                    frame
+                };
+                target.draw(frame, times, self.stale)
             }
             Target::Image(images) => {
                 let next = (images.last + 1) % images.images.len();

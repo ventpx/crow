@@ -5,6 +5,46 @@ use super::*;
 use crow_config::TerminalSession;
 use crow_pty::protocol::{Decoder, ToHelper};
 
+#[test]
+fn terminal_bursts_share_a_deadline_without_delaying_input() {
+    use std::time::{Duration, Instant};
+
+    let mut app = blank_app(false);
+    let start = Instant::now();
+    app.frame.frame_interval = Duration::from_millis(8);
+    for (focused, active, millis) in [(true, true, 8), (true, false, 33), (false, true, 80)] {
+        app.window.focused = focused;
+        app.frame.dirty = false;
+        app.terminal.last_frame = Some(start);
+        let due = start + Duration::from_millis(millis);
+        for offset in 1..millis {
+            let now = start + Duration::from_millis(offset);
+            app.request_terminal_output(now, active);
+            assert_eq!(app.terminal_output_tick(now), Some(due));
+            assert!(!app.frame.dirty);
+        }
+        assert_eq!(app.terminal_output_tick(due), None);
+        assert!(app.frame.dirty);
+        app.frame.dirty = false;
+        assert_eq!(app.terminal_output_tick(due), None);
+        assert!(!app.frame.dirty);
+
+        app.request_terminal_output(start, active);
+        app.request_redraw();
+        assert_eq!(app.terminal_output_tick(start), None);
+        assert!(app.frame.dirty);
+    }
+    app.frame.dirty = false;
+    app.window.focused = true;
+    for active in [false, true, false] {
+        app.request_terminal_output(start, active);
+    }
+    assert_eq!(
+        app.terminal_output_tick(start),
+        Some(start + app.frame.frame_interval)
+    );
+}
+
 /// 恢复现场：先写回保存的输出、沿用文件名，没保存过的终端起新的文件名；用户关掉的终端删掉保存
 /// 的输出，换目录时其余终端先保存；关闭保存时各终端不再保存，保存的输出删掉。
 #[test]

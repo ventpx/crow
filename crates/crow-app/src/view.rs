@@ -363,9 +363,7 @@ fn draw_contents(app: &mut App, frame: &mut Frame<'_>) {
 
     suggest::draw_suggest(app, frame);
     draw_tree_drag(app, frame);
-    if app.dragged_commit_file().is_none() {
-        draw_commit_drag(app, frame);
-    }
+    draw_commit_drag(app, frame);
     draw_tab_drag(app, frame);
 
     // 新建工作树对话框覆盖整个窗口，打开时同样不绘制悬停提示。

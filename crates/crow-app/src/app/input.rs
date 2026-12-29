@@ -20,6 +20,10 @@ pub(crate) struct InputState {
     pub(in crate::app) touch: touch::TouchState,
     /// 两段组合键（如 `⌘K ⌘S`）的第一段，正在等待第二段。
     pub(crate) pending_chord: Option<keyboard::PendingChord>,
+    /// 按住 Shift+Tab 的终端及待发送的按键，调整过分隔线后清空字节。
+    pub(in crate::app) terminal_resize: Option<(u16, Vec<u8>)>,
+    /// 先松开组合键时，仍按住的方向键不应继续输入到 shell。
+    pub(in crate::app) resize_arrow: Option<winit::keyboard::NamedKey>,
     /// 单按修饰键的状态，用于连按两下修饰键的快捷键。
     pub(crate) taps: tap::Taps,
 }

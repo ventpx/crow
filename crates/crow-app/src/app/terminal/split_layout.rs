@@ -15,6 +15,19 @@ pub(super) enum PaneLayout {
 }
 
 impl PaneLayout {
+    pub(super) fn swap_panes(&mut self, a: u16, b: u16) {
+        match self {
+            Self::Pane(id) if *id == a => *id = b,
+            Self::Pane(id) if *id == b => *id = a,
+            Self::Pane(_) => {}
+            Self::Split { children, .. } => {
+                for (_, node) in children {
+                    node.swap_panes(a, b);
+                }
+            }
+        }
+    }
+
     pub(super) fn insert(&mut self, source: u16, new: u16, axis: Option<Axis>) -> bool {
         match self {
             Self::Pane(id) if *id == source => {

@@ -27,6 +27,7 @@ pub(crate) mod rebase;
 mod refresh;
 mod repo_list;
 mod repository;
+pub(crate) mod review;
 pub(super) mod rewrite;
 mod stepping;
 mod tree_marks;

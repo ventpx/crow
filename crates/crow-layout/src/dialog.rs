@@ -373,6 +373,7 @@ impl DialogLayout {
         values: usize,
         inputs: usize,
         remember: bool,
+        remove_source: bool,
     ) -> Self {
         let w = QUESTION_W.min(window.w - SETTINGS_MARGIN * 2.0).max(0.0);
         let inner = (w - SETTINGS_PAD * 2.0).max(0.0);
@@ -407,11 +408,15 @@ impl DialogLayout {
         let rows: Vec<Rect> = (0..values).map(|_| row(&mut y)).collect();
         let fields: Vec<Rect> = (0..inputs).map(|_| row(&mut y)).collect();
         // 勾选框的左边与输入框的左边对齐，与上面一行的间隔同其他表单的勾选项。
-        let option = remember.then(|| {
-            let option = Rect::new(cx, y + 2.0, cw, DIALOG_FIELD_H);
-            y = option.bottom();
-            option
-        });
+        let options = [DialogPart::Checkout, DialogPart::Copy]
+            .into_iter()
+            .take(usize::from(remember) + usize::from(remove_source))
+            .map(|part| {
+                let option = Rect::new(cx, y + 2.0, cw, DIALOG_FIELD_H);
+                y = option.bottom();
+                (part, option)
+            })
+            .collect::<Vec<_>>();
         y += 6.0;
         let confirm = Rect::new(
             x + inner - DIALOG_BUTTON_W,
@@ -443,8 +448,9 @@ impl DialogLayout {
             close: at(close),
             labels: labels.into_iter().map(at).collect(),
             branch: field(0),
-            options: (option.into_iter())
-                .map(|row| (DialogPart::Checkout, at(row)))
+            options: options
+                .into_iter()
+                .map(|(part, row)| (part, at(row)))
                 .collect(),
             cancel: at(cancel),
             confirm: at(confirm),
@@ -572,7 +578,7 @@ impl DialogLayout {
     /// 主按钮克隆中显示「正在克隆…」，按字定宽：`confirm_w` 是这一帧的按钮宽度，不足标准宽度时
     /// 取标准宽度。
     pub fn clone_form(window: Rect, confirm_w: f32) -> Self {
-        let mut layout = Self::question(window, 0, 0, 3, false);
+        let mut layout = Self::question(window, 0, 0, 3, false, false);
         layout.widen_confirm(confirm_w);
         let rect = std::mem::take(&mut layout.third);
         let change = Rect::new(
@@ -591,7 +597,7 @@ impl DialogLayout {
     /// 主按钮的字随连接的进度变化（「连接」「正在安装服务程序…」等），按字定宽：`confirm_w`
     /// 是这一帧的按钮宽度，不足标准宽度时取标准宽度。
     pub fn connect_form(window: Rect, confirm_w: f32) -> Self {
-        let mut layout = Self::question(window, 0, 0, 3, false);
+        let mut layout = Self::question(window, 0, 0, 3, false, false);
         layout.widen_confirm(confirm_w);
         layout.place_choose(layout.third);
         layout

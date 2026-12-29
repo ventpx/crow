@@ -114,6 +114,7 @@ pub struct Scene {
     glyph_lookup: HashMap<Identity, usize>,
     glyphs: Vec<GlyphId>,
     glyph_draws: Vec<(usize, usize)>,
+    pub(crate) scroll_views: Vec<damage::ScrollView>,
     alpha: bool,
     export_bitmap: bool,
     target: (u32, u32),
@@ -141,6 +142,7 @@ impl Scene {
         self.glyph_lookup.clear();
         self.glyphs.clear();
         self.glyph_draws.clear();
+        self.scroll_views.clear();
         self.cuts.clear();
         self.captures.clear();
         self.capture_words = 0;

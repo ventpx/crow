@@ -108,6 +108,7 @@ impl App {
             self.press_window_control(control);
         }
 
+        self.release_terminal_swap(button);
         self.terminal_mouse_up();
         self.release_terminal_tab();
         if let Drag::AuxTab { tab, moving, .. } = self.pointer.drag {

@@ -223,6 +223,14 @@ impl App {
             entries.push(MenuEntry::Item(MenuCommand::CommitPush, pushes));
         }
         entries.extend([
+            MenuEntry::Item(
+                MenuCommand::CommitReview,
+                pushes && !self.git.remotes.is_empty(),
+            ),
+            MenuEntry::Item(
+                MenuCommand::OpenReview,
+                idle && !self.git.remotes.is_empty(),
+            ),
             MenuEntry::Item(MenuCommand::CommitSync, pushes),
             MenuEntry::Separator,
         ]);
@@ -258,6 +266,8 @@ impl App {
         match command {
             MenuCommand::CommitRun => self.git_commit(),
             MenuCommand::CommitPush => self.confirm_commit_and_push(),
+            MenuCommand::CommitReview => self.confirm_commit_then(false, true),
+            MenuCommand::OpenReview => self.open_branch_review(),
             MenuCommand::CommitSync => self.confirm_commit_and_sync(),
             MenuCommand::CommitAmend => self.toggle_amend(),
             MenuCommand::CommitSignOff => self.toggle_sign_off(),
@@ -274,16 +284,16 @@ impl App {
 
     /// 提交勾上的文件，成功以后继续推送。
     pub(in crate::app) fn git_commit_and_push(&mut self) {
-        self.git_commit_then(false);
+        self.git_commit_then(false, false);
     }
 
     /// 提交勾上的文件，成功以后与上游同步（先拉取再推送）。
     pub(in crate::app) fn git_commit_and_sync(&mut self) {
-        self.git_commit_then(true);
+        self.git_commit_then(true, false);
     }
 
     /// 提交，成功以后推送（`sync` 时同步）。
-    pub(super) fn git_commit_then(&mut self, sync: bool) {
+    pub(in crate::app) fn git_commit_then(&mut self, sync: bool, review: bool) {
         if self.commit_follow_up_blocked() {
             if !self.git.commit.pending() {
                 self.git.commit.drop_push_intent();
@@ -293,6 +303,7 @@ impl App {
         // 并入历史提交时提交以后要变基，不推送。
         let push = self.git.commit.into.is_none();
         self.git.commit.push_after = push;
+        self.git.commit.review_after = review && push;
         self.git.commit.sync_after = sync && push;
         self.git_commit_resumed();
     }
@@ -342,6 +353,8 @@ impl App {
             MenuCommand::GitSkip => self.confirm_skip(),
             MenuCommand::CommitRun => self.git_commit(),
             MenuCommand::CommitPush
+            | MenuCommand::CommitReview
+            | MenuCommand::OpenReview
             | MenuCommand::CommitSync
             | MenuCommand::CommitAmend
             | MenuCommand::CommitSignOff

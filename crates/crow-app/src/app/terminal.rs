@@ -274,6 +274,9 @@ pub(crate) struct TerminalPanel {
     pub pointed: Option<TermLink>,
     /// 有标签在等新尺寸的一帧、面板又变了时：什么时候不再等（见 [`App::sync_terminal`]）。
     pub resize_due: Option<Instant>,
+    /// 上次成功呈现的起始时间和多个终端共用的下一次输出刷新期限。
+    pub(in crate::app) last_frame: Option<Instant>,
+    pub(in crate::app) output_due: Option<Instant>,
     /// 启动不了时给用户看的原因，画在面板里。
     pub error: Option<String>,
     next_id: u16,

@@ -84,8 +84,13 @@ fn dragging_a_git_selection_types_quoted_paths_in_the_target_terminal_pane() {
     assert_eq!(app.dragged_commit_file(), Some((spaced.as_path(), 2)));
     assert_eq!(app.pointer.cursor_icon, CursorIcon::Copy);
     paint(&mut app);
+    // 取鼠标右下方拖动卡片的左内边距，避开图标和文字。
+    let card = (left.x + 26.0, left.y + 26.0);
+    assert!(near(pixel(&app, card), app.palette.popup_bg));
     app.on_mouse_up(MouseButton::Left);
     settle_commit_click(&mut app);
+    paint(&mut app);
+    assert!(!near(pixel(&app, card), app.palette.popup_bg));
 
     let expected = format!("{} {} ", shell_quote(&main), shell_quote(&spaced));
     assert_eq!(app.input_sent_to(&log, left_id), expected.as_bytes());
@@ -129,6 +134,9 @@ fn another_repository_file_can_be_dropped_in_an_editor_terminal() {
     app.on_mouse_move(from.0, from.1);
     app.on_mouse_down(MouseButton::Left);
     app.on_mouse_move(drop_at.0, drop_at.1);
+    paint(&mut app);
+    let card = (drop_at.0 + 21.0, drop_at.1 + 21.0);
+    assert!(near(pixel(&app, card), app.palette.popup_bg));
     app.on_mouse_up(MouseButton::Left);
     settle_commit_click(&mut app);
     assert_eq!(

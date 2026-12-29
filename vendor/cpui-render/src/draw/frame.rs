@@ -66,6 +66,21 @@ pub struct Frame<'a> {
 }
 
 impl Frame<'_> {
+    /// Hint at vertical movement of a line-based viewport. The renderer checks all
+    /// overlapping drawing commands before reusing pixels from the previous frame.
+    pub fn scroll_view(&mut self, id: u64, rect: Rect, first: u64, origin: f32, line: f32) {
+        let r = self.clip(rect);
+        if !r.is_empty() {
+            self.gpu.scroll_views.push(crate::gpu::ScrollView {
+                id,
+                area: [r.x0, r.y0, r.x1, r.y1],
+                first,
+                origin: origin * self.scale + self.shift.1 as f32,
+                line: line * self.scale,
+            });
+        }
+    }
+
     /// The GPU compares complete scenes to detect changed tiles after recording.
     /// Every visible item must be recorded even for a blink-only redraw.
     pub fn damaged(&self, rect: Rect) -> bool {

@@ -360,6 +360,22 @@ fn draw_panes(app: &mut App, frame: &mut Frame<'_>) {
         }
     }
     draw_content(app, frame, focused);
+    if let Some(index) = app.terminal_swap_index() {
+        let rect = geometry
+            .bodies
+            .get(index)
+            .copied()
+            .unwrap_or_else(|| app.terminal_view());
+        frame.rect(rect, p.accent.alpha(0.16));
+        for edge in [
+            Rect::new(rect.x, rect.y, rect.w, 2.0),
+            Rect::new(rect.x, rect.bottom() - 2.0, rect.w, 2.0),
+            Rect::new(rect.x, rect.y, 2.0, rect.h),
+            Rect::new(rect.right() - 2.0, rect.y, 2.0, rect.h),
+        ] {
+            frame.rect(edge, p.accent);
+        }
+    }
 }
 
 /// 绘制前台终端的内容：网格、命令块、选区、光标和滚动条。
@@ -416,6 +432,9 @@ fn draw_content(app: &mut App, frame: &mut Frame<'_>, focused: bool) {
     let view = app.terminal_view();
     let band_clip = Rect::new(card.x, view.y, card.w, view.h);
     let (first, origin) = app.terminal_origin();
+    // 吸顶命令、底部光标和右侧滚动条不随正文一起平移。
+    let interior = Rect::new(view.x, view.y + lh, view.w - 12.0, view.h - 3.0 * lh);
+    frame.scroll_view(u64::from(tab.id), interior, first, origin, lh);
     let count = tab.grid_rows() as u64 + 2;
     if !tab.images.is_empty() {
         draw_images(frame, tab, grid, view, (cell, lh), (first, origin), true);

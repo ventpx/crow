@@ -462,6 +462,9 @@ impl App {
 
     /// 当前的询问对话框是否提供「记住密码」。
     pub(in crate::app) fn question_remembers(&self) -> bool {
+        if let Some(FormKind::Review(r)) = self.overlays.form_dialog.as_ref().map(|d| &d.kind) {
+            return !r.view().remember.is_empty();
+        }
         let asking = (self.overlays.form_dialog.as_ref())
             .is_some_and(|dialog| matches!(dialog.kind, FormKind::Question(..)));
         asking && self.git.branch.remember.is_some()

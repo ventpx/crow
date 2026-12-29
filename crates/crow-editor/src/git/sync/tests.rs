@@ -362,7 +362,12 @@ fn gitlab_push_reports_the_updated_branch_once() {
     let push = || git.push_to(&work, ("HEAD", "origin", "feat/test"), false, false, None);
     push().unwrap();
     let pushed = rx.try_recv().unwrap();
+    assert_eq!(pushed.root, work);
     assert_eq!(pushed.branch, "feat/test");
+    sh(&work, &["remote", "set-head", "origin", "main"]);
+    assert_eq!(git.review_base(&pushed), Some(("main".to_owned(), true)));
+    sh(&work, &["branch", "feat/test", "origin/main"]);
+    assert_eq!(git.review_origin(&pushed).as_deref(), Some("main"));
     assert_eq!(pushed.iid, Some(27));
     push().unwrap();
     assert!(rx.try_recv().is_err());

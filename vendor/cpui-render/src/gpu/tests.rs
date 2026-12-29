@@ -403,7 +403,11 @@ fn retained_pixels_require_a_successful_seed_and_unchanged_resources() {
     for value in [23, 192] {
         scene.clear(0xff00_0020);
         scene.image(area, area, (1, 1), &[value, 120, 85, 255], 255);
+        assert!(!history.unchanged(&scene, size));
         assert_eq!(history.plan(&scene, size), Update::Full);
+        assert!(!history.unchanged(&scene, size));
+        history.submitted(Update::Full);
+        assert!(history.unchanged(&scene, size));
         assert_eq!(history.plan(&scene, size), Update::Seed);
         // Abandon the encoder without submitting.
         assert_eq!(history.plan(&scene, size), Update::Seed);
@@ -454,7 +458,12 @@ fn moving_and_erasing_a_caret_over_glyphs_matches_every_full_frame() {
         // The same two glyphs are already in the list. Switching the last
         // instance must still damage it even with identical bounds and edge count.
         (Some(31), 2, Update::Patch([28, 20, 36, 28])),
-        (Some(31), 3, Update::Full),
+        // Adding a new glyph shifts the index of the unchanged glyph at x=68.
+        (Some(31), 3, Update::Patch([28, 20, 36, 28])),
+        // Same command bytes and glyph index, but different outline identity.
+        (Some(31), 4, Update::Patch([28, 20, 36, 28])),
+        (Some(31), 4, Update::Reuse),
+        (Some(31), 1, Update::Patch([28, 20, 36, 28])),
     ];
     let readback = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("Full and incremental frames"),
@@ -467,7 +476,7 @@ fn moving_and_erasing_a_caret_over_glyphs_matches_every_full_frame() {
         scene.checker(all, all, 4, [0xff22_3344, 0xff88_9977]);
         scene.rect([21, 14, 42, 29], all, 0x7788_6633, [4.0; 4]);
         let gamma = std::array::from_fn(|v| v as u8);
-        for (id, x) in [(1, 0), (2, 8), (last, 28)] {
+        for (id, x) in [(1, 0), (2, 8), (last, 28), (5, 68)] {
             let width = 4.0 + f32::from(id);
             let outline = GlyphOutline::new(
                 &[
@@ -502,7 +511,7 @@ fn moving_and_erasing_a_caret_over_glyphs_matches_every_full_frame() {
         assert!(full.encode_with_queue(&scene, &device, &queue, &mut encoder));
         let update = history.plan(&scene, (w, h));
         assert_eq!(update, expected);
-        assert!(retained.encode_retained(&mut scene, &device, &queue, &mut encoder, update));
+        assert!(retained.encode_retained(&mut scene, &device, &queue, &mut encoder, &update));
         if matches!(update, Update::Patch(_)) {
             assert!(retained.upload_bytes() < full.upload_bytes());
         } else if update == Update::Reuse {
@@ -520,6 +529,10 @@ fn moving_and_erasing_a_caret_over_glyphs_matches_every_full_frame() {
         queue.submit([encoder.finish()]);
         history.submitted(update);
     }
+    compare_frames(&device, &readback, bytes);
+}
+
+fn compare_frames(device: &wgpu::Device, readback: &wgpu::Buffer, bytes: u64) {
     let slice = readback.slice(..);
     let (signal, ready) = std::sync::mpsc::sync_channel(1);
     slice.map_async(wgpu::MapMode::Read, move |result| {
@@ -532,4 +545,124 @@ fn moving_and_erasing_a_caret_over_glyphs_matches_every_full_frame() {
         let (expected, actual) = pair.split_at(bytes as usize);
         assert!(expected == actual, "frame {i} differs");
     }
+}
+
+#[test]
+fn insertions_in_two_panes_do_not_damage_the_intervening_panel() {
+    use super::scene::damage::{History, Update};
+    let mut history = History::default();
+    let mut scene = Scene::default();
+    let size = (800, 600);
+    for (i, inserted) in [false, true, false].into_iter().enumerate() {
+        scene.clear(0xffeeeeee);
+        for rect in [[10, 10, 20, 20], [50, 0, 750, 600], [780, 580, 790, 590]] {
+            if inserted || rect[0] == 50 {
+                scene.rect(rect, rect, 0xff445566, [0.; 4]);
+            }
+        }
+        assert!(!history.unchanged(&scene, size));
+        let plan = history.plan(&scene, size);
+        if i == 0 {
+            assert_eq!(plan, Update::Full);
+            history.submitted(plan);
+            assert_eq!(history.plan(&scene, size), Update::Seed);
+            history.submitted(Update::Seed);
+        } else {
+            assert_eq!(plan.pixels(size), 200);
+            history.submitted(plan);
+        }
+    }
+}
+
+#[test]
+fn split_edits_and_bidirectional_scroll_match_full_frames() {
+    use super::paths::GlyphOutline;
+    use super::scene::damage::{History, ScrollView, Update};
+    use crate::text::antialias::Raster;
+    let (device, queue) = crow_gpu_platform::offscreen_device().unwrap();
+    let size = (192, 160);
+    let full = Canvas::new(&device, size.0, size.1).unwrap();
+    let partial = Canvas::new(&device, size.0, size.1).unwrap();
+    let bytes = full.pixels().size();
+    let cases = [0, 0, 0, 1, 0, 1];
+    let readback = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: 2 * bytes * cases.len() as u64,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut history = History::default();
+    let outline = GlyphOutline::new(
+        &[
+            [0., 0., 6., 0.],
+            [6., 0., 6., 8.],
+            [6., 8., 0., 8.],
+            [0., 8., 0., 0.],
+        ],
+        &[],
+    );
+    let gamma = std::array::from_fn(|v| v as u8);
+    for (i, first) in cases.into_iter().enumerate() {
+        let mut scene = Scene::default();
+        scene.clear(0xff111122);
+        scene.set_target(size);
+        let view = [16, 16, 144, 144];
+        scene.scroll_views.push(ScrollView {
+            id: 1,
+            area: view,
+            first,
+            origin: 16.,
+            line: 16.,
+        });
+        for row in 0..8 {
+            let y = 16 + 16 * row;
+            let id = first as u16 + row as u16;
+            for x in (16..144).step_by(8) {
+                scene.glyph(
+                    identity(id),
+                    [x, y, x + 8, y + 8],
+                    view,
+                    0xff334400 + u32::from(id) * 20,
+                    &outline,
+                    (x, y),
+                    Raster::Grayscale,
+                    false,
+                    &gamma,
+                );
+            }
+        }
+        for x in [0, 180] {
+            let rect = [x, 1, x + 5, 9];
+            scene.rect(rect, rect, 0xff112200 + i as u32, [0.; 4]);
+        }
+        if i == 5 {
+            // A stationary selection makes the overlapping rows unsafe to copy.
+            scene.rect([30, 40, 80, 60], view, 0x88992211, [0.; 4]);
+        }
+        let mut encoder = device.create_command_encoder(&Default::default());
+        assert!(full.encode_with_queue(&scene, &device, &queue, &mut encoder));
+        let update = history.plan(&scene, size);
+        match i {
+            2 => assert!(matches!(&update, Update::Batch(r,None) if r.len()==2)),
+            3 | 4 => assert!(matches!(&update, Update::Batch(_, Some(_))), "{update:?}"),
+            5 => assert!(!matches!(&update, Update::Batch(_, Some(_)))),
+            _ => {}
+        }
+        assert!(partial.encode_retained(&mut scene, &device, &queue, &mut encoder, &update));
+        if i == 2 {
+            assert!(scene.glyphs().is_empty());
+        }
+        for (j, canvas) in [&full, &partial].into_iter().enumerate() {
+            encoder.copy_buffer_to_buffer(
+                canvas.pixels(),
+                0,
+                &readback,
+                (2 * i + j) as u64 * bytes,
+                bytes,
+            );
+        }
+        queue.submit([encoder.finish()]);
+        history.submitted(update);
+    }
+    compare_frames(&device, &readback, bytes);
 }

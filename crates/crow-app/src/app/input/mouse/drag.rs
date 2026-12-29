@@ -214,6 +214,7 @@ impl App {
                 self.resize_search_dialog((x, y), edge, (from, rect));
             }
             Drag::Picture { at } => self.drag_picture(x, y, at),
+            Drag::TerminalSwap { .. } => self.drag_terminal_swap(x, y),
             Drag::TerminalSelect | Drag::TerminalMouse(_) => self.terminal_mouse_drag(x, y),
             Drag::None if self.terminal_group_focused_at(x, y) => self.terminal_mouse_hover(x, y),
             Drag::Select { by_word, origin } => self.drag_select(x, y, by_word, origin),

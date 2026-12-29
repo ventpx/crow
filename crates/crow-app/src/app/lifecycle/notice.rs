@@ -50,13 +50,20 @@ pub enum NoticeAction {
     /// 「安装方法」：在只读标签中打开各个格式化工具的安装说明。
     ///
     /// `dir` 是文件所在的目录。
-    Install { tools: Vec<String>, dir: PathBuf },
+    Install {
+        tools: Vec<String>,
+        dir: PathBuf,
+    },
     /// 「去设置」：打开设置的格式化一页，在那里指定工具命令。
     FormatSettings,
     /// 「查看输出」：在只读标签中打开 Git 操作的输出。
     GitOutput,
     /// 在浏览器中创建或查看本次推送的 GitLab 合并请求。
-    MergeRequest { url: String, existing: bool },
+    Review(Box<crate::app::git::review::Review>),
+    MergeRequest {
+        url: String,
+        existing: bool,
+    },
     /// 「信任此仓库…」：操作因这个仓库的配置不可信而被拒绝，再次询问是否信任。
     TrustGitRepository(PathBuf),
     /// 「重新连接」：重新连接远端主机并回到其上的目录。
@@ -127,6 +134,7 @@ impl NoticeAction {
             NoticeAction::ShowOutput(_) | NoticeAction::GitOutput => {
                 t!("workspace-notice-show-output")
             }
+            NoticeAction::Review(_) => t!("git-review-open"),
             NoticeAction::MergeRequest { existing: true, .. } => t!("git-view-merge-request"),
             NoticeAction::MergeRequest {
                 existing: false, ..
@@ -451,6 +459,7 @@ impl App {
                 self.show_output_tab(t!("settings-keys-skipped-title"), &text);
             }
             NoticeAction::Install { tools, dir } => self.show_install_guide(&tools, &dir),
+            NoticeAction::Review(review) => self.show_review(*review),
             NoticeAction::MergeRequest { url, .. } => self.open_web_link(url, false),
             NoticeAction::FormatSettings => {
                 self.open_settings();

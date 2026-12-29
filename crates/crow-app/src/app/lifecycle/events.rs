@@ -623,6 +623,9 @@ impl App {
     /// 回到文件树和终端。日志已不显示时，日志的输入框把焦点交还编辑区。每个事件处理完之后
     /// 也核对一次，兜住后台任务的完成。
     pub(in crate::app) fn settle_focus(&mut self) {
+        if self.focus != Focus::Terminal {
+            self.input.terminal_resize = None;
+        }
         if self.panels.name_input.is_some() && !self.name_input_holds_focus() {
             self.finish_name_input();
         }
@@ -662,6 +665,7 @@ impl App {
         self.update_foreground(focused);
         // 离开窗口时停止录制按键，菜单项的快捷键随之恢复，不影响别的窗口和应用。
         if !focused {
+            self.input.terminal_resize = None;
             self.dismiss_shortcut_hints();
             self.cancel_touch();
             self.set_recording(false);
@@ -802,6 +806,10 @@ impl App {
             UserEvent::GitOutput => self.refresh_git_output(),
             UserEvent::GitProgress => self.clone_progressed(),
             UserEvent::GitCommitStageAll(ok, never) => self.stage_all_confirmed(ok, never),
+            UserEvent::GitCommitReview(stages) => {
+                self.agree_stage_all(stages);
+                self.git_commit_then(false, true);
+            }
             UserEvent::GitCommitAndPush(stages) => {
                 self.agree_stage_all(stages);
                 self.git_commit_and_push();
@@ -1056,6 +1064,7 @@ impl App {
             self.touch_tick(now),
             self.shortcut_hint_tick(now),
             self.commit_file_preview_tick(now),
+            self.terminal_output_tick(now),
         ]
         .into_iter()
         .flatten()
@@ -1158,7 +1167,12 @@ impl App {
         // 焦点在终端时由程序的指定或 `terminal.cursorBlinking` 决定是否闪烁，其余位置由
         // `editor.cursorBlinking` 决定。
         let blinks = if self.focus == Focus::Terminal {
-            (self.terminal.tab()).is_none_or(|tab| self.terminal_cursor(tab.cursor).1)
+            self.terminal.tab().is_some_and(|tab| {
+                tab.cursor.visible
+                    && tab.ended.is_none()
+                    && !self.terminal.crashed
+                    && self.terminal_cursor(tab.cursor).1
+            })
         } else {
             self.config.cursor_blinking != Some(false)
         };

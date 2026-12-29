@@ -102,6 +102,10 @@ impl Target {
         self.timing.is_some()
     }
 
+    pub fn unchanged(&self) -> bool {
+        self.history.unchanged(&self.scene, self.platform.size())
+    }
+
     pub fn draw(
         &mut self,
         frame: wgpu::SurfaceTexture,
@@ -155,58 +159,89 @@ impl Target {
                 return false;
             }
         } else {
-            if !canvas.encode_retained(&mut self.scene, device, queue, &mut encoder, update) {
+            if !canvas.encode_retained(&mut self.scene, device, queue, &mut encoder, &update) {
                 return false;
             }
-            if self.blit_bindings.is_none() {
-                let dimensions = [width, height, 0, 0];
-                presentation_upload = std::mem::size_of_val(&dimensions) as u64;
-                let dimensions = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("CPUI presentation dimensions"),
-                    contents: bytemuck::bytes_of(&dimensions),
-                    usage: wgpu::BufferUsages::UNIFORM,
-                });
-                let resources = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("CPUI presentation inputs"),
-                    layout: &self.blit.get_bind_group_layout(0),
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: canvas.pixels().as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: dimensions.as_entire_binding(),
-                        },
-                    ],
-                });
-                self.blit_bindings = Some(resources);
-            }
-            let resources = self
-                .blit_bindings
-                .as_ref()
-                .expect("blit resources initialized");
+            // Packed ARGB words are already BGRA bytes on little-endian hosts.
+            // Rotating surface images still need every row, even on a tiny patch.
+            if cfg!(target_endian = "little")
+                && self.platform.format() == wgpu::TextureFormat::Bgra8Unorm
+                && frame
+                    .texture
+                    .usage()
+                    .contains(wgpu::TextureUsages::COPY_DST)
+                && (width * 4).is_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
             {
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("CPUI window blit"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &view,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                            store: wgpu::StoreOp::Store,
+                let timer = sample.and(self.timing.as_ref());
+                if let Some(t) = timer {
+                    t.copy_timestamp(&mut encoder, 1);
+                }
+                encoder.copy_buffer_to_texture(
+                    wgpu::TexelCopyBufferInfo {
+                        buffer: canvas.pixels(),
+                        layout: wgpu::TexelCopyBufferLayout {
+                            offset: 0,
+                            bytes_per_row: Some(width * 4),
+                            rows_per_image: None,
                         },
-                    })],
-                    depth_stencil_attachment: None,
-                    timestamp_writes: sample
-                        .and(self.timing.as_ref())
-                        .map(Timing::blit_timestamps),
-                    occlusion_query_set: None,
-                });
-                pass.set_pipeline(&self.blit);
-                pass.set_bind_group(0, resources, &[]);
-                pass.draw(0..3, 0..1);
+                    },
+                    frame.texture.as_image_copy(),
+                    frame.texture.size(),
+                );
+                if let Some(t) = timer {
+                    t.copy_timestamp(&mut encoder, 2);
+                }
+            } else {
+                if self.blit_bindings.is_none() {
+                    let dimensions = [width, height, 0, 0];
+                    presentation_upload = std::mem::size_of_val(&dimensions) as u64;
+                    let dimensions = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("CPUI presentation dimensions"),
+                        contents: bytemuck::bytes_of(&dimensions),
+                        usage: wgpu::BufferUsages::UNIFORM,
+                    });
+                    let resources = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("CPUI presentation inputs"),
+                        layout: &self.blit.get_bind_group_layout(0),
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: canvas.pixels().as_entire_binding(),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: dimensions.as_entire_binding(),
+                            },
+                        ],
+                    });
+                    self.blit_bindings = Some(resources);
+                }
+                let resources = self
+                    .blit_bindings
+                    .as_ref()
+                    .expect("blit resources initialized");
+                {
+                    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("CPUI window blit"),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view: &view,
+                            depth_slice: None,
+                            resolve_target: None,
+                            ops: wgpu::Operations {
+                                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                                store: wgpu::StoreOp::Store,
+                            },
+                        })],
+                        depth_stencil_attachment: None,
+                        timestamp_writes: sample
+                            .and(self.timing.as_ref())
+                            .map(Timing::blit_timestamps),
+                        occlusion_query_set: None,
+                    });
+                    pass.set_pipeline(&self.blit);
+                    pass.set_bind_group(0, resources, &[]);
+                    pass.draw(0..3, 0..1);
+                }
             }
         }
         if let Some((slot, timing)) = sample.zip(self.timing.as_ref()) {
@@ -217,14 +252,14 @@ impl Target {
         queue.submit([frame_commands]);
         let after_submit =
             after_encode.map(|(encode, start)| (encode, start.elapsed(), Instant::now()));
+        let raster_pixels = update.pixels(size);
         self.history.submitted(update);
         self.platform.present(frame);
         // Longer than a normal caret blink. Continuous input moves this one
         // deadline, and a direct-only window never schedules it.
-        self.purgeable_at = self
-            .blit_bindings
-            .as_ref()
-            .map(|_| crate::Instant::now() + Duration::from_secs(1));
+        if !direct || self.purgeable_at.is_some() {
+            self.purgeable_at = Some(crate::Instant::now() + Duration::from_secs(1));
+        }
         if let (Some(timing), Some((acquire, record)), Some((encode, submit, start))) =
             (self.timing.as_mut(), cpu_timing, after_submit)
         {
@@ -239,7 +274,7 @@ impl Target {
                     encode,
                     submit,
                     present: start.elapsed(),
-                    raster_pixels: update.pixels(size),
+                    raster_pixels,
                     upload_bytes: canvas.upload_bytes() + presentation_upload,
                 },
             );
@@ -285,4 +320,29 @@ fn popup_after_direct_resize_binds_the_current_frame() {
     draw(&mut target, 120, None);
     draw(&mut target, 120, Some(80));
     assert_ne!(target.blit_bindings.as_ref().unwrap(), &first);
+
+    // Reuse the event loop: winit permits only one per process. A second submission
+    // would seed retained pixels and schedule their release.
+    let window = events
+        .create_window(Window::default_attributes().with_visible(false))
+        .unwrap();
+    let mut renderer = crate::Renderer::new(
+        Arc::new(window),
+        crate::Color::hex(0x181820),
+        &crate::FontSet::default(),
+    )
+    .unwrap();
+    let paint = |frame: &mut crate::Frame<'_>| {
+        frame.rect(
+            crate::Rect::new(12.0, 12.0, 24.0, 24.0),
+            crate::Color::hex(0x009955),
+        );
+    };
+    assert!(renderer.draw(paint));
+    for _ in 0..120 {
+        assert!(renderer.draw_if_changed(paint));
+    }
+    assert!(renderer.purgeable_at().is_none());
+    assert!(renderer.draw(paint));
+    assert!(renderer.purgeable_at().is_some());
 }

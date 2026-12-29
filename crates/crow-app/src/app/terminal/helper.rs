@@ -892,6 +892,7 @@ impl App {
     pub(in crate::app) fn poll_terminal(&mut self) {
         let before = self.terminal.visible_state();
         let mut shown = false;
+        let mut active = false;
         loop {
             let Some(client) = &self.terminal.client else {
                 self.request_redraw();
@@ -899,7 +900,14 @@ impl App {
             };
             match client.poll() {
                 Poll::Message(message) => {
-                    shown |= self.terminal.message_is_shown(&message);
+                    if self.terminal.message_is_shown(&message) {
+                        shown = true;
+                        active |= self.focus == Focus::Terminal
+                            && self
+                                .terminal
+                                .tab()
+                                .is_some_and(|tab| message_tab(&message) == Some(tab.id));
+                    }
                     self.terminal_message(message);
                 }
                 Poll::Empty => break,
@@ -911,10 +919,41 @@ impl App {
             }
         }
         // 标题和前台进程随消息变化，编辑区中的终端标签跟着改名。
-        shown |= self.sync_terminal_editor_titles();
-        if shown || self.terminal.visible_state() != before {
+        if self.sync_terminal_editor_titles() || self.terminal.visible_state() != before {
+            self.request_redraw();
+        } else if shown {
+            self.request_terminal_output(Instant::now(), active);
+        }
+    }
+
+    /// 多个终端交错输出时合并到同一帧。输入和其他界面更新仍可提前触发绘制。
+    pub(in crate::app) fn request_terminal_output(&mut self, now: Instant, active: bool) {
+        let interval = if !self.window.focused {
+            Duration::from_millis(80)
+        } else if active {
+            self.frame.frame_interval
+        } else {
+            // 可见的非活动分屏独自输出时约 30 Hz；有前台更新时一并绘制。
+            self.frame.frame_interval.max(Duration::from_millis(33))
+        };
+        if !self.frame.dirty
+            && let Some(last) = self.terminal.last_frame
+            && now < last + interval
+        {
+            self.terminal.output_due = earliest(self.terminal.output_due, Some(last + interval));
+        } else {
             self.request_redraw();
         }
+    }
+
+    pub(in crate::app) fn terminal_output_tick(&mut self, now: Instant) -> Option<Instant> {
+        let due = self.terminal.output_due?;
+        if now < due && !self.frame.dirty {
+            return Some(due);
+        }
+        self.terminal.output_due = None;
+        self.request_redraw();
+        None
     }
 
     /// 处理辅助进程发来的一条消息。

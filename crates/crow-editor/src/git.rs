@@ -37,7 +37,7 @@ pub use pending::{FilePatch, PatchLimits, PendingPatch};
 pub use rebase::{RebaseAction, RebaseCommit, RebasePlan, RebaseStep, rebase_todo};
 pub use remote::{CloneProgress, Remote, TagTarget, repository_dir_name, valid_dir_name};
 pub use sync::{Carried, MINIMUM_VERSION, Outgoing, SyncSettings, Synced, TransferPreview};
-pub use web::{Forge, PushedBranch, WebRepo};
+pub use web::{Forge, PushedBranch, WebRepo, forge_api};
 mod discover;
 pub use discover::{
     are_repositories, find_repositories, find_root, is_repository, nested_repositories,
@@ -1123,7 +1123,7 @@ impl Git {
                     if let Some(report) = report {
                         let start = text.len() - output.stdout.len();
                         if let Some(summary) =
-                            web::report_push(&output.stdout, &text[..start], report)
+                            web::report_push(root, &output.stdout, &text[..start], report)
                         {
                             return Ok(summary);
                         }

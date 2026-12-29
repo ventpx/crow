@@ -76,6 +76,14 @@ impl App {
 
     /// [`Self::on_key`] 中按键本身的处理。
     fn key_pressed(&mut self, event: &KeyEvent) {
+        if event.state == ElementState::Released
+            && matches!(
+                event.logical_key,
+                Key::Named(NamedKey::Tab | NamedKey::Shift)
+            )
+        {
+            self.finish_terminal_resize();
+        }
         let base = self.key_base(event);
         if self.shortcut_hint_key(&base, &event.logical_key, event.state, event.repeat) {
             return;
@@ -162,6 +170,14 @@ impl App {
             && self.pointer.drag == Drag::MarkdownBlock
         {
             self.cancel_markdown_block_drag();
+            return;
+        }
+        if matches!(event.logical_key, Key::Named(NamedKey::Escape))
+            && matches!(self.pointer.drag, Drag::TerminalSwap { .. })
+        {
+            self.end_pointer_drag();
+            self.update_cursor_icon();
+            self.request_redraw();
             return;
         }
         if matches!(event.logical_key, Key::Named(NamedKey::Escape)) && self.tab_dragging() {

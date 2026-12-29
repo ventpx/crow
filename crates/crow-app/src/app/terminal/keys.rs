@@ -202,6 +202,79 @@ impl App {
         self.request_redraw();
     }
 
+    /// 等松键才发送单独的 Shift+Tab，以免调整大小时触发终端程序的反向制表。
+    pub(in crate::app) fn finish_terminal_resize(&mut self) {
+        if let Some((id, bytes)) = self.input.terminal_resize.take()
+            && !bytes.is_empty()
+            && self.focus == Focus::Terminal
+            && self.terminal.tab().is_some_and(|tab| tab.id == id)
+        {
+            self.terminal_input(bytes);
+        }
+    }
+
+    pub(in crate::app) fn terminal_resize_key(&mut self, key: &Key, repeat: bool) -> bool {
+        const STEP: f32 = 16.0;
+        if !repeat {
+            self.input.resize_arrow = None;
+        } else if self.input.terminal_resize.is_none()
+            && self
+                .input
+                .resize_arrow
+                .is_some_and(|arrow| *key == Key::Named(arrow))
+        {
+            return true;
+        }
+        let shift = self.pointer.modifiers == winit::keyboard::ModifiersState::SHIFT;
+        if shift && *key == Key::Named(NamedKey::Tab) {
+            if repeat {
+                return self.input.terminal_resize.is_some();
+            }
+            let Some(tab) = self.terminal.tab() else {
+                return false;
+            };
+            if tab.pane_count() == 1
+                && !self
+                    .terminal_group_splits()
+                    .iter()
+                    .any(|&(_, _, a, b)| a == self.terminal.group_at || b == self.terminal.group_at)
+            {
+                return false;
+            }
+            let mut bytes = Vec::new();
+            input::encode(
+                TermKey::Tab,
+                self.terminal_mods(),
+                tab.modes,
+                tab.keyboard,
+                &mut bytes,
+            );
+            self.input.terminal_resize = Some((tab.id, bytes));
+            return true;
+        }
+        let Some((id, bytes)) = &mut self.input.terminal_resize else {
+            return false;
+        };
+        let direction = match key {
+            Key::Named(NamedKey::ArrowLeft) => Some((false, -STEP)),
+            Key::Named(NamedKey::ArrowRight) => Some((false, STEP)),
+            Key::Named(NamedKey::ArrowUp) => Some((true, -STEP)),
+            Key::Named(NamedKey::ArrowDown) => Some((true, STEP)),
+            _ => None,
+        };
+        if let (Key::Named(arrow), Some((column, delta))) = (key, direction)
+            && shift
+            && self.terminal.tab().is_some_and(|tab| tab.id == *id)
+        {
+            self.input.resize_arrow = Some(*arrow);
+            bytes.clear();
+            self.resize_terminal_by(column, delta);
+            return true;
+        }
+        self.finish_terminal_resize();
+        false
+    }
+
     /// 焦点在终端时的按键（快捷键已经先处理过）。
     pub(in crate::app) fn on_key_terminal(&mut self, event: &KeyEvent) {
         if event.state != ElementState::Pressed {
@@ -218,6 +291,9 @@ impl App {
             )
         ) && self.terminal_error_key(event.logical_key == Key::Named(NamedKey::Enter))
         {
+            return;
+        }
+        if self.terminal_resize_key(&event.logical_key, event.repeat) {
             return;
         }
         let Some(tab) = self.terminal.tab() else {

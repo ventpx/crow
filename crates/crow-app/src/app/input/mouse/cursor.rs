@@ -23,6 +23,19 @@ impl App {
             self.set_cursor_icon(CursorIcon::Default);
             return;
         }
+        if let Drag::TerminalSwap {
+            moving: true,
+            target,
+            ..
+        } = self.pointer.drag
+        {
+            self.set_cursor_icon(if target.is_some() {
+                CursorIcon::Move
+            } else {
+                CursorIcon::NotAllowed
+            });
+            return;
+        }
         if self.dragged_commit_file().is_some() {
             let icon = if self.terminal_drop_group(x, y).is_some() {
                 CursorIcon::Copy
