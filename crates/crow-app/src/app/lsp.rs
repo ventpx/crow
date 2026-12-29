@@ -638,6 +638,15 @@ impl App {
         self.sync_lsp_documents();
         let ids: Vec<_> = self.editor.documents.iter().map(|doc| doc.id).collect();
         for id in ids {
+            // 启动服务器也会同步文档。复用仍有效的探测结果，避免重复探测和递归启动。
+            if self
+                .lsp
+                .probes
+                .get(&id)
+                .is_some_and(|probe| self.current_lsp_probe(probe))
+            {
+                continue;
+            }
             self.probe_lsp(id, false);
         }
     }
@@ -649,7 +658,7 @@ impl App {
         let Some(id) = active else { return };
         let hub = self.lsp_hub();
         let running = hub.borrow().running();
-        if changed || running {
+        if changed || (running && !self.lsp.probes.contains_key(&id)) {
             self.lsp_opened(id);
         }
         if !running {

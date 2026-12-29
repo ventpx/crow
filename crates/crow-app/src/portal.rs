@@ -92,8 +92,9 @@ pub fn choose(
     parent_window: String,
     done: impl FnOnce(Result<Option<PathBuf>, Option<String>>) + Send + 'static,
 ) {
-    let request = Request::from(choose, title, parent_window);
-    std::thread::spawn(move || done(request.run().map(|paths| paths.into_iter().next())));
+    choose_many(choose, false, title, parent_window, move |result| {
+        done(result.map(|paths| paths.into_iter().next()));
+    });
 }
 
 /// 同 [`choose`]，`multiple` 为真时可以选多个文件，结果是全部选中的路径，取消时为空。

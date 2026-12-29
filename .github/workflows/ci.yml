@@ -237,9 +237,6 @@ jobs:
         run: '"RUST_TEST_THREADS=2" >> $env:GITHUB_ENV'
 
       - name: Test
-        env:
-          # Debug builds of the app can exceed the default 2 MiB test thread stack.
-          RUST_MIN_STACK: "8388608"
         # Headless runners can use Mesa lavapipe or D3D12 WARP for offscreen tests.
         run: cargo test --workspace --locked --no-fail-fast --features crow-gpu-platform/ci-software-adapter
 
