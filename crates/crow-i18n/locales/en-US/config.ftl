@@ -21,14 +21,7 @@ config-custom-theme-root-not-object = The top level of the theme file should be 
 config-custom-theme-unknown-base = No built-in theme “{ $value }” for base; ignored
 config-custom-theme-invalid-color = { $name } should be a #RRGGBB or #RGB color; ignored
 
-## 调试配置（.crow/run.json）。
-
-config-run-read-failed = Couldn’t read ({ $error }); ignored
 config-run-unsupported-key = Unsupported field { $key }; ignored
-config-run-duplicate-name = Duplicate configuration name “{ $name }”; later entries were ignored
-config-debug-draft-build = <command that builds the program with debug information>
-config-debug-draft-program = <path of the built program>
-config-debug-draft-invalid = .crow/run.json has errors. Fix them and try again
 
 ## Problems with setting values.
 
@@ -133,8 +126,6 @@ config-language-suggest = Unknown language “{ $language }”. Did you mean “
 config-format-command-type = { $name } must be a command string or false
 config-run-required = { $name } must be a non-empty string without NUL characters
 config-run-string = { $name } must contain only strings without NUL characters
-config-debug-request = { $name } must be “launch” or “attach”
-config-run-entry = “{ $name }” · { $message }
 config-problems = Configuration problems ({ $count })
 config-open = Open
 config-details = Show All Problems

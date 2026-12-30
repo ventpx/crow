@@ -83,7 +83,7 @@ pub(crate) fn cursor<'a>(
                     }
                 }
             }
-            Value::String(_, false) => {
+            Value::String(false) => {
                 return Some(Cursor {
                     path,
                     range: node.start..offset,

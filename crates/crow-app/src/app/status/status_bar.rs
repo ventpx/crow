@@ -34,8 +34,6 @@ pub enum StatusItem {
     /// Git 的当前分支：点击弹出系统菜单切换。
     Branch,
 
-    /// 调试会话活跃或构建中时的状态入口：点击重新呼出调试面板。
-    Debug,
     /// 后台检查找到了新版本：点击打开更新窗口。
     Update,
     /// 只读开关：菜单中可把当前文件或全部文件设为只读，或恢复为可以编辑。
@@ -58,10 +56,6 @@ impl App {
     /// 分支名弹出的是提交视图里同一个分支选择器（往上展开），不另做一套菜单：切换、新建、同步都
     /// 在一处。
     pub(in crate::app) fn open_status_menu(&mut self, item: StatusItem) {
-        if item == StatusItem::Debug {
-            return self.show_debug_tab();
-        }
-
         // 面板开着时点在面板外先关掉它（`click_picker`），再点击一次才展开：点分支名就是开和关。
         if item == StatusItem::Branch {
             return self.open_branch_picker(crate::app::GitAnchor::Status);
@@ -100,10 +94,7 @@ impl App {
             (StatusItem::Language, Some(id)) => MenuTarget::Language(id),
             (StatusItem::Lsp, Some(id)) => MenuTarget::Lsp(id),
             (StatusItem::ReadOnly, Some(id)) => MenuTarget::ReadOnly(id),
-            (
-                StatusItem::Position | StatusItem::Branch | StatusItem::Debug | StatusItem::Update,
-                _,
-            ) => return,
+            (StatusItem::Position | StatusItem::Branch | StatusItem::Update, _) => return,
         };
         self.open_button_menu(
             MenuButton::Status(item),

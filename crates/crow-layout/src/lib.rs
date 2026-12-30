@@ -21,7 +21,7 @@ pub const PICKER_PAD: f32 = 6.0;
 /// 位置浮窗（定义、用法、书签）底栏的高度（逻辑像素）：显示选中项的完整路径。
 pub const PLACES_FOOTER: f32 = 28.0;
 /// 栏上按钮的数量。
-pub const BAR_BUTTONS: usize = 3;
+pub const BAR_BUTTONS: usize = 2;
 
 mod dialog;
 mod overlays;
@@ -644,26 +644,8 @@ pub enum Scrollbar {
     Settings,
     /// 设置浮层的分类列表滚动条。
     SettingsNav,
-    /// 调试面板的一个列表。
-    Debug(DebugPane),
     /// 问题面板的列表。
     Problems,
-}
-
-/// 调试面板的三个列表。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DebugPane {
-    /// 调用栈。
-    Stack,
-    /// 变量。
-    Variables,
-    /// 输出。
-    Console,
-}
-
-impl DebugPane {
-    /// 全部列表，按显示的顺序。
-    pub const ALL: [Self; 3] = [Self::Stack, Self::Variables, Self::Console];
 }
 
 /// 返回缩略图最上方显示的行：`total` 行超出 `shown` 行时，随滚动位置 `scroll`（最大为 `max`）

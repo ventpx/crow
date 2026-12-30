@@ -43,7 +43,6 @@ impl Snapshot {
                 (config, problems)
             }
             Kind::Project => (None, Config::parse_at(&path, &text, true).1),
-            Kind::Run => (None, crow_config::parse_debug_configs(&path, &text).1),
         };
         Box::new(Checked {
             path,
@@ -104,8 +103,6 @@ impl App {
             Kind::User
         } else if path.ends_with(".crow/config.json") {
             Kind::Project
-        } else if path.ends_with(".crow/run.json") {
-            Kind::Run
         } else {
             return None;
         })

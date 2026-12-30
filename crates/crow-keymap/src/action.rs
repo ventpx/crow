@@ -507,24 +507,6 @@ pub enum Action {
     RunCurrentFile,
     /// 选择运行按钮和新建的终端使用的 Python 解释器（见 `App::open_python_picker`）。
     SelectPythonInterpreter,
-    /// 开始调试，程序停下时继续运行（见 `App::start_debugging`）。
-    StartDebugging,
-    /// 结束调试。
-    StopDebugging,
-    /// 结束调试后以同一个配置重新开始。
-    RestartDebugging,
-    /// 暂停正在调试的程序。
-    PauseDebugging,
-    /// 单步跳过。
-    StepOver,
-    /// 单步进入。
-    StepInto,
-    /// 单步跳出。
-    StepOut,
-    /// 切换光标所在行的断点。
-    ToggleBreakpoint,
-    /// 在辅助栏中显示调试面板。
-    ShowDebugPanel,
     /// 发送 `.http` 文件中光标所在的请求（见 `App::send_http_request`）。
     SendHttpRequest,
     ClearTerminal,
@@ -598,9 +580,6 @@ pub enum Module {
     Remote,
     /// 语言服务器模块。
     Lsp,
-
-    /// 调试模块。
-    Debug,
 }
 
 impl Action {
@@ -757,7 +736,6 @@ impl Action {
             | FoldLevel6
             | FoldLevel7
             | ToggleBookmark
-            | ToggleBreakpoint
             | NextBookmark
             | PreviousBookmark
             | ListBookmarks

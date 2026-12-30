@@ -82,7 +82,7 @@ impl App {
             | Focus::CommitList
             | Focus::Outline
             | Focus::Terminal
-            | Focus::Debug => None,
+            | Focus::Problems => None,
         }
     }
 

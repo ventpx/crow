@@ -354,10 +354,7 @@ impl Screen<'_> {
         self.draw_change_marks(frame, row);
         self.draw_blame(frame, row);
         if line_numbers {
-            if self.doc.lsp_attached()
-                && self.lsp_action == Some(row.line)
-                && !self.has_breakpoint(row.line)
-            {
+            if self.doc.lsp_attached() && self.lsp_action == Some(row.line) {
                 *lsp_actions = Some(self.draw_quick_fix(frame, row));
             } else {
                 self.draw_bookmark(frame, row);

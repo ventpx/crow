@@ -280,7 +280,6 @@ impl App {
             folder: install.dir,
             config,
 
-            debug: false,
             install: Some(index),
         });
     }

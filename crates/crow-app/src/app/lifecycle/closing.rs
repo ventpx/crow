@@ -852,7 +852,6 @@ impl App {
         self.advance_markdown();
         self.advance_pdf();
 
-        self.discard_debugging();
         if self.editor.workspace.is_some() {
             self.close_folder_now();
         }
@@ -1004,7 +1003,6 @@ impl App {
         };
         if let Some(doc) = &closed {
             self.forget_preview_tab(doc.id);
-            self.debug.forget_opened(doc.id);
             if doc.terminal {
                 self.close_editor_terminal_session(doc.id);
             }

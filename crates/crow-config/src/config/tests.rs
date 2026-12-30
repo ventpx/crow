@@ -885,7 +885,7 @@ fn project_configs_accept_format_and_file_settings_and_reject_editor_settings() 
 #[test]
 fn saving_builtin_settings_preserves_legacy_data() {
     let path = std::env::temp_dir().join(format!("crow-legacy-{}.json", std::process::id()));
-    let original = r#"{"plugins":{"example":{"enabled":true,"items":[1,2]}}}"#;
+    let original = r#"{"plugins":{"example":{"enabled":true,"items":[1,2]}},"debug":{"enabled":true,"adapters":{"python":"custom"}}}"#;
     std::fs::write(&path, original).unwrap();
     let (base, problems) = Config::load_from(&path);
     assert!(problems.is_empty());
@@ -894,6 +894,10 @@ fn saving_builtin_settings_preserves_legacy_data() {
     edited.save_to(&path, &base).unwrap();
     let (saved, _) = crate::Json::parse_jsonc(&std::fs::read_to_string(&path).unwrap()).unwrap();
     std::fs::remove_file(&path).unwrap();
+    assert_eq!(
+        saved.get("debug"),
+        crate::Json::parse(original).unwrap().get("debug")
+    );
     assert_eq!(
         saved.get("plugins"),
         crate::Json::parse(original).unwrap().get("plugins")

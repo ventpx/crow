@@ -80,19 +80,6 @@ pub(crate) struct BuiltinButton {
 /// 标签栏和工具栏上的内置按钮，同一栏中从右向左排列。下标与 `Layout::bar_buttons` 一致。
 pub(crate) static PLACED: [BuiltinButton; BAR_BUTTONS] = [
     BuiltinButton {
-        action: Action::ShowDebugPanel,
-        bar: ButtonLocation::Toolbar,
-        present: App::debugs_active_file,
-        presence: None,
-        look: |app| ButtonLook {
-            color: Some(app.palette.git_added),
-            pressed: app.debug_tab_shown(),
-            ..ButtonLook::plain(icons::bug_scaled)
-        },
-        tip: |_| t!("debug-title").into(),
-        press: Some(App::click_debug_button),
-    },
-    BuiltinButton {
         action: Action::OpenInBrowser,
         bar: ButtonLocation::TabBar,
         present: |app| app.browser_page().is_some(),

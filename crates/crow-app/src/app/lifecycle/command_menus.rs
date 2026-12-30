@@ -77,7 +77,6 @@ const MENUS: [(CommandMenuKind, &[Option<Action>]); 5] = {
                 Some(ShowFiles),
                 Some(ShowOutline),
                 Some(ToggleTerminal),
-                Some(ShowDebugPanel),
                 Some(GitShowLog),
                 None,
                 Some(SplitRight),
@@ -121,14 +120,8 @@ impl App {
         if self.window.handle.is_none() {
             return;
         }
-        let modules = [
-            Module::Git,
-            Module::Terminal,
-            Module::Remote,
-            Module::Lsp,
-            Module::Debug,
-        ]
-        .map(|module| self.module_enabled(Some(module)));
+        let modules = [Module::Git, Module::Terminal, Module::Remote, Module::Lsp]
+            .map(|module| self.module_enabled(Some(module)));
         let table = std::sync::Arc::as_ptr(&crow_keymap::current()).cast::<()>() as usize;
         let state = (table, crow_i18n::revision(), modules);
         if BUILT.get() == Some(state) {

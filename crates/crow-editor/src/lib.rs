@@ -1147,7 +1147,7 @@ fn keep_folds(folds: &mut FoldMap, path: &Path, folded: Vec<(usize, usize)>) {
     }
 }
 
-/// 文档关闭或原地转为页面前，把已移入文档的书签、断点和折叠块存回编辑器的未打开表。
+/// 文档关闭或原地转为页面前，把已移入文档的书签和折叠块存回编辑器的未打开表。
 fn stash_annotations(bookmarks: &mut BookmarkMap, folds: &mut FoldMap, document: &Document) {
     let Some(path) = &document.path else {
         return;

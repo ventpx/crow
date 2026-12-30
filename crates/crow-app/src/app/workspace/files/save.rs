@@ -241,7 +241,6 @@ impl App {
                 }
             }
         }
-        let old_path = saved_as.then(|| doc.path.clone()).flatten();
         let result = if user_config {
             doc.save_private(to)
         } else {
@@ -256,11 +255,6 @@ impl App {
             Ok(()) => {
                 if !quiet {
                     self.flash(t!("workspace-saved", name = name));
-                }
-                if let Some(old) = old_path.as_deref()
-                    && self.editor.document(id).and_then(|d| d.path.as_deref()) != Some(old)
-                {
-                    self.clear_session_breakpoints(old);
                 }
                 self.document_written(id, saved_as, other.map(|(id, _)| id));
                 true
@@ -330,7 +324,6 @@ impl App {
         self.latex_saved(id);
         let lost_origin = saved_as && self.forget_saved_lsp_origin(id);
         self.lsp_saved(id);
-        self.send_breakpoints(id);
         self.exclude_file_saved(id);
         if let Some(snapshot) = self.config_snapshot(id) {
             self.config_checked(id, snapshot.check(), true)

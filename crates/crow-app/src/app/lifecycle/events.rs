@@ -293,12 +293,11 @@ impl ApplicationHandler<UserEvent> for App {
             let _ = proxy.send_event(UserEvent::OfferMoveToApplications);
         }
         self.install_system_hooks();
-        // 启动时恢复的目录在事件循环创建之前打开，此时才能开始监视、读取调试配置和恢复终端、
+        // 启动时恢复的目录在事件循环创建之前打开，此时才能开始监视和恢复终端、
         // 辅助栏、侧栏。
         self.refresh_exclude();
         self.watch_folder();
         self.watch_extra_folders();
-        self.switch_debug_configs();
         self.restore_terminal_for_window();
         self.restore_aux_for_window();
         self.restore_sidebar_for_window();
@@ -771,7 +770,6 @@ impl App {
             | UserEvent::Latex
             | UserEvent::Reread
             | UserEvent::TreeScanned
-            | UserEvent::DebugConfigsLoaded
             | UserEvent::ProjectConfigRead
             | UserEvent::ProjectIconRead
             | UserEvent::TabsResolved(..)
@@ -820,11 +818,6 @@ impl App {
             }
             UserEvent::GitUndoCommit => self.undo_last_commit(),
             UserEvent::ReplaceAllConfirmed(total) => self.replace_all_confirmed(total),
-            UserEvent::Debug => self.poll_debug(),
-            UserEvent::DebugApproved(entry) => self.approved_debug(*entry),
-            UserEvent::DebugDrafted(drafted) => self.debug_drafted(&drafted),
-            UserEvent::DebugDraftApproved(draft) => self.add_debug_draft(*draft),
-            UserEvent::DebugDraftAdded(added) => self.debug_draft_added(&added),
             UserEvent::TerminalClose(id, whole) => self.confirmed_terminal_close(id, whole),
             UserEvent::TerminalRestart(id) => self.confirmed_terminal_restart(id),
             UserEvent::PythonEnvironment(venv, load) => {
@@ -1033,7 +1026,6 @@ impl App {
         self.track_navigation();
         self.enforce_tab_limit();
         self.check_lsp_rename();
-        self.sync_debug_breakpoints();
 
         if self.status.until.is_some_and(|t| now >= t) {
             self.status.message = None;
@@ -1293,7 +1285,6 @@ impl App {
         self.remember_window();
         self.vim_persist();
         self.save_session();
-        self.shutdown_debugging();
     }
 }
 

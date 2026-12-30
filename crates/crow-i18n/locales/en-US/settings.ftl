@@ -761,9 +761,6 @@ settings-imported-ignored = { $count ->
 settings-import-invalid = “{ $name }” isn’t a valid settings file
 settings-import-failed = Couldn’t import settings: { $error }
 
-settings-debug-module = Debugger
-settings-debug-module-desc = Breakpoints, stepping and variables through debug adapters (experimental)
-settings-group-debug-adapters = Debug Adapter Commands (Local Projects Only)
 settings-secret-unavailable = The system credential store isn’t available.
 settings-secret-clear = Clear
 settings-secret-save-failed = Couldn’t save “{ $title }” to the system credential store.

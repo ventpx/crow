@@ -90,7 +90,6 @@ fn legacy_run_commands_leave_the_status_bar_unchanged() {
     let dir = sample_folder("legacy-run-status");
     let mut app = app_with(&dir.join("short.rs"), true);
     app.config.terminal_enabled = Some(true);
-    app.config.debug_enabled = Some(false);
     app.config.ui_animations = Some(false);
     paint(&mut app);
     let items = app.hits.status.clone();
@@ -103,11 +102,8 @@ fn legacy_run_commands_leave_the_status_bar_unchanged() {
         r#"{"configurations":[{"name":"test","command":"cargo test"}]}"#,
     )
     .unwrap();
-    app.switch_debug_configs();
-    app.debug_configs_changed(false, &[path]);
     paint(&mut app);
     assert_eq!(items, app.hits.status);
-    assert!(app.debug_folders().is_empty());
     assert!(app.terminal.queued_run_configs().is_empty());
     shoot_if_asked(&mut app, "status-no-run");
     let _ = std::fs::remove_dir_all(dir);

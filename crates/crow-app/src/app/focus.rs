@@ -66,8 +66,8 @@ pub enum Focus {
     /// 文件标签页上的内联重命名输入框。
     TabRename,
 
-    /// 调试面板或问题面板最大化时占位，避免按键与输入法写入被遮挡的编辑区。
-    Debug,
+    /// 问题面板最大化时占位，避免按键与输入法写入被遮挡的编辑区。
+    Problems,
 }
 
 impl Focus {
@@ -84,7 +84,7 @@ impl Focus {
                 | Focus::CommitList
                 | Focus::Outline
                 | Focus::Terminal
-                | Focus::Debug
+                | Focus::Problems
         )
     }
 

@@ -1,19 +1,15 @@
-//! 终端内的临时命令（当前文件、调试、语言服务器安装），以及调试配置的后台读取。
+//! 终端内的临时命令（当前文件、语言服务器安装）。
 
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
 
-use crow_config::{
-    ConfigProblem, RunConfig, create_debug_configs, load_debug_configs, run_configs_path,
-};
+use crow_config::RunConfig;
 use crow_i18n::t;
 use crow_pty::protocol::ToHelper;
 
 use super::TermTab;
 use super::helper::{Integration, Launch, default_shell_applies, environment, launch, os_bytes};
+use crate::app::App;
 use crate::app::NoticeKind;
-use crate::app::debug::DebugEntry;
-use crate::app::{App, UserEvent};
 
 /// 传给辅助进程的环境变量，每项是（键，值）。
 type Env = Vec<(Vec<u8>, Vec<u8>)>;
@@ -25,69 +21,14 @@ pub(crate) struct RunEntry {
     pub config: RunConfig,
     /// 安装任务在内置服务器表中的下标，与同名项目命令区分。
     pub install: Option<u8>,
-
-    /// 由调试器启动。
-    pub debug: bool,
 }
 
 impl RunEntry {
     fn matches(&self, entry: &Self) -> bool {
         self.install == entry.install
-            && self.debug == entry.debug
             && self.folder == entry.folder
             && self.config.name == entry.config.name
     }
-}
-
-/// 调试配置异步加载状态。
-pub(crate) struct DebugConfigLoader {
-    /// 向后台发出过几次读取；只采用最后一次的结果。
-    loads: u64,
-    /// 后台读好的配置的通道：发送端交给工作线程，接收端由界面线程轮询。
-    results: (mpsc::Sender<Loaded>, mpsc::Receiver<Loaded>),
-    /// 等配置读好后在界面线程上继续做的事（启动调试、打开菜单）。
-    after: Vec<AfterLoad>,
-}
-
-impl Default for DebugConfigLoader {
-    fn default() -> Self {
-        Self {
-            loads: 0,
-            results: mpsc::channel(),
-            after: Vec::new(),
-        }
-    }
-}
-
-/// 调试配置读好后在界面线程上继续做的事。
-type AfterLoad = Box<dyn FnOnce(&mut App)>;
-
-/// 后台读好的调试配置。
-struct Loaded {
-    /// 第几次读取，和读的是哪些目录的。
-    load: u64,
-    folders: Vec<PathBuf>,
-    debug: Vec<DebugEntry>,
-    /// 遇到的问题，每项是一条完整的提示。
-    problems: Vec<ConfigProblem>,
-    created: Option<(PathBuf, std::io::Result<bool>)>,
-}
-
-fn load_folders(folders: &[PathBuf]) -> (Vec<DebugEntry>, Vec<ConfigProblem>) {
-    let mut debug = Vec::new();
-    let mut messages = Vec::new();
-    for folder in folders {
-        let (debugs, problems) = load_debug_configs(folder);
-        debug.extend(debugs.into_iter().map(|config| DebugEntry {
-            folder: folder.clone(),
-            config,
-            file: false,
-            target: None,
-        }));
-        messages.extend(problems);
-    }
-    messages.sort_by(|a, b| a.path.cmp(&b.path));
-    (debug, messages)
 }
 
 /// 等辅助进程准备好、知道面板尺寸以后要启动的配置。
@@ -329,132 +270,6 @@ fn run_working_directory(config: &RunConfig, root: &Path) -> PathBuf {
 }
 
 impl App {
-    /// 在后台重新读取各目录的调试配置；调试模块关着或没有打开目录时清空。
-    pub(in crate::app) fn reload_debug_configs(&mut self) {
-        self.reload_debug_configs_then(|_| {});
-    }
-
-    /// 同 [`App::reload_debug_configs`]，配置读好换上后在界面线程上调用 `after`；期间换了目录时
-    /// 不调用。
-    pub(in crate::app) fn reload_debug_configs_then(
-        &mut self,
-        after: impl FnOnce(&mut App) + 'static,
-    ) {
-        self.load_debug_configs_then(None, after);
-    }
-
-    /// 同 [`App::reload_debug_configs_then`]，给出 `create` 时先在后台为这个目录新建配置文件
-    /// （[`create_debug_configs`]）再读取。目录可能在远端主机上，读写都不在界面线程上进行。
-    fn load_debug_configs_then(
-        &mut self,
-        create: Option<PathBuf>,
-        after: impl FnOnce(&mut App) + 'static,
-    ) {
-        self.debug_loader.loads += 1;
-        self.debug_loader.after.push(Box::new(after));
-        let load = self.debug_loader.loads;
-        let folders = self.debug_folders();
-        if folders.is_empty() && create.is_none() {
-            self.debug_configs_loaded(Vec::new(), Vec::new());
-            return;
-        }
-        let sender = self.debug_loader.results.0.clone();
-        self.spawn_then(UserEvent::DebugConfigsLoaded, move || {
-            let created = create.map(|folder| {
-                let result = create_debug_configs(&folder);
-                (folder, result)
-            });
-            let (debug, problems) = load_folders(&folders);
-            let _ = sender.send(Loaded {
-                load,
-                folders,
-                debug,
-                problems,
-                created,
-            });
-        });
-    }
-
-    /// 返回读取调试配置的目录：打开的目录在前，其后是附加的目录；调试模块关着时为空。
-    pub(in crate::app) fn debug_folders(&self) -> Vec<PathBuf> {
-        let workspace = self.editor.workspace.as_ref();
-        let folders = workspace.filter(|_| self.debug_enabled()).into_iter();
-        folders
-            .flat_map(|ws| ws.folders().map(Path::to_path_buf))
-            .collect()
-    }
-
-    /// 收取后台读好的调试配置：只采用最后一次读取的，期间换了目录的丢弃。新建配置文件的结果
-    /// 总是处理（[`App::debug_configs_created`]）。
-    pub(in crate::app) fn poll_debug_configs(&mut self) {
-        while let Ok(loaded) = self.debug_loader.results.1.try_recv() {
-            if let Some((folder, result)) = loaded.created {
-                self.debug_configs_created(folder, result);
-            }
-            if loaded.load != self.debug_loader.loads {
-                continue;
-            }
-            if self.debug_folders() == loaded.folders {
-                self.debug_configs_loaded(loaded.debug, loaded.problems);
-            } else {
-                self.debug_loader.after.clear();
-            }
-        }
-    }
-
-    /// 换上读好的调试配置，报告其中新出现的问题，再做等着它的事。
-    fn debug_configs_loaded(&mut self, entries: Vec<DebugEntry>, problems: Vec<ConfigProblem>) {
-        let changed = self.debug.entries != entries;
-        self.debug.entries = entries;
-        self.update_config_notice(&problems, |p| p.path.ends_with(".crow/run.json"));
-        if changed {
-            self.relayout();
-            self.request_redraw();
-        }
-        for after in std::mem::take(&mut self.debug_loader.after) {
-            after(self);
-        }
-    }
-
-    pub(in crate::app) fn switch_debug_configs(&mut self) {
-        self.debug.entries.clear();
-        self.debug_loader.after.clear();
-        self.reload_debug_configs();
-    }
-
-    /// 一批文件变化里有某个目录的调试配置文件时重新读取。
-    pub(in crate::app) fn debug_configs_changed(&mut self, rescan: bool, paths: &[PathBuf]) {
-        if !self.debug_enabled() {
-            return;
-        }
-        let Some(workspace) = &self.editor.workspace else {
-            return;
-        };
-        let affected = |path: &PathBuf| {
-            path.ends_with(".crow/run.json")
-                && workspace
-                    .folders()
-                    .any(|folder| *path == run_configs_path(folder))
-        };
-        if rescan || paths.iter().any(affected) {
-            self.reload_debug_configs();
-        }
-    }
-
-    /// 配置 `entry` 的程序还在运行时返回（终端在第几栏，终端的编号），终端可以是拆分出的。
-    fn running_config(&self, entry: &RunEntry) -> Option<(usize, u16)> {
-        if self.terminal.crashed {
-            return None;
-        }
-        let running = |tab: &TermTab| {
-            tab.ended.is_none() && tab.run.as_ref().is_some_and(|run| run.matches(entry))
-        };
-        (0..self.terminal.group_count()).find_map(|at| {
-            let mut panes = self.terminal.group_tabs(at).iter().flat_map(TermTab::panes);
-            Some((at, panes.find(|tab| running(tab))?.id))
-        })
-    }
-
     /// 按用户的操作启动 `entry`，见 [`App::start_run_as`]。
     pub(in crate::app) fn start_run(&mut self, entry: RunEntry) {
         self.start_run_as(entry, true);
@@ -467,7 +282,7 @@ impl App {
             return;
         }
 
-        // 辅助进程退出了：先恢复其他标签，调试配置的旧标签随之消失。
+        // 辅助进程退出了：先恢复其他标签，旧的临时命令标签随之消失。
         if self.terminal.crashed {
             self.restart_terminal_tab();
         }
@@ -578,41 +393,6 @@ impl App {
         self.request_redraw();
     }
 
-    fn stop_config(&mut self, entry: &RunEntry) {
-        let Some((at, id)) = self.running_config(entry) else {
-            return;
-        };
-        self.with_terminal_group(at, |app| {
-            let t = &mut app.terminal;
-            if let Some(tab) = t.by_id(id) {
-                tab.rerun = false;
-                tab.stopped = true;
-            }
-            if let Some(client) = &t.client {
-                client.send(&ToHelper::Stop { tab: id });
-            }
-        });
-    }
-
-    /// 打开目录 `folder` 的配置文件。
-    pub(in crate::app) fn edit_debug_configs_in(&mut self, folder: PathBuf) {
-        self.load_debug_configs_then(Some(folder), |_| {});
-    }
-
-    fn debug_configs_created(&mut self, folder: PathBuf, result: std::io::Result<bool>) {
-        match result {
-            Ok(_) => {
-                self.open_path(&run_configs_path(&folder));
-            }
-            Err(error) => {
-                self.notify(
-                    NoticeKind::Error,
-                    t!("debug-create-failed", error = error.to_string()),
-                );
-            }
-        }
-    }
-
     pub(in crate::app) fn discard_lsp_installs(&mut self) {
         self.terminal
             .run_queue
@@ -621,10 +401,9 @@ impl App {
 
     /// 编号是 `id` 的临时命令标签的程序退出了：不在眼前时用标签上的小点提醒，失败时再提示一声。
     pub(super) fn run_tab_exited(&mut self, id: u16, code: i32) {
-        self.debug_build_exited(id, code);
         let t = &mut self.terminal;
         let seen = t.group_shown(t.group_at) && t.index_of(id) == Some(t.active);
-        let Some(tab) = t.by_id(id).filter(|tab| !tab.stopped) else {
+        let Some(tab) = t.by_id(id) else {
             return;
         };
         let Some(run) = &tab.run else { return };
@@ -674,7 +453,6 @@ impl super::TerminalPanel {
     }
 }
 
-mod debug;
 mod remote;
 mod script;
 

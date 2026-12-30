@@ -276,7 +276,6 @@ impl App {
         if !t.crashed {
             t.error = Some(crow_i18n::t!("terminal-helper-exited").into());
         }
-        self.drop_lost_debug_build();
     }
 
     /// 重新开始正在看的标签需不需要先确认：伪终端断开时里面的程序可能还在运行，重新开始会结束
@@ -450,7 +449,6 @@ impl App {
             next_instance: self.terminal.next_instance,
             ..TerminalPanel::default()
         };
-        self.drop_lost_debug_build();
         for document in documents {
             self.detach_terminal_editor_document(document);
         }
@@ -1207,7 +1205,6 @@ impl App {
                 }
                 let message = (!seen).then(|| crow_i18n::t!("terminal-disconnected").to_string());
                 self.terminal_alert(id, message);
-                self.drop_lost_debug_build();
             }
             FromHelper::Failed {
                 tab: id,

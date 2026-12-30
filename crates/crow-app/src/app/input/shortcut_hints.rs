@@ -627,7 +627,6 @@ impl App {
             let action = self.keyboard_action(b.action);
             let title = match action.module() {
                 Some(Module::Git) => t!("settings-page-git"),
-                Some(Module::Debug) => t!("debug-title"),
                 Some(Module::Terminal) => t!("cmd-when-terminal"),
                 Some(Module::Remote) => t!("settings-page-remote"),
 

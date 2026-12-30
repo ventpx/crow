@@ -282,7 +282,11 @@ impl App {
                 self.set_focus(Focus::SearchDialog);
                 self.run_field_action(SelectAll);
             }
-            SelectAll if matches!(self.focus, Focus::Outline | Focus::Settings | Focus::Debug) => {}
+            SelectAll
+                if matches!(
+                    self.focus,
+                    Focus::Outline | Focus::Settings | Focus::Problems
+                ) => {}
             SelectAll if self.markdown_focused() => self.markdown_select_all(),
             SelectAll if self.table_focused() => self.table_select_all(),
             SelectAll if self.focus == Focus::Tree => {
@@ -768,15 +772,6 @@ impl App {
             EnableTerminal => self.settings_toggle(crow_layout::Setting::TerminalModule),
             RunCurrentFile => self.run_active_file(),
             SelectPythonInterpreter => self.open_python_picker(),
-            StartDebugging => self.start_debugging(),
-            StopDebugging => self.stop_debugging(),
-            RestartDebugging => self.restart_debugging(),
-            PauseDebugging => self.pause_debugging(),
-            StepOver => self.step_debugging(crate::app::debug::Step::Over),
-            StepInto => self.step_debugging(crate::app::debug::Step::Into),
-            StepOut => self.step_debugging(crate::app::debug::Step::Out),
-            ToggleBreakpoint => self.toggle_breakpoint(None),
-            ShowDebugPanel => self.show_debug_tab(),
             SendHttpRequest => return self.send_http_request(None),
             ClearTerminal => self.clear_terminal(),
             TerminalCopy => self.terminal_copy(false),
@@ -1035,24 +1030,6 @@ impl App {
                 return false;
             }
             action if action.markdown_only() && !self.markdown_keys() => return false,
-            Action::StartDebugging if !self.can_start_debugging() => return false,
-            Action::StopDebugging if !self.debugging() && !self.debug_building() => return false,
-            Action::RestartDebugging
-                if !self.debugging()
-                    || self.debug_building()
-                    || self.debug.state() == Some(&crate::app::debug::State::Ending) =>
-            {
-                return false;
-            }
-            Action::PauseDebugging
-                if !matches!(self.debug.state(), Some(crate::app::debug::State::Running)) =>
-            {
-                return false;
-            }
-            Action::StepOver | Action::StepInto | Action::StepOut if !self.debug_stopped() => {
-                return false;
-            }
-            Action::ToggleBreakpoint if !self.takes_breakpoints() => return false,
             // 只在 `.http` 请求文件中可用；其余文件中同一个键执行其他命令。
             Action::SendHttpRequest if !self.active_is_http() => return false,
             // 窗格的命令只在有东西可拆、可换时可用，否则同一个键执行其他命令或交给终端。
@@ -1121,7 +1098,6 @@ impl App {
             Some(crow_keymap::Module::Remote) => self.remote_enabled(),
             Some(crow_keymap::Module::Lsp) => self.lsp_enabled(),
 
-            Some(crow_keymap::Module::Debug) => self.debug_enabled(),
             None => true,
         }
     }

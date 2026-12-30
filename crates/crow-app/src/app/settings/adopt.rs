@@ -81,8 +81,6 @@ impl App {
         let stop_remote =
             old.remote_enabled != new.remote_enabled && new.remote_enabled != Some(true);
         let lsp_module = old.lsp_enabled != new.lsp_enabled;
-        let debug_module =
-            old.debug_enabled != new.debug_enabled || old.terminal_enabled != new.terminal_enabled;
 
         let inlays = old.lsp_inlay_hints != new.lsp_inlay_hints;
         let lsp_servers = old.lsp_servers != new.lsp_servers;
@@ -245,9 +243,6 @@ impl App {
         if lsp_module {
             self.lsp_module_changed();
         }
-        if debug_module {
-            self.debug_module_changed();
-        }
         if inlays {
             self.lsp_inlays_changed();
         }
@@ -276,7 +271,6 @@ impl App {
         if self.settings.open && !SettingsPage::listed(self.settings_modules()).any(|p| p == page) {
             self.settings_show_page(SettingsPage::Modules);
         }
-        self.reload_debug_configs();
         if title_bar {
             self.sync_title_bar();
         }

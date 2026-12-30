@@ -1,4 +1,4 @@
-//! 用户配置、项目配置和调试配置共用的问题定位与显示。
+//! 用户配置和项目配置共用的问题定位与显示。
 
 use std::path::{Path, PathBuf};
 
@@ -248,7 +248,6 @@ impl Pending {
                 let value = preview_value(raw, &spot.steps);
                 message = t!("config-found-value", message = message, value = value);
             }
-            message = entry_message(tree.as_ref(), &spot.steps, message);
             let problem = lines.problem(span, true, message);
             out.push(ConfigProblem {
                 path: path.into(),
@@ -269,18 +268,6 @@ impl Pending {
         out.sort_by_key(|p| (p.line, p.column));
         out
     }
-}
-
-fn entry_message(tree: Option<&tree::Node>, steps: &[Step], message: String) -> String {
-    if let [Step::Key(section), Step::Index(i), ..] = steps
-        && section == "debug"
-        && let Some(name) = tree
-            .and_then(|root| root.get(section)?.items()?.get(*i)?.get("name")?.as_str())
-            .filter(|s| !s.trim().is_empty())
-    {
-        return t!("config-run-entry", name = name, message = message);
-    }
-    message
 }
 
 fn field_path(steps: &[Step]) -> String {
@@ -385,11 +372,7 @@ pub(crate) fn root(path: &Path, text: &str) -> Result<Json, Vec<ConfigProblem>> 
                 column: error.column,
                 end_column: error.column + 1,
                 field: field_path(&steps),
-                message: entry_message(
-                    node.as_ref(),
-                    &steps,
-                    t!("config-json-error", error = error.kind.text()),
-                ),
+                message: t!("config-json-error", error = error.kind.text()),
             }])
         }
     }

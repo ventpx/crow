@@ -155,7 +155,6 @@ impl App {
             folder: folder.to_path_buf(),
             config,
 
-            debug: false,
             install: None,
         })
     }

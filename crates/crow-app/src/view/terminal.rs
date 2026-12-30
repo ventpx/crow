@@ -7,9 +7,6 @@
 //! 符（制表符、方块元素、Powerline 分隔符）除外。
 
 mod attachment;
-mod debug;
-
-pub(in crate::view) use debug::{STATUS_CHROME, STATUS_DOT, STATUS_GAP, STATUS_PAD};
 mod grid;
 mod pane_map;
 pub(super) use pane_map::draw_preview;
@@ -22,11 +19,6 @@ mod tabs;
 pub(super) use swap::{cached_swap, draw_swap};
 
 pub(super) use attachment::draw_attachment_preview;
-/// 返回底部状态栏使用的调试状态胶囊（不含异常原因后缀）。
-pub(in crate::view) fn debug_status_badge(app: &App) -> Option<(String, Color, Color, Color)> {
-    debug::status_badge(app, false)
-}
-
 use grid::*;
 
 use cpui_render::{Color, Font, Frame, Rect};
@@ -243,7 +235,6 @@ fn draw_panel(app: &mut App, frame: &mut Frame<'_>) {
         frame.with_opacity(dock_fade(app, dock), |frame| match tab {
             crate::app::AuxTab::Result(_) => workspace::search_dialog::draw_dock(app, frame),
             crate::app::AuxTab::Outline => workspace::outline::draw_outline(app, frame),
-            crate::app::AuxTab::Debug => debug::draw(app, frame),
             crate::app::AuxTab::Problems => problems::draw(app, frame),
         });
     }
@@ -1181,9 +1172,6 @@ fn end_note(app: &App) -> Option<(String, Color)> {
     }
     let tab = app.terminal.tab()?;
     Some(match tab.ended? {
-        TabEnd::Exited(_) if tab.run.is_some() && tab.stopped => {
-            (t!("terminal-run-stopped").to_string(), p.text_dim)
-        }
         TabEnd::Exited(0) if tab.run.is_some() => {
             (t!("terminal-run-finished").to_string(), p.text_dim)
         }

@@ -85,7 +85,6 @@ fn draw_search_tab(
 pub(super) fn aux_label(tab: AuxTab) -> &'static str {
     match tab {
         AuxTab::Outline => crow_i18n::t!("workspace-outline-title"),
-        AuxTab::Debug => crow_i18n::t!("debug-title"),
         AuxTab::Problems => crow_i18n::t!("lsp-problems-title"),
         AuxTab::Result(None) => crow_i18n::t!("workspace-search-dock-tab"),
         AuxTab::Result(Some(kind)) => kind.title(),

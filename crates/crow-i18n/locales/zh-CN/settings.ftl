@@ -758,9 +758,6 @@ settings-imported-ignored = 已导入设置，{ $count } 项无法识别，已�
 settings-import-invalid = 「{ $name }」不是有效的设置文件
 settings-import-failed = 无法导入设置：{ $error }
 
-settings-debug-module = 调试
-settings-debug-module-desc = 通过调试适配器设置断点、单步执行和查看变量（实验性）
-settings-group-debug-adapters = 调试适配器命令（仅用于本机的项目）
 settings-secret-unavailable = 系统凭据存储不可用。
 settings-secret-clear = 清除
 settings-secret-save-failed = 无法将「{ $title }」保存到系统凭据存储。

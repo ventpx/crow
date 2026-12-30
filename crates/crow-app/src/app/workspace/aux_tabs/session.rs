@@ -48,7 +48,7 @@ impl App {
             let state = self.terminal.dock(dock);
             let shown = self.active_aux_tab_in(dock).and_then(|tab| match tab {
                 AuxTab::Outline => Some(AuxKind::Outline),
-                AuxTab::Debug | AuxTab::Problems => None,
+                AuxTab::Problems => None,
                 AuxTab::Result(tab) => self.saved_result_kind(tab),
             });
             AuxPanel {
@@ -107,7 +107,7 @@ impl App {
             let saved = tabs.iter().copied().find(|&tab| {
                 let kind = match tab {
                     AuxTab::Outline => Some(AuxKind::Outline),
-                    AuxTab::Debug | AuxTab::Problems => None,
+                    AuxTab::Problems => None,
                     AuxTab::Result(tab) => self.saved_result_kind(tab),
                 };
                 kind.is_some() && kind == panel.shown
@@ -116,7 +116,6 @@ impl App {
 
             match shown {
                 Some(AuxTab::Outline) => self.panels.outline.in_panel = true,
-                Some(AuxTab::Debug) => self.debug.panel.in_panel = true,
                 Some(AuxTab::Problems) => self.lsp.panel.in_panel = true,
                 Some(AuxTab::Result(tab)) => self.show_restored_result(tab),
                 None => {}

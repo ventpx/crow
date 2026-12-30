@@ -5,7 +5,6 @@ mod attachments;
 mod editor;
 mod groups;
 mod outputs;
-mod run;
 mod split;
 mod tabs;
 

@@ -4,7 +4,6 @@
 //! 开始时记下目标，此后各帧按记下的目标滚动，不随鼠标的移动改变。
 
 use super::*;
-use crow_layout::DebugPane;
 
 use crate::app::workspace::picker::picker_span;
 
@@ -45,8 +44,6 @@ pub(crate) enum ScrollTarget {
     OpenEditors,
     /// 文件视图底部的大纲列表。
     Outline,
-    /// 调试面板的一个列表。
-    Debug(DebugPane),
     /// 问题面板的列表。
     Problems,
     /// 全局搜索的结果列表。
@@ -96,7 +93,6 @@ impl ScrollTarget {
                 | Self::CommitWorktrees
                 | Self::CommitStashes
                 | Self::Outline
-                | Self::Debug(_)
                 | Self::Results
                 | Self::Tree
                 | Self::TerminalStrip
@@ -228,8 +224,6 @@ impl App {
             ScrollTarget::OpenEditors
         } else if self.outline_shown() && self.outline_list().contains(x, y) {
             ScrollTarget::Outline
-        } else if let Some(pane) = self.debug_pane_at(x, y) {
-            ScrollTarget::Debug(pane)
         } else if self.problems_tab_shown() && self.problems_list().contains(x, y) {
             ScrollTarget::Problems
         } else if self.panel_shown() && l.sidebar.contains(x, y) {
@@ -391,7 +385,6 @@ impl App {
             | ScrollTarget::CommitStashes
             | ScrollTarget::OpenEditors
             | ScrollTarget::Outline
-            | ScrollTarget::Debug(_)
             | ScrollTarget::Problems
             | ScrollTarget::Results
             | ScrollTarget::LogDetails
@@ -436,7 +429,6 @@ impl App {
             ScrollTarget::CommitStashes => Some(self.git.commit.stashes.scroll),
             ScrollTarget::OpenEditors => Some(self.panels.open_editors.scroll),
             ScrollTarget::Outline => Some(self.panels.outline.scroll),
-            ScrollTarget::Debug(pane) => Some(self.debug_scroll(pane)),
             ScrollTarget::Problems => Some(self.problems_scroll()),
             ScrollTarget::Results => Some(self.panels.global.scroll),
             ScrollTarget::Tree => Some(self.panels.tree.scroll),
@@ -471,7 +463,6 @@ impl App {
             ScrollTarget::CommitStashes => self.stash_max_scroll(),
             ScrollTarget::OpenEditors => self.open_editors_max_scroll(),
             ScrollTarget::Outline => self.outline_max_scroll(),
-            ScrollTarget::Debug(pane) => self.debug_max_scroll(pane),
             ScrollTarget::Problems => self.problems_max_scroll(),
             ScrollTarget::Results => self.results_max_scroll(),
             ScrollTarget::Tree => {
@@ -514,7 +505,6 @@ impl App {
             ScrollTarget::CommitStashes => self.git.commit.stashes.scroll = scroll,
             ScrollTarget::OpenEditors => self.panels.open_editors.scroll = scroll,
             ScrollTarget::Outline => self.panels.outline.scroll = scroll,
-            ScrollTarget::Debug(pane) => self.set_debug_scroll(pane, scroll),
             ScrollTarget::Problems => self.lsp.panel.scroll = scroll,
             ScrollTarget::Results => self.panels.global.scroll = scroll,
             ScrollTarget::Tree => self.panels.tree.scroll = scroll,

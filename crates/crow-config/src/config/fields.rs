@@ -162,7 +162,6 @@ pub(super) const SECTIONS: &[(&str, &[Field])] = &[
     ("format", FORMAT),
     ("files", FILES),
     ("lsp", LSP),
-    ("debug", DEBUG),
 ];
 
 pub(super) const PROJECT_SECTIONS: &[(&str, &[Field])] = &[
@@ -1028,7 +1027,7 @@ mod ai;
 use ai::AI;
 mod commands;
 mod editor;
-use commands::{DEBUG, commands_json, read_commands, read_server_commands, server_commands_json};
+use commands::{commands_json, read_commands, read_server_commands, server_commands_json};
 use editor::EDITOR;
 pub(super) mod hosts;
 use hosts::{hosts_json, read_env, read_hosts, read_trimmed};

@@ -601,11 +601,6 @@ pub struct Config {
     /// 是否启用语言服务器模块（为打开的文件提供语言服务器），默认为否。
     pub lsp_enabled: Option<bool>,
 
-    /// 是否启用调试模块，默认为否。调试在终端中运行程序，须同时启用终端模块。
-    pub debug_enabled: Option<bool>,
-    /// 各调试适配器在本机的命令，键是调试配置中 `type` 的值。
-    pub debug_adapters: BTreeMap<String, String>,
-
     /// 是否为所有项目直接启动找到的语言服务器，不再询问，默认为否；为否时只直接启动用户为该
     /// 项目启用过的服务器。
     pub lsp_auto_start: Option<bool>,
@@ -1273,8 +1268,8 @@ impl Config {
         }
         if let Json::Object(object) = &root {
             for key in object.keys() {
-                // 旧版扩展配置随原文件保留，不参与加载或校验。
-                if key == "plugins"
+                // 旧版扩展和调试配置随原文件保留，不参与加载或校验。
+                if matches!(key.as_str(), "plugins" | "debug")
                     || sections.iter().any(|(name, _)| name == key)
                     || find(top, key).is_some()
                 {

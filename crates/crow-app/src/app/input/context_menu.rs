@@ -110,8 +110,6 @@ pub enum MenuButton {
     NewTab,
     /// 查找条或全局搜索的搜索历史下拉按钮（`true` 为全局搜索）。
     SearchHistory(bool),
-    /// 调试面板工具栏上的调试配置名。
-    DebugConfigs,
     /// 终端面板标签栏上「+」右边选 shell 的按钮。
     TerminalShells,
     /// 状态栏路径中的第几段（从 0 起）。
@@ -265,14 +263,10 @@ pub enum MenuCommand {
     LspRename,
     /// LaTeX 编译的错误列表：询问要不要运行项目中没有运行的 `latexmkrc`。
     LatexRunRc,
-    /// 选中第几个调试配置。
-    DebugSelect(usize),
     /// 用第几个 shell 新建终端。
     NewTerminalShell(usize),
     /// 终端面板「+」菜单：选一台 SSH 主机，在其上新建终端。
     NewSshTerminal,
-    /// 打开调试配置文件。
-    DebugEdit,
     /// 项目名菜单：最近列表中的目录，参数为列表下标（从 0 起）。
     OpenRecent(usize),
     /// 移除菜单弹出时该位置显示的目录。
@@ -353,8 +347,6 @@ pub enum MenuCommand {
     RemoveBookmark,
     /// 列出当前文档的全部书签。
     ListBookmarks,
-    /// 设置或移除当前行的断点。
-    ToggleBreakpoint,
     Format,
     FormatSelection,
     Fix,
@@ -941,7 +933,6 @@ impl MenuCommand {
             MenuCommand::LspRename => Action::LspRename,
             MenuCommand::AddBookmark | MenuCommand::RemoveBookmark => Action::ToggleBookmark,
             MenuCommand::ListBookmarks => Action::ListBookmarks,
-            MenuCommand::ToggleBreakpoint => Action::ToggleBreakpoint,
             MenuCommand::Format => Action::Format,
             MenuCommand::FormatSelection => Action::FormatSelection,
             MenuCommand::Fix => Action::Fix,

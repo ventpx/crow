@@ -21,14 +21,7 @@ config-custom-theme-root-not-object = 主题文件的顶层应为对象，已忽
 config-custom-theme-unknown-base = base 中的内置主题「{ $value }」不存在，已忽略
 config-custom-theme-invalid-color = { $name } 应为 #RRGGBB 或 #RGB 格式的颜色，已忽略
 
-## 调试配置（.crow/run.json）。
-
-config-run-read-failed = 无法读取（{ $error }），已忽略
 config-run-unsupported-key = 不支持字段 { $key }，已忽略
-config-run-duplicate-name = 配置名「{ $name }」重复，已忽略后一项
-config-debug-draft-build = <构建带调试信息的程序的命令>
-config-debug-draft-program = <构建出的程序的路径>
-config-debug-draft-invalid = .crow/run.json 的内容有误，请改正后重试
 
 ## 各项设置的值不符合要求时。
 
@@ -133,8 +126,6 @@ config-language-suggest = 无法识别语言「{ $language }」，是否应为�
 config-format-command-type = { $name } 应为命令字符串或 false
 config-run-required = { $name } 应为非空字符串，且不能包含空字符
 config-run-string = { $name } 中只能使用不含空字符的字符串
-config-debug-request = { $name } 必须是 “launch” 或 “attach”
-config-run-entry = 「{ $name }」· { $message }
 config-problems = 发现 { $count } 处配置问题
 config-open = 打开
 config-details = 查看全部问题

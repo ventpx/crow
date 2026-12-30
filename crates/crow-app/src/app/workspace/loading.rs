@@ -322,23 +322,14 @@ impl App {
         source: Option<LspSource>,
         then: impl FnOnce(&mut App) + 'static,
     ) {
-        self.open_then(path, false, source.map(super::files::OpenOrigin::Lsp), then);
-    }
-
-    /// 打开调试器栈帧指向的文件，不记入最近打开的文件列表。
-    pub(in crate::app) fn open_debug_path_then(
-        &mut self,
-        path: &Path,
-        then: impl FnOnce(&mut App) + 'static,
-    ) {
-        self.open_then(path, false, Some(super::files::OpenOrigin::Debug), then);
+        self.open_then(path, false, source, then);
     }
 
     fn open_then(
         &mut self,
         path: &Path,
         preview: bool,
-        origin: Option<super::files::OpenOrigin>,
+        origin: Option<LspSource>,
         then: impl FnOnce(&mut App) + 'static,
     ) {
         let from = self.editor.active().map(|d| d.id);

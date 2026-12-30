@@ -769,20 +769,6 @@ impl App {
                 _ => {}
             },
 
-            MenuTarget::DebugConfigs => match command {
-                MenuCommand::DebugSelect(i) => self.select_debug_entry(i),
-                MenuCommand::DebugEdit => {
-                    if let Some(folder) = self.debug_config_folder() {
-                        self.edit_debug_configs_in(folder);
-                    }
-                }
-                _ => {}
-            },
-            MenuTarget::DebugVariable(value) => {
-                if matches!(command, MenuCommand::Copy) {
-                    self.set_clipboard(value, false);
-                }
-            }
             MenuTarget::SearchHistory(global) => match command {
                 MenuCommand::PickSearchHistory(i) => self.pick_search_history(global, i),
                 MenuCommand::ClearSearchHistory => self.clear_search_history(),
@@ -1053,7 +1039,6 @@ impl App {
             MenuCommand::AddBookmark => self.set_bookmark(true),
             MenuCommand::RemoveBookmark => self.set_bookmark(false),
             MenuCommand::ListBookmarks => self.list_bookmarks(),
-            MenuCommand::ToggleBreakpoint => self.toggle_breakpoint(None),
             MenuCommand::CopyReference => self.copy_reference(false),
             _ => {}
         }

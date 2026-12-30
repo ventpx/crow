@@ -80,7 +80,6 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::DeleteTheme => t!("menu-delete-theme"),
         MenuCommand::CloseAll => t!("cmd-close-all-tabs"),
         MenuCommand::RevealInTree => t!("menu-reveal-in-tree"),
-        MenuCommand::DebugEdit => t!("cmd-edit-debug-configurations"),
         MenuCommand::LspStart => t!("cmd-lsp-start"),
         MenuCommand::LspStop => t!("cmd-lsp-stop"),
         MenuCommand::LspRestart => t!("cmd-lsp-restart"),
@@ -105,7 +104,6 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         | MenuCommand::ShowTab(_)
         | MenuCommand::CompareWithTab(_)
         | MenuCommand::LatexProblem(_)
-        | MenuCommand::DebugSelect(_)
         | MenuCommand::NewTerminalShell(_)
         | MenuCommand::NewEditorTerminalShell(_)
         | MenuCommand::OpenRecentFile(_)
@@ -425,7 +423,6 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::FindInFiles => t!("cmd-find-in-files"),
         MenuCommand::AddBookmark => t!("menu-add-bookmark"),
         MenuCommand::RemoveBookmark => t!("menu-remove-bookmark"),
-        MenuCommand::ToggleBreakpoint => t!("cmd-toggle-breakpoint"),
         MenuCommand::ListBookmarks => t!("cmd-list-bookmarks"),
         MenuCommand::Format => t!("cmd-format"),
         MenuCommand::CompareWithClipboard => t!("menu-compare-with-clipboard"),

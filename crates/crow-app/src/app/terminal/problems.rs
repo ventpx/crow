@@ -127,7 +127,7 @@ impl App {
             return;
         };
         let root = self.terminal_root(id);
-        let Some(tab) = (self.terminal.by_id(id)).filter(|tab| !tab.stopped && !tab.rerun) else {
+        let Some(tab) = (self.terminal.by_id(id)).filter(|tab| !tab.rerun) else {
             return;
         };
         // 运行配置的块没有 shell 报告的目录和命令行，取自配置。

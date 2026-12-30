@@ -1,4 +1,4 @@
-//! 辅助栏：编辑区下方和右侧的两个停靠面板。除终端外，大纲（移到辅助栏时）、调试面板、问题面板、
+//! 辅助栏：编辑区下方和右侧的两个停靠面板。除终端外，大纲（移到辅助栏时）、问题面板、
 //! 放进面板的结果（查找结果、书签、用法、定义）也以标签的形式放在这里，统称辅助标签。
 //! 停靠页面总在终端所在的面板中，移到另一侧时终端所在的面板一起移过去。
 //!
@@ -36,8 +36,6 @@ const DROP_EDGE: f32 = 96.0;
 pub(crate) enum AuxTab {
     /// 大纲。
     Outline,
-    /// 调试面板。
-    Debug,
     /// 问题面板。
     Problems,
     /// 结果标签，见 [`ResultTab`]。
@@ -65,7 +63,6 @@ impl App {
     pub(crate) fn aux_tab_right(&self, tab: AuxTab) -> bool {
         match tab {
             AuxTab::Outline => self.config.outline_position == Some(OutlinePosition::Right),
-            AuxTab::Debug => (self.debug.panel.right).unwrap_or_else(|| self.terminal_right()),
             AuxTab::Problems => (self.lsp.panel.right).unwrap_or_else(|| self.terminal_right()),
             AuxTab::Result(tab) => self.result_tab_right(tab),
         }
@@ -80,19 +77,14 @@ impl App {
         }
     }
 
-    /// 面板 `dock` 中的辅助标签，按标签栏上的顺序：大纲、调试面板、问题面板，其后是结果标签和停靠页面。
+    /// 面板 `dock` 中的辅助标签，按标签栏上的顺序：大纲、问题面板，其后是结果标签和停靠页面。
     pub(crate) fn aux_tabs_in(&self, dock: Dock) -> Vec<AuxTab> {
         let outline = self.outline_docked().then_some(AuxTab::Outline);
         let results = self.result_tabs().into_iter().map(AuxTab::Result);
-        let debug = self.debug_tab_open().then_some(AuxTab::Debug);
         let problems = self.problems_tab_open().then_some(AuxTab::Problems);
-        (outline
-            .into_iter()
-            .chain(debug)
-            .chain(problems)
-            .chain(results))
-        .filter(|&tab| self.aux_tab_dock(tab) == dock)
-        .collect()
+        (outline.into_iter().chain(problems).chain(results))
+            .filter(|&tab| self.aux_tab_dock(tab) == dock)
+            .collect()
     }
 
     /// 面板 `dock` 中有没有辅助标签。
@@ -117,8 +109,6 @@ impl App {
             Some(outline)
         } else if self.docked_search_shown() && self.aux_tab_dock(result) == dock {
             Some(result)
-        } else if self.debug_tab_shown() && self.aux_tab_dock(AuxTab::Debug) == dock {
-            Some(AuxTab::Debug)
         } else if self.problems_tab_shown() && self.aux_tab_dock(AuxTab::Problems) == dock {
             Some(AuxTab::Problems)
         } else {
@@ -177,7 +167,6 @@ impl App {
     pub(in crate::app) fn show_aux_tab(&mut self, tab: AuxTab) {
         match tab {
             AuxTab::Outline => self.show_outline_tab(),
-            AuxTab::Debug => self.show_debug_tab(),
             AuxTab::Problems => self.show_problems_tab(),
             AuxTab::Result(result) => {
                 // 同一面板里的其他标签换下来，别的面板里的保持显示。
@@ -187,36 +176,29 @@ impl App {
         }
     }
 
-    /// 在辅助栏中显示不接受键盘焦点的标签 `tab`（调试面板或问题面板），焦点不进入面板。
-    pub(in crate::app) fn show_passive_tab(&mut self, tab: AuxTab) {
-        let dock = self.aux_tab_dock(tab);
+    /// 显示问题面板，最大化时阻止输入传给被遮挡的编辑器。
+    pub(in crate::app) fn reveal_problems_tab(&mut self) {
+        let dock = self.aux_tab_dock(AuxTab::Problems);
         let focus = if self.terminal.dock(dock).maximized {
-            Focus::Debug
+            Focus::Problems
         } else {
             match self.focus {
-                Focus::Terminal | Focus::Debug => Focus::Editor,
+                Focus::Terminal | Focus::Problems => Focus::Editor,
                 focus => focus,
             }
         };
         self.clear_aux_panel(dock);
-        if tab == AuxTab::Problems {
-            self.lsp.panel.in_panel = true;
-        } else {
-            self.debug.panel.in_panel = true;
-        }
+        self.lsp.panel.in_panel = true;
         self.reveal_aux_panel(dock);
         self.set_focus(focus);
         self.relayout();
         self.request_redraw();
     }
 
-    /// 面板 `dock` 中的大纲、调试面板、问题面板和停靠页面换下来，让给结果标签。
+    /// 面板 `dock` 中的大纲、问题面板和停靠页面换下来，让给结果标签。
     pub(in crate::app) fn yield_aux_panel(&mut self, dock: Dock) {
         if self.aux_tab_dock(AuxTab::Outline) == dock {
             self.panels.outline.in_panel = false;
-        }
-        if self.aux_tab_dock(AuxTab::Debug) == dock {
-            self.debug.panel.in_panel = false;
         }
         if self.aux_tab_dock(AuxTab::Problems) == dock {
             self.lsp.panel.in_panel = false;
@@ -224,7 +206,7 @@ impl App {
         if dock == Dock::Primary {}
     }
 
-    /// 面板 `dock` 中的辅助标签都换下来，让给大纲、调试面板或问题面板。
+    /// 面板 `dock` 中的辅助标签都换下来，让给大纲、问题面板。
     ///
     /// 面板收着时也换下来，否则再打开面板时，原来的标签与新的标签会同时显示。
     fn clear_aux_panel(&mut self, dock: Dock) {
@@ -245,10 +227,6 @@ impl App {
                         self.panels.outline.in_panel &= !kept;
                         kept |= self.panels.outline.in_panel;
                     }
-                    AuxTab::Debug => {
-                        self.debug.panel.in_panel &= !kept;
-                        kept |= self.debug.panel.in_panel;
-                    }
                     AuxTab::Problems => {
                         self.lsp.panel.in_panel &= !kept;
                         kept |= self.lsp.panel.in_panel;
@@ -268,7 +246,7 @@ impl App {
     fn leave_hidden_aux_tab(&mut self) {
         let left = match self.focus {
             Focus::Outline => self.outline_docked() && !self.outline_tab_shown(),
-            Focus::Debug => !self.debug_tab_shown() && !self.problems_tab_shown(),
+            Focus::Problems => !self.problems_tab_shown(),
 
             _ => self.focus_in_docked_search() && !self.docked_search_shown(),
         };
@@ -281,7 +259,6 @@ impl App {
     pub(in crate::app) fn close_aux_tab(&mut self, tab: AuxTab) {
         match tab {
             AuxTab::Outline => self.set_outline_position(OutlinePosition::Sidebar),
-            AuxTab::Debug => self.close_debug_tab(),
             AuxTab::Problems => self.close_problems_tab(),
             AuxTab::Result(tab) => self.close_result_tab(tab),
         }
@@ -333,7 +310,6 @@ impl App {
                 self.config.outline_position = Some(position);
                 self.save_config();
             }
-            AuxTab::Debug => self.debug.panel.right = Some(right),
             AuxTab::Problems => self.lsp.panel.right = Some(right),
             AuxTab::Result(result) => {
                 let sides = &mut self.search_dialog.sides;

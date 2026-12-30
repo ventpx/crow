@@ -73,7 +73,7 @@ impl App {
         }
         self.lsp.panel.open = true;
         if !self.problems_tab_shown() {
-            self.show_passive_tab(AuxTab::Problems);
+            self.reveal_problems_tab();
         }
     }
 

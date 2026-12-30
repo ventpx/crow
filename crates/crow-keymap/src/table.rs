@@ -26,17 +26,11 @@ impl Binding {
     ///
     /// 终端专用的绑定和在所有区域生效的绑定执行；全局绑定只在按键不交给终端里的程序、且命令作用
     /// 于终端时执行。鼠标的侧键不交给程序。
-    /// 带修饰键的停止调试、重新调试、跳出功能键也交给编辑器。
     pub fn runs_in_terminal(&self) -> bool {
         let side = matches!(self.first.key, KeyCode::MouseBack | KeyCode::MouseForward);
-        let debug = matches!(
-            self.action,
-            Action::StopDebugging | Action::RestartDebugging | Action::StepOut
-        ) && matches!(self.first.key, KeyCode::F(_))
-            && self.first.mods != Mods::NONE;
         self.when.covers(Context::Terminal)
             && (self.when != When::Global
-                || (self.double_tap() || side || debug || kept_from_terminal(self.first.mods))
+                || (self.double_tap() || side || kept_from_terminal(self.first.mods))
                     && self.action.reaches_terminal())
     }
 

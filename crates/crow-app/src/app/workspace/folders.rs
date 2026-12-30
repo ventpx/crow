@@ -1,6 +1,6 @@
 //! 窗口的附加目录：在打开的目录之外再显示的目录，见 [`crow_editor::Workspace::add_folder`]。
 //!
-//! 打开的目录决定窗口的环境（终端的起始目录、调试配置、会话）；附加的目录只参与浏览和查找，
+//! 打开的目录决定窗口的环境（终端的起始目录、会话）；附加的目录只参与浏览和查找，
 //! 随打开的目录的会话保存。
 
 use std::path::{Path, PathBuf};
@@ -234,13 +234,12 @@ impl App {
         links.map(|row| row.path.clone()).collect()
     }
 
-    /// 附加目录或项目名称变化后：重新监视，写回项目文件，记录现场和最近列表，重新读取调试配置，
+    /// 附加目录或项目名称变化后：重新监视，写回项目文件，记录现场和最近列表，
     /// 更新窗口标题并重新布局。
     pub(in crate::app) fn folders_changed(&mut self) {
         self.prune_config_problems();
         self.refresh_exclude();
         self.watch_extra_folders();
-        self.reload_debug_configs();
         self.write_back_project();
         self.remember_workspace();
         self.git_discover();

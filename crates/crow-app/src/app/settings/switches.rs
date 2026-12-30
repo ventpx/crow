@@ -119,8 +119,6 @@ impl App {
             Setting::RemoteModule => self.remote_enabled(),
             Setting::LspModule => self.lsp_enabled(),
 
-            Setting::DebugModule => self.debug_enabled(),
-
             Setting::RemoteRememberPasswords => self.config.remote_remember_passwords == Some(true),
             Setting::RemoteGitIdentity => self.config.remote_git_identity == Some(true),
             Setting::ExplorerMenu => self.settings.integration.menu,
@@ -318,20 +316,9 @@ impl App {
             }
             Setting::TerminalModule => {
                 self.config.terminal_enabled = Some(on);
-                // 调试在终端中运行程序，终端关闭时一并关闭。
-                if !on && self.config.debug_enabled.is_some() {
-                    self.config.debug_enabled = Some(false);
-                }
             }
             Setting::RemoteModule => self.config.remote_enabled = Some(on),
             Setting::LspModule => self.config.lsp_enabled = Some(on),
-
-            Setting::DebugModule => {
-                self.config.debug_enabled = Some(on);
-                if on && !self.terminal_enabled() {
-                    self.config.terminal_enabled = Some(true);
-                }
-            }
 
             Setting::RemoteGitIdentity => self.config.remote_git_identity = Some(on),
             Setting::RemoteRememberPasswords => {
@@ -462,10 +449,6 @@ impl App {
         // 关闭终端模块时辅助进程和里面的 shell 一起结束；开着时等用户按 ⌃` 再启动。
         if setting == Setting::TerminalModule && !on {
             self.stop_terminal();
-        }
-        if matches!(setting, Setting::TerminalModule | Setting::DebugModule) {
-            self.reload_debug_configs();
-            self.debug_module_changed();
         }
         if matches!(
             setting,

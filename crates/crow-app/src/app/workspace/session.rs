@@ -413,7 +413,7 @@ impl App {
         self.disk.restoring.is_some()
     }
 
-    /// 后台读好了恢复标签要用的内容：恢复该目录上次的标签、终端和调试配置。期间换了目录时丢弃。
+    /// 后台读好了恢复标签要用的内容：恢复该目录上次的标签和终端。期间换了目录时丢弃。
     ///
     /// 期间打开的文件仍是当前标签，不被现场里当时的当前标签取代。
     pub(in crate::app) fn poll_prepared_tabs(&mut self) {
@@ -456,7 +456,6 @@ impl App {
         self.terminal.other.motion = None;
         (self.panels.outline).restore(session.as_ref().is_some_and(|s| s.outline_open));
         self.restore_aux_session(session.as_ref().and_then(|s| s.aux.as_ref()));
-        self.switch_debug_configs();
 
         self.relayout();
         self.clamp_scroll();
@@ -520,7 +519,6 @@ impl App {
     /// 已关闭标签的记录（`⇧⌘T`）以及后退前进历史。
     fn reset_folder_views(&mut self) {
         self.sync_terminal_labels();
-        self.discard_debugging();
         // 输入框和浮层中保存的行号、路径属于旧目录，在新目录中无效。
         self.panels.name_input = None;
         self.bars.goto_input = None;
@@ -793,14 +791,10 @@ impl App {
             .map(Path::to_path_buf)
             .collect();
         let marks = self.editor.all_bookmarks();
-        let marked = |lines: fn(&crow_editor::Bookmarks) -> &[usize]| {
-            (marks.iter())
-                .filter(|(_, marks)| !lines(marks).is_empty())
-                .map(|(path, marks)| (path.clone(), lines(marks).to_vec()))
-                .collect()
-        };
-        let bookmarks = marked(crow_editor::Bookmarks::lines);
-        let breakpoints = marked(crow_editor::Bookmarks::breakpoints);
+        let bookmarks = (marks.iter())
+            .filter(|(_, marks)| !marks.lines().is_empty())
+            .map(|(path, marks)| (path.clone(), marks.lines().to_vec()))
+            .collect();
         let outline = self.outline_session(&folder);
         let folds = self.editor.all_folds().into_iter().collect();
         let earlier = self.state.session_for(&folder).and_then(|s| s.window);
@@ -835,7 +829,6 @@ impl App {
                 tabs,
                 active,
                 bookmarks,
-                breakpoints,
                 outline,
                 folds,
                 terminal,
@@ -1118,8 +1111,6 @@ impl App {
                     Module::Terminal => Setting::TerminalModule,
                     Module::Remote => Setting::RemoteModule,
                     Module::Lsp => Setting::LspModule,
-
-                    Module::Debug => Setting::DebugModule,
                 });
             }
             StartAction::Recent(index) => {

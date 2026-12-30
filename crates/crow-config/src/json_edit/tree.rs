@@ -23,8 +23,8 @@ pub(crate) enum Value {
     Object(Vec<Member>, bool),
     /// 数组的元素，以及是否有结尾的 `]`。
     Array(Vec<Node>, bool),
-    /// 解码后的字符串，以及是否有结尾引号。
-    String(String, bool),
+    /// 字符串是否有结尾引号。
+    String(bool),
     /// 数字、`true`、`false`、`null` 或无法识别的词。
     Word,
 }
@@ -63,14 +63,6 @@ impl Node {
         }
     }
 
-    /// 是字符串时返回解码后的文字。
-    pub fn as_str(&self) -> Option<&str> {
-        match &self.value {
-            Value::String(text, _) => Some(text),
-            _ => None,
-        }
-    }
-
     /// 是对象时返回键为 `key` 的最后一个成员，与读取配置时重复键的取舍一致。
     pub fn member(&self, key: &str) -> Option<&Member> {
         self.members()?
@@ -90,7 +82,7 @@ impl Node {
     pub fn contains(&self, offset: usize) -> bool {
         match &self.value {
             Value::Word => self.start <= offset && offset <= self.end,
-            Value::String(_, closed) | Value::Object(_, closed) | Value::Array(_, closed) => {
+            Value::String(closed) | Value::Object(_, closed) | Value::Array(_, closed) => {
                 self.start < offset && (offset < self.end || (!closed && offset == self.end))
             }
         }
@@ -166,11 +158,11 @@ impl Reader<'_> {
             b'[' => Some(self.array(depth)),
             b'"' => {
                 let start = self.pos;
-                let (text, closed) = self.string();
+                let (_, closed) = self.string();
                 Some(Node {
                     start,
                     end: self.pos,
-                    value: Value::String(text, closed),
+                    value: Value::String(closed),
                 })
             }
             b',' | b':' | b'}' | b']' => None,

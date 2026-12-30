@@ -156,14 +156,6 @@ impl TabBar {
     }
 }
 
-/// 新建标签的特殊打开来源：用于区分外部导航与调试器跳转打开的文件。
-pub(in crate::app) enum OpenOrigin {
-    /// 由语言服务器导航跳转到项目外打开。
-    Lsp(LspSource),
-    /// 由调试器停在调用栈帧时打开。
-    Debug,
-}
-
 impl App {
     /// 返回坐标 (`x`, `y`) 处的标签下标，以及该点是否在该标签的关闭按钮上。
     ///
@@ -340,7 +332,7 @@ impl App {
         preview: bool,
         new: bool,
         opened: Option<crow_editor::Opened>,
-        origin: Option<OpenOrigin>,
+        origin: Option<LspSource>,
     ) {
         let resolved = crow_editor::wsl::resolve_symlink_here(path);
         self.open_file_text_resolved(&resolved, preview, new, opened, origin);
@@ -352,7 +344,7 @@ impl App {
         preview: bool,
         new: bool,
         opened: Option<crow_editor::Opened>,
-        origin: Option<OpenOrigin>,
+        origin: Option<LspSource>,
     ) {
         if self.is_folder(path) {
             self.open_folder(path);
@@ -372,7 +364,7 @@ impl App {
         &mut self,
         preview: bool,
         opened: Option<crow_editor::Opened>,
-        origin: Option<OpenOrigin>,
+        origin: Option<LspSource>,
         open: impl FnOnce(&mut Editor) -> usize,
     ) {
         let replace = self.preview_index().map(|at| self.editor.documents[at].id);
@@ -390,12 +382,11 @@ impl App {
         let id = self.editor.documents[index].id;
         let pinned = self.editor.documents[index].is_pinned();
         let added = self.editor.tab_count() > count;
-        if let Some(origin) = origin {
-            match (added, origin) {
-                (true, OpenOrigin::Lsp(source)) => self.record_lsp_origin(id, source),
-                (false, OpenOrigin::Lsp(source)) => self.rebind_lsp_origin(id, source),
-                (true, OpenOrigin::Debug) => self.debug.record_opened(id),
-                (false, OpenOrigin::Debug) => {}
+        if let Some(source) = origin {
+            if added {
+                self.record_lsp_origin(id, source);
+            } else {
+                self.rebind_lsp_origin(id, source);
             }
         }
         // 从别的窗格带入固定标签时，原标签的下标可能已经改变。
@@ -465,7 +456,6 @@ impl App {
         self.editor.moved_to(from, destination);
         let to = destination.path.as_path();
         self.reload_remote_configs(to);
-        self.debug_paths_moved(from, to);
         self.lsp_documents_changed();
         let relocate = |path: &mut PathBuf| {
             if let Ok(rest) = path.strip_prefix(from) {

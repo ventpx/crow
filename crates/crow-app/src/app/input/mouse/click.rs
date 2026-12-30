@@ -595,7 +595,6 @@ impl App {
                 | Scrollbar::CommitHistory
                 | Scrollbar::GitPanel
                 | Scrollbar::LogBranches
-                | Scrollbar::Debug(_)
                 | Scrollbar::Problems),
                 grab,
             ) => {
@@ -832,7 +831,6 @@ impl App {
                 self.show_whole_line(line);
             }
             Target::Blame(line) => self.click_blame(line),
-            Target::Breakpoint(line) => self.toggle_breakpoint(Some(line)),
             // 行尾标注只在按住主修饰键时查看提交，普通点击与点行尾空白相同。
             Target::InlineBlame(line) if self.command_held() => self.click_blame(line),
             Target::ChangeMark(_) => {

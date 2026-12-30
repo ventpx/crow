@@ -637,8 +637,6 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
 
     let button_hits = super::bar_buttons::draw_status_builtins(app, frame, bar, &mut right);
 
-    draw_debug_status(app, frame, bar, &mut right, &mut status_hits);
-
     if let Some(doc) = lock_doc
         && let Some((pill, center)) = icon_slot(bar, &mut right, 1.0)
     {
@@ -949,47 +947,4 @@ fn icon_slot_min(bar: Rect, right: &mut f32, share: f32, min_x: f32) -> Option<(
     }
     *right -= (w + ITEM_GAP) * share;
     Some((pill, (x + w / 2.0, bar.y + bar.h / 2.0)))
-}
-
-/// 调试会话进行中或正在构建时，在状态栏绘制紧凑的状态胶囊；点击重新呼出调试面板。
-fn draw_debug_status(
-    app: &App,
-    frame: &mut Frame<'_>,
-    bar: Rect,
-    right: &mut f32,
-    hits: &mut Vec<(Rect, StatusItem)>,
-) {
-    let Some((label, dot, tint, text_color)) = super::terminal::debug_status_badge(app) else {
-        return;
-    };
-    let p = &*app.palette;
-    let font = Font::ui(app.fonts.ui_small);
-    let text_w = frame.measure(font, &label);
-    let pill_w = text_w + super::terminal::STATUS_CHROME;
-    let pill_h = 18.0;
-    if *right - pill_w < bar.x + 120.0 {
-        return;
-    }
-    let pill = Rect::new(
-        *right - pill_w,
-        bar.y + (bar.h - pill_h) / 2.0,
-        pill_w,
-        pill_h,
-    );
-    *right = pill.x - 6.0;
-    let item = StatusItem::Debug;
-    let hovered = app.pointer.hover == Hover::Status(item);
-    let bg = if hovered { p.hover } else { tint };
-    frame.rect_clipped(pill, pill_h / 2.0, bg, bar);
-    let (pad, size) = (super::terminal::STATUS_PAD, super::terminal::STATUS_DOT);
-    let dot_r = Rect::new(pill.x + pad, pill.y + (pill.h - size) / 2.0, size, size);
-    frame.rect_clipped(dot_r, size / 2.0, dot, bar);
-    let color = if hovered && text_color == p.text_muted {
-        p.text
-    } else {
-        text_color
-    };
-    let x = dot_r.right() + super::terminal::STATUS_GAP;
-    ui_text_small(frame, app, x, pill, &label, color, bar);
-    hits.push((pill.intersect(bar), item));
 }

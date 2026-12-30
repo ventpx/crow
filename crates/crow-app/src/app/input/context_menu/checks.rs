@@ -78,9 +78,6 @@ impl App {
         if let MenuCommand::ShowTab(i) = command {
             return Some(self.editor.active == Some(i));
         }
-        if let MenuCommand::DebugSelect(i) = command {
-            return Some(self.debug_choice(&self.debug_choices()) == Some(i));
-        }
         if let MenuCommand::MergeBlame(part) = command {
             let id = self.editor.active()?.id;
             let panes = self.merge_panes_for(id)?;

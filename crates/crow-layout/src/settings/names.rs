@@ -181,8 +181,6 @@ impl Setting {
             S::GitStagingArea => "git.stagingArea",
             S::GitConfirmCommitAll => "git.confirmCommitAll",
 
-            S::DebugModule => "debug.enabled",
-
             S::GitCombinedDiff => "git.combinedDiff",
             S::GitOpenWorktree => "git.openWorktree",
             S::GitLogPlacement => "git.logPlacement",
@@ -214,8 +212,7 @@ impl Setting {
             | S::FixCommand(_)
             | S::AddLanguage
             | S::AddLspLanguage
-            | S::LspCommand(..)
-            | S::DebugAdapter(_) => return None,
+            | S::LspCommand(..) => return None,
             // 各请求头合在 `ai.headers` 一项中，清空值即移除这一项。
             S::AiHeader(_) | S::AddAiHeader => return None,
             // 各键的归属合在 `vim.handleKeys` 一项中，逐键改写和恢复默认。
@@ -449,8 +446,6 @@ impl Setting {
             Setting::GitGenerateCommitMessage => t!("settings-git-generate-commit-message"),
             Setting::AiBaseUrl => t!("settings-ai-base-url"),
 
-            Setting::DebugModule => t!("settings-debug-module"),
-
             Setting::AiApiKey => t!("settings-ai-api-key"),
             Setting::AiProtocol => t!("settings-ai-protocol"),
             Setting::AiModel => t!("settings-ai-model"),
@@ -465,7 +460,7 @@ impl Setting {
             Setting::RemoteRememberPasswords => t!("settings-remote-remember-passwords"),
             Setting::RemoteGitIdentity => t!("settings-remote-git-identity"),
             Setting::RemoteServerDir => t!("settings-host-server-dir"),
-            Setting::RemoteEnv(name) | Setting::DebugAdapter(name) => name,
+            Setting::RemoteEnv(name) => name,
             Setting::AddRemoteEnv => t!("settings-host-env-add"),
             Setting::HostShell => t!("settings-host-shell"),
             Setting::HostServerDir => t!("settings-host-server-dir"),

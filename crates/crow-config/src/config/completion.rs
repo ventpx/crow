@@ -16,8 +16,6 @@ pub enum ConfigFile {
     User,
     /// 项目配置。
     Project,
-    /// 调试配置。
-    Run,
 }
 
 #[derive(Clone, Copy)]
@@ -101,11 +99,9 @@ impl ConfigFile {
         let sections = match self {
             Self::User => SECTIONS,
             Self::Project => PROJECT_SECTIONS,
-            Self::Run => &[],
         };
         let top = if self == Self::User { TOP_LEVEL } else { &[] };
         let section = |name: &str| sections.iter().find(|(s, _)| *s == name).map(|s| s.1);
-        let run = self == Self::Run;
         let project = self == Self::Project;
         if project && path.first().is_some_and(|s| section(s).is_none()) {
             return None;
@@ -132,13 +128,6 @@ impl ConfigFile {
         if let Some((members, skip, colon)) = cursor.object {
             let mut options = Vec::new();
             let keys = match path {
-                [] if run => &[run::DEBUG][..],
-                [run::DEBUG, "[]"] if run => {
-                    let fields = run::DEBUG_FIELDS.iter();
-                    options.extend(fields.map(|&k| (k, Some(command_hint(k)))));
-                    &[]
-                }
-                _ if run => return None,
                 [] => {
                     options.extend(sections.iter().map(|s| (s.0, Some(Hint::Object))));
                     options.extend(top.iter().map(|f| (f.key, Some(f.hint))));
@@ -204,7 +193,6 @@ impl ConfigFile {
             return (!items.is_empty()).then_some(Completion { range, items });
         }
         let choices: &[&str] = match path {
-            _ if run => return None,
             [s] if section(s).is_some() => Hint::Object.choices(),
             [name] => fields::find(top, name)?.hint.choices(),
             ["editor", "defaultLanguage"] => return strings(range, languages()),

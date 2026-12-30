@@ -21,16 +21,9 @@ config-custom-theme-root-not-object = 主題檔案的頂層應為物件，已忽
 config-custom-theme-unknown-base = base 中的內建主題「{ $value }」不存在，已忽略
 config-custom-theme-invalid-color = { $name } 應為 #RRGGBB 或 #RGB 格式的顏色，已忽略
 
-## 偵錯設定（.crow/run.json）。
-
-config-run-read-failed = 無法讀取（{ $error }），已忽略
 config-run-unsupported-key = 不支援欄位 { $key }，已忽略
-config-run-duplicate-name = 設定名「{ $name }」重複，已忽略後一項
 
 ## 各項設定的值不符合要求時。
-config-debug-draft-build = <建置含偵錯資訊的程式所用的命令>
-config-debug-draft-program = <建置後的程式路徑>
-config-debug-draft-invalid = .crow/run.json 的內容有誤，請修正後再試
 
 config-theme-invalid = { $name } 的值只能是 auto、dark 或 light，已忽略
 config-app-icon-invalid = { $name } 不是已有的應用程式圖示，已忽略
@@ -133,8 +126,6 @@ config-language-suggest = 無法識別語言「{ $language }」，是否應為�
 config-format-command-type = { $name } 應為命令字串或 false
 config-run-required = { $name } 應為非空字串，且不能包含空字元
 config-run-string = { $name } 中只能使用不含空字元的字串
-config-debug-request = { $name } 必須是「launch」或「attach」
-config-run-entry = 「{ $name }」· { $message }
 config-problems = 發現 { $count } 處設定問題
 config-open = 開啟
 config-details = 檢視全部問題

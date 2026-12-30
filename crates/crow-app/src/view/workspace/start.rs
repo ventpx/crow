@@ -719,8 +719,6 @@ fn draw_switch(
         Module::Terminal => Setting::TerminalModule,
         Module::Remote => Setting::RemoteModule,
         Module::Lsp => Setting::LspModule,
-
-        Module::Debug => Setting::DebugModule,
     };
     let slide = app
         .settings

@@ -7,7 +7,6 @@
 //! 图标尺寸以「宽×高」标注，单位为逻辑像素。多数图标以中心点定位；文件、目录、新建文件与文档
 //! 图标以左上角定位，具体见各函数的参数说明。
 
-mod debug;
 mod files;
 mod search;
 mod settings;
@@ -16,7 +15,6 @@ mod symbols;
 mod tests;
 mod writing;
 
-pub use debug::*;
 pub use files::*;
 pub use search::*;
 pub use settings::*;

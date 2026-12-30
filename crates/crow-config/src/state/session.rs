@@ -31,17 +31,12 @@ pub(super) fn session_json(
     if let Some(active) = session.active {
         items.push(("active", Json::Number(active as f64)));
     }
-    for (key, files) in [
-        ("bookmarks", &session.bookmarks),
-        ("breakpoints", &session.breakpoints),
-    ] {
-        if !files.is_empty() {
-            let files = files.iter().map(|(file, lines)| {
-                let lines = lines.iter().map(|&l| Json::Number(l as f64)).collect();
-                (file.to_string_lossy().into_owned(), Json::Array(lines))
-            });
-            items.push((key, Json::Object(files.collect())));
-        }
+    if !session.bookmarks.is_empty() {
+        let files = session.bookmarks.iter().map(|(file, lines)| {
+            let lines = lines.iter().map(|&l| Json::Number(l as f64)).collect();
+            (file.to_string_lossy().into_owned(), Json::Array(lines))
+        });
+        items.push(("bookmarks", Json::Object(files.collect())));
     }
     if !session.folds.is_empty() {
         let files = session.folds.iter().map(|(file, blocks)| {
@@ -335,7 +330,6 @@ pub(super) fn read_session(
         folder,
         active,
         bookmarks: marked_lines(s, "bookmarks"),
-        breakpoints: marked_lines(s, "breakpoints"),
         outline,
         folds,
         terminal,

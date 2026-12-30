@@ -192,8 +192,6 @@ pub(crate) struct TermTab {
     pub run: Option<crate::app::terminal::run::RunEntry>,
     /// 程序退出后重新临时命令。
     pub rerun: bool,
-    /// 程序是用户停止的，不是自己退出的。
-    pub stopped: bool,
     /// 最近一次告诉辅助进程的尺寸。
     pub size: Size,
     /// 收到了一帧还没给额度。
@@ -369,7 +367,6 @@ impl TermTab {
             remote_label: String::new(),
             run: None,
             rerun: false,
-            stopped: false,
             size,
             credit_due: false,
             history: (0, 0),

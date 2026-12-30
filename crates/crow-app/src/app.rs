@@ -7,7 +7,6 @@
 pub(crate) mod animation;
 pub(crate) mod bar_buttons;
 pub(crate) mod button_location;
-pub(crate) mod debug;
 pub(crate) mod diff;
 pub(crate) mod document_icons;
 pub(crate) mod editor;
@@ -294,16 +293,6 @@ pub enum UserEvent {
     HttpDone,
     /// 提示框中回答了是否允许运行项目自带的格式化工具。
     ToolChoice(Box<ToolAnswer>),
-    /// 调试适配器有消息等待处理。
-    Debug,
-    /// 确认框中同意按参数所指的调试配置开始调试。
-    DebugApproved(Box<debug::DebugEntry>),
-    /// 后台生成了调试配置，尚未写入文件。
-    DebugDrafted(debug::Drafted),
-    /// 确认框中同意生成调试配置。
-    DebugDraftApproved(Box<debug::Draft>),
-    /// 后台把调试配置加到了配置文件，或没有成功。
-    DebugDraftAdded(debug::Added),
     /// 提示框中回答了是否信任 Git 仓库（第一个参数）指纹为第二个参数的配置。
     GitTrust(PathBuf, u64, bool),
     /// 已取得用户 shell 的环境，格式化工具在其 `PATH` 中查找。
@@ -506,8 +495,6 @@ pub enum UserEvent {
     Latex,
     /// 确认框中同意运行项目的 `latexmkrc`：要重新编译的文档，文件所在的目录和内容。
     LatexRc(Box<(DocumentId, PathBuf, String)>),
-    /// 后台读好了调试配置。
-    DebugConfigsLoaded,
     /// 后台读好了远端目录的项目配置。
     ProjectConfigRead,
     /// 后台读好了当前目录的项目图标。
@@ -737,8 +724,6 @@ enum Drag {
         start_x: f32,
         start_width: f32,
     },
-    /// 拖动调试面板子栏之间的分隔条（0 为调用栈与变量之间，1 为变量与输出之间）。
-    DebugSplitter(usize),
     /// 拖动缩略图的滑块；指针在纵坐标 `from`（逻辑像素）时，滚动位置是 `scroll`。
     Minimap {
         from: f32,
@@ -855,10 +840,6 @@ pub struct App {
     pub(crate) lsp: lsp::Manager,
     /// 终端面板（终端模块）。
     pub(crate) terminal: terminal::TerminalPanel,
-    /// 当前目录的调试配置加载状态。
-    pub(crate) debug_loader: terminal::run::DebugConfigLoader,
-    /// 调试会话和调试面板（调试模块）。
-    pub(crate) debug: debug::Debugger,
     /// 远端目录的项目配置（排除规则和格式化设置）。
     pub(crate) remote_projects: workspace::exclude::RemoteProjects,
     /// 当前生效的配置。
@@ -1123,7 +1104,6 @@ impl App {
             UserEvent::Latex => self.poll_latex(),
             UserEvent::Reread => self.poll_rereads(),
             UserEvent::TreeScanned => self.poll_tree_scans(),
-            UserEvent::DebugConfigsLoaded => self.poll_debug_configs(),
             UserEvent::ProjectConfigRead => self.poll_remote_projects(),
             UserEvent::ProjectIconRead => self.poll_project_icon(),
             UserEvent::TabsPrepared => self.poll_prepared_tabs(),

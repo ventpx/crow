@@ -758,9 +758,6 @@ settings-imported-ignored = 已匯入設定，{ $count } 項無法識別，已�
 settings-import-invalid = 「{ $name }」不是有效的設定檔案
 settings-import-failed = 無法匯入設定：{ $error }
 
-settings-debug-module = 偵錯
-settings-debug-module-desc = 透過偵錯配接器設定中斷點、逐步執行和查看變數（實驗性）
-settings-group-debug-adapters = 偵錯配接器命令（僅用於本機的專案）
 settings-secret-unavailable = 系統憑據儲存不可用。
 settings-secret-clear = 清除
 settings-secret-save-failed = 無法將「{ $title }」儲存到系統憑據儲存。

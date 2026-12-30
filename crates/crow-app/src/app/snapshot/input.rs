@@ -5,6 +5,27 @@ use super::*;
 pub(super) mod menus;
 mod shortcut_hints;
 
+/// 最大化的问题面板盖住编辑器时，输入不得写入被盖住的文档。
+#[test]
+fn typing_in_a_maximized_problems_panel_leaves_the_document_alone() {
+    let dir = sample_folder("problems-focus-safety");
+    let main = dir.join("main.py");
+    std::fs::write(&main, "a = 1\n").unwrap();
+    let mut app = app_with(&main, false);
+    app.config.terminal_enabled = Some(true);
+    app.config.lsp_enabled = Some(true);
+    app.config.lsp_problems = Some(true);
+
+    app.show_problems_tab();
+    app.toggle_terminal_maximized();
+    assert_eq!(app.focus, Focus::Problems);
+    app.on_ime(winit::event::Ime::Commit("hidden".into()));
+    let text = app.editor.active().unwrap().text();
+    assert_eq!(text.rope().unwrap().to_string(), "a = 1\n");
+
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn losing_focus_cancels_a_pressed_confirmation_button() {
     let mut app = blank_app(false);

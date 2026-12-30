@@ -717,7 +717,6 @@ impl App {
         for id in ids {
             self.forget_terminal_tab(id);
         }
-        self.drop_lost_debug_build();
         for document in documents {
             self.detach_terminal_editor_document(document);
         }
@@ -1084,7 +1083,6 @@ impl App {
                 self.set_focus(Focus::Terminal);
             }
         }
-        self.drop_lost_debug_build();
     }
 
     /// 切到第 `index` 个标签。
