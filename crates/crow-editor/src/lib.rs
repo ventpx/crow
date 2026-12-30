@@ -39,8 +39,8 @@ pub use document::swatches::{ColorFormat, SWATCH_CELLS, format_color};
 pub use document::{
     ByteEdit, COPY_LIMIT, DiskChange, Document, DocumentId, EDIT_LIMIT, LARGE_FILE,
     LanguageDefaults, OpenError, PictureState, PreviewKind, PreviewMode, Reading, SaveFormat,
-    TableState, TableView, Unsupported, line_highlight_tokens, looks_binary, opens_as_large,
-    size_text,
+    TableRows, TableState, TableView, Unsupported, line_highlight_tokens, looks_binary,
+    opens_as_large, size_text,
 };
 pub use document::{editorconfig, encoding};
 pub use editing::command::{Command, normalize_newlines};
@@ -60,7 +60,7 @@ pub use workspace::picker::{FileIndex, IndexedFile, MAX_RESULTS as PICKER_MAX_RE
 pub use workspace::project_search::{
     FileResult, LineMatch, MAX_RESULTS, MAX_THREADS as MAX_SEARCH_THREADS, ProjectSearch, Query,
     ReplacePreview, ReplaceTarget, ReplacedFiles, Untitled, outdated_paths, replace_in_document,
-    replace_in_file, replace_targets, untitled_id, untitled_key,
+    replace_in_files, replace_targets, untitled_id, untitled_key,
 };
 pub use workspace::prompt::{
     MAX_PROMPT_BYTES, MAX_PROMPT_FILES, Prompt, PromptFile, prompt, prompt_folder_paths,
@@ -70,7 +70,7 @@ pub use workspace::tree::{
     FolderLinks, Listing, Workspace, copy_entry, create_at, list_dir, list_dir_with, move_at,
     natural_cmp, rename_at, segment_name, sort_entries,
 };
-pub use workspace::watch::{Changes, Watcher};
+pub use workspace::watch::{Changes, Watcher, rest_after};
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
@@ -576,8 +576,7 @@ impl Editor {
         mut view: diff_view::DiffView,
         except: Option<DocumentId>,
     ) -> usize {
-        view.set_unified(self.diff_unified);
-        view.set_collapse(self.diff_collapse, 0);
+        view.arrange(self.diff_unified, view.aligned, self.diff_collapse);
         self.apply_file_types(&mut view);
         let index = slot.filter(|&id| Some(id) != except).and_then(|id| {
             self.documents
@@ -742,7 +741,7 @@ impl Editor {
         self.refresh_languages()
     }
 
-    /// 按用户的扩展名设置和当前窗口的文件类型重新识别语言，返回是否有文档的语言发生变化。
+    /// 按用户和当前窗口的文件类型设置重新识别语言，返回是否有文档的语言发生变化。
     pub fn refresh_languages(&mut self) -> bool {
         let mut changed = false;
         for doc in &mut self.documents {
@@ -808,16 +807,15 @@ impl Editor {
             return;
         };
         let pair = view.file_pair.as_ref().map(|pair| pair.paths[1].as_path());
-        let name = (view.file_path().or(pair))
-            .and_then(file_name)
-            .map(Cow::into_owned);
+        let detected = view.file_path().or(pair).map(|path| {
+            let path = crow_backend::native_lossy(path);
+            (crow_syntax::detect(&path), types.detect(&path, ""))
+        });
         for side in 0..2 {
             let side = view.side_mut(side);
             let current = side.highlighter.language();
-            let language = match &name {
-                Some(name) if std::ptr::eq(current, crow_syntax::detect(name)) => {
-                    types.detect(name, "")
-                }
+            let language = match detected {
+                Some((base, language)) if std::ptr::eq(current, base) => language,
                 _ => current,
             };
             if !std::ptr::eq(language, current) || types.registry(language).is_some() {
@@ -826,7 +824,7 @@ impl Editor {
         }
     }
 
-    /// 按文件名 `name` 和首行重新识别文档 `id` 的语言，返回识别结果；没有这个文档时只按文件名。
+    /// 按路径或文件名 `name` 重新识别文档 `id` 的语言。文档已打开时也检查首行。
     pub fn redetect_document_language(
         &mut self,
         id: DocumentId,
@@ -835,19 +833,21 @@ impl Editor {
         let types = self.file_associations.as_deref();
         match self.documents.iter_mut().find(|doc| doc.id == id) {
             Some(doc) => {
-                doc.reset_detected_language(name, types);
+                doc.reset_detected_language(Some(name), types);
                 doc.highlighter.language()
             }
-            None => self.detect_language(name),
+            None => types
+                .unwrap_or(crow_syntax::FileAssociations::empty())
+                .detect(name, ""),
         }
     }
 
-    /// 在当前窗口中按文件名识别语言。
-    pub fn detect_language(&self, name: &str) -> &'static crow_syntax::Language {
+    /// 在当前窗口中按文件所在主机上的路径识别语言。
+    pub fn detect_language(&self, path: &Path) -> &'static crow_syntax::Language {
         self.file_associations
             .as_deref()
             .unwrap_or(crow_syntax::FileAssociations::empty())
-            .detect(name, "")
+            .detect(&crow_backend::native_lossy(path), "")
     }
 
     /// 将当前文档改用指定的语言，并采用该窗口注册的词法规则。
@@ -862,16 +862,7 @@ impl Editor {
         let Some(doc) = self.active.and_then(|index| self.documents.get_mut(index)) else {
             return false;
         };
-        let Some(name) = doc
-            .path
-            .as_deref()
-            .and_then(file_name)
-            .map(Cow::into_owned)
-            .or_else(|| doc.untitled_name.clone())
-        else {
-            return false;
-        };
-        doc.reset_detected_language(&name, self.file_associations.as_deref())
+        doc.reset_detected_language(None, self.file_associations.as_deref())
     }
 
     /// 重查文件类型。没有窗口级设置时沿用文档当前语言。
@@ -1368,6 +1359,11 @@ pub fn file_name(path: &Path) -> Option<Cow<'_, str>> {
         return (!name.is_empty()).then(|| String::from_utf8_lossy(name).into_owned().into());
     }
     path.file_name().map(|name| name.to_string_lossy())
+}
+
+/// 按文件所在主机上的路径识别语言。
+pub fn file_language(path: &Path) -> &'static crow_syntax::Language {
+    crow_syntax::detect(&crow_backend::native_lossy(path))
 }
 
 /// 返回用于显示的名称：路径的最后一段（见 [`file_name`]）；没有最后一段时返回整个路径，

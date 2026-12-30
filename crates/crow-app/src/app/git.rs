@@ -394,6 +394,8 @@ pub(crate) struct GitState {
     summaries_running: Option<Cancel>,
     /// 正在运行的读取尚未读到的仓库，读取结束后为 `None`。
     summaries_queue: Arc<Mutex<Option<VecDeque<PathBuf>>>>,
+    /// 监视通知要求重读其他仓库的时刻和仓库集合。
+    summaries_due: Option<(Instant, HashSet<PathBuf>)>,
     /// 上次读取全部仓库之后，仓库列表不变时各仓库的状态是否仍可能已变化。
     summaries_stale: bool,
     /// 当前仓库的状态刷新后是否重读其他仓库：变化可能不只发生在当前仓库时为 `true`。
@@ -531,6 +533,8 @@ pub(crate) struct GitState {
     version_read: HashSet<PathBuf>,
     /// 输出标签的文档标识和已显示的字节数。
     output_shown: Option<(DocumentId, u64)>,
+    /// 输出标签已打开且没有待处理的更新通知。
+    output_ready: Arc<std::sync::atomic::AtomicBool>,
     /// 分支选择器里改变过默认展开状态的目录：（是否远程，目录路径）。
     pub branch_folders: HashSet<(bool, String)>,
 }
@@ -559,6 +563,7 @@ impl Default for GitState {
             summary_divergence: Arc::default(),
             summaries_running: None,
             summaries_queue: Arc::default(),
+            summaries_due: None,
             summaries_stale: false,
             others_wanted: false,
             scanned: Arc::default(),
@@ -611,6 +616,7 @@ impl Default for GitState {
             merge: Default::default(),
             location_all: false,
             output_shown: None,
+            output_ready: Arc::default(),
             push_preview: Arc::default(),
             transfer_commits: Arc::default(),
             clone_check: Arc::default(),
@@ -743,6 +749,7 @@ impl App {
             ref paths,
             rescan,
             git,
+            ref git_dirs,
             git_index_only,
             repository,
             git_config,
@@ -769,8 +776,36 @@ impl App {
         let refresh = if rescan || git {
             self.git.summaries_stale = true;
             if let Some(dir) = origin {
+                let own =
+                    |dir: &Path, repo: &Path| dir.ends_with(".git") && dir.parent() == Some(repo);
+                // 变化都在列出的仓库自己的 `.git` 中时，只重读这些仓库和包含它们的仓库。当前仓库的
+                // 其他工作树与它共用 `.git`，同样重读。其余情况无法对应到仓库，全部重读。
+                let known = !rescan
+                    && !git_dirs.is_empty()
+                    && (git_dirs.iter())
+                        .all(|dir| self.git.repositories.iter().any(|repo| own(dir, repo)));
+                let shared = git_dirs.iter().any(|dir| own(dir, root));
+                // 变化的仓库中的子模块和工作树也重读：它们的 Git 目录在别处，其中的变化不单独报告。
+                let summaries = (self.git.summaries.lock()).unwrap_or_else(PoisonError::into_inner);
+                let inside = |repo: &Path| {
+                    (git_dirs.iter().filter_map(|dir| dir.parent()))
+                        .any(|dir| repo.starts_with(dir))
+                };
+                let linked = |repo: &Path| {
+                    let git_dir = summaries.get(repo).and_then(|s| s.git_dir.as_deref());
+                    git_dir != Some(repo.join(".git").as_path())
+                };
+                let touched = |repo: &Path| {
+                    git_dirs.iter().any(|dir| dir.starts_with(repo))
+                        || (inside(repo) && linked(repo))
+                        || (shared && self.git.worktrees.iter().any(|w| w.path == repo))
+                };
                 for repo in &self.git.repositories {
-                    if repo != root && overlaps(repo, dir) && !others.contains(repo) {
+                    if repo != root
+                        && overlaps(repo, dir)
+                        && (!known || touched(repo))
+                        && !others.contains(repo)
+                    {
                         others.push(repo.clone());
                     }
                 }
@@ -795,7 +830,15 @@ impl App {
             self.schedule_git_refresh();
         }
         // 其他仓库里的文件变了：重新读取这些仓库的状态，文件树里的标记随之更新。
-        self.git_reread_summaries(others);
+        if self.window.handle.is_none() {
+            self.git_reread_summaries(others);
+        } else if !others.is_empty() {
+            self.git
+                .summaries_due
+                .get_or_insert_with(|| (Instant::now() + WATCH_COALESCE, HashSet::new()))
+                .1
+                .extend(others);
+        }
     }
 
     /// 在没有前台分支操作或暂存进行时立即刷新状态，否则退回合并节流调度。
@@ -833,22 +876,18 @@ impl App {
             self.git_refresh_status();
             return;
         }
-        if self.git.running.is_some() {
-            self.git.again = true;
-            return;
-        }
-        let due = Instant::now() + WATCH_COALESCE;
-        if self.git.refresh_due.is_none() {
-            self.git.refresh_due = Some(due);
+        if self.git.refresh_due.is_none() || self.git.running.is_some() {
+            self.git.refresh_due = Some(Instant::now() + WATCH_COALESCE);
         }
     }
 
-    /// 刷新仓库状态以及分支、储藏列表（含低频仓库配置）。
+    /// 刷新仓库状态以及分支、储藏列表（含低频仓库配置），提交视图列着其他仓库时一并重读它们。
     ///
     /// 不在仓库中时不做任何操作；正在刷新时，完成后再补做一次。
     pub(super) fn git_refresh(&mut self) {
         self.git.refs_wanted = true;
         self.git.config_wanted = true;
+        self.git.others_wanted = true;
         self.git_refresh_status();
     }
 
@@ -1006,7 +1045,6 @@ impl App {
                 reread = true;
                 continue;
             }
-            let had_refs = outcome.refs.is_some();
             match outcome.status {
                 Ok(status) => {
                     // `HEAD`、分支或标签变化（提交、切换、新建、删除）时，重新读取已打开的日志。
@@ -1102,23 +1140,24 @@ impl App {
                             self.update_window_title();
                             listed = true;
                         }
-                        // 只有工作树列表变动、提交视图正在展示其他仓库、或位置选择器打开时才扫描
-                        // 其他位置；避免单仓库视图下每次 `.git` 变动都串行扫描所有工作树。
+                        // 只有工作树列表变动、位置选择器打开、或提交视图展示的其他仓库可能有变化时
+                        // 才扫描其他位置，避免每次 `.git` 变动都串行扫描所有仓库和工作树。
+                        let others = self.commit_shows_others() && self.commit_shown();
                         if listed
-                            || (self.commit_shows_others() && self.commit_shown())
+                            || (others && self.git.others_wanted)
                             || self.picker_lists_locations()
                         {
                             self.git.others_wanted = false;
                             self.git_read_summaries();
+                        } else if others && self.git_has_worktrees() {
+                            // 当前仓库的其他工作树与它共用分支。
+                            self.git_reread_summaries(vec![outcome.root.clone()]);
                         }
                     }
                     self.git.problem = None;
                     self.git.missing = false;
                     self.fetch_last_commit();
                     refreshed = true;
-                    if had_refs {
-                        self.start_waiting_logs();
-                    }
                     if forced_reload || head_moved {
                         self.git.log_reload_due = None;
                         self.reload_logs();
@@ -1138,7 +1177,6 @@ impl App {
                     self.git.decorations.clear();
                     self.git.problem = Some(e);
                     self.git.missing = outcome.missing;
-                    self.start_waiting_logs();
                 }
             }
             self.git.generation += 1;
@@ -1388,7 +1426,9 @@ impl App {
     /// 没有其他标签打开同一文件时，同时释放该文件在 `HEAD` 中的内容（基准）；日志都已关闭时，日志
     /// 的位置回到设置（见 [`App::settle_log_placement`]）。
     pub(super) fn forget_git_document(&mut self, id: DocumentId, path: Option<&Path>) {
-        self.git.output_shown = self.git.output_shown.filter(|&(doc, _)| doc != id);
+        if self.git.output_shown.is_some_and(|(doc, _)| doc == id) {
+            self.stop_git_output();
+        }
         self.git.blame.forget(id);
         self.git.log.forget(id);
         self.settle_log_placement();

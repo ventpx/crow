@@ -144,19 +144,7 @@ impl MergePanes {
             return units;
         }
         let rule = crow_core::text::CellRule::new(tab_width, false);
-        let mut widest = 0;
-        let _ = self.sides[side].text.visit_lines(
-            0,
-            crow_core::text::MAX_LINE_BYTES,
-            |_, _, content| {
-                widest = widest.max(crow_core::text::text_units(
-                    content.chars().take(crow_core::text::MAX_LINE_CHARS),
-                    0,
-                    rule,
-                ));
-                std::ops::ControlFlow::<()>::Continue(())
-            },
-        );
+        let widest = self.sides[side].widest_units(rule);
         self.widest_units[side].set(Some((tab_width, widest)));
         widest
     }
@@ -273,9 +261,12 @@ impl App {
         let Some(path) = self.editor.active().and_then(|d| d.path.as_deref()) else {
             return false;
         };
+        // 换成文档路径要访问磁盘，绘制时也会调用：只处理可能同名的文件。
         self.git.status.as_ref().is_some_and(|s| {
             s.entries.iter().any(|e| {
-                e.shown() == Change::Conflicted && self.editor.document_path(&e.path) == path
+                e.shown() == Change::Conflicted
+                    && super::diffs::may_share_name(&e.path, path)
+                    && self.editor.document_path(&e.path) == path
             })
         })
     }
@@ -448,7 +439,7 @@ impl App {
         if self.merge_panes_kind() == Some(PanesKind::Conflict) {
             self.unfold_merge_conflicts();
         }
-        let name = crow_editor::display_name(&review.path).into_owned();
+        let name = crow_backend::native_lossy(&review.path);
         // 差异标签的文字不着色（两栏各自着色）；三栏中间按文件的语言着色。
         let language = self.editor.redetect_document_language(id, &name);
         // 换了文件：上一份的逐行追溯不再适用。

@@ -848,6 +848,9 @@ impl App {
         self.stage_closed_workspace();
         self.close_all_terminal_tabs();
         self.remove_all_tabs();
+        // 窗口隐藏前释放最后一份预览并结束渲染线程。
+        self.advance_markdown();
+        self.advance_pdf();
 
         self.discard_debugging();
         if self.editor.workspace.is_some() {
@@ -963,8 +966,7 @@ impl App {
             self.http.responses.remove(&doc.id);
             self.cancel_load(doc.id);
             self.forget_git_document(doc.id, doc.path.as_deref());
-            self.preview.markdown.forget(doc.id);
-            self.preview.latex.forget(doc.id);
+            self.forget_previews(doc.id);
         }
         if self.tabs.preview == Some(id) {
             self.tabs.preview = None;
@@ -1009,8 +1011,7 @@ impl App {
             self.http.responses.remove(&doc.id);
             self.cancel_load(doc.id);
             self.forget_git_document(doc.id, doc.path.as_deref());
-            self.preview.markdown.forget(doc.id);
-            self.preview.latex.forget(doc.id);
+            self.forget_previews(doc.id);
         }
         self.bars.search.current = None;
         self.check_waiting();

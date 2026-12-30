@@ -121,32 +121,17 @@ pub(crate) fn home_dir() -> Option<PathBuf> {
 }
 
 impl App {
-    /// 返回文件列表第 `i` 行（`Picker::hits` 中的下标）路径里命中查询的字符下标，绘制时标出
-    /// 这些字符；末尾的位置不参与匹配。
-    pub(crate) fn picker_matched(&self, i: usize) -> Vec<usize> {
-        let picker = &self.overlays.picker;
-        (picker.hits.get(i)).map_or_else(Vec::new, |&index| {
-            picker.index.matched(&picker.query, index)
-        })
-    }
-
-    /// 返回用来匹配文件的查询：去掉粘贴的路径开头的工作区目录和 `./`，使绝对路径、相对路径都能
-    /// 匹配文件表。
-    fn file_query(&self, query: &str) -> String {
-        let query = query.trim();
-        let root = self.editor.root();
-        let relative = root.and_then(|root| match crow_backend::is_remote(root) {
-            true if query.starts_with('/') => {
-                let resolved = crow_backend::resolve(root, query)?;
-                crow_backend::relative_lossy(&resolved, root)
-            }
+    /// 粘贴的绝对路径换成文件表中的相对路径。通配符模式保留 `./`，限定从工作区根目录匹配。
+    fn file_query(&self, query: &str, glob: bool) -> String {
+        let index = &self.overlays.picker.index;
+        let relative = (self.editor.root()).and_then(|root| match crow_backend::is_remote(root) {
+            true if query.starts_with('/') => index.relative(&crow_backend::resolve(root, query)?),
             true => None,
-            false => Path::new(query)
-                .strip_prefix(root)
-                .ok()
-                .and_then(Path::to_str)
-                .map(str::to_owned),
+            false => index.relative(Path::new(query)),
         });
+        if glob {
+            return relative.map_or_else(|| query.to_owned(), |path| format!("./{path}"));
+        }
         let query = relative.as_deref().unwrap_or(query);
         let dotted = (query.strip_prefix("./")).or_else(|| query.strip_prefix(".\\"));
         dotted.unwrap_or(query).to_owned()
@@ -599,8 +584,7 @@ impl App {
         }
 
         // 只写 `:位置` 时在当前文件内跳转，不列出文件；计数行不再显示上一次查询的命中数。
-        let input = self.overlays.picker.input.text();
-        if let Some(position) = input.trim_start().strip_prefix(':') {
+        if let Some(position) = self.overlays.picker.position_query() {
             let target = goto::parse_position(position);
             self.overlays.picker.goto = target;
             self.overlays.picker.hits.clear();
@@ -610,40 +594,49 @@ impl App {
         }
         self.end_goto_preview(false);
 
-        // 写的是工作区以外的文件（本机绝对路径 / `~/`，或远端项目下的 POSIX 绝对路径）：只列出这一个文件。
+        // 完整路径只列出指定文件，避免模糊匹配忽略空格后选中另一个文件。
         let (path, goto) = goto::split_typed(self.overlays.picker.input.text());
-        let path = path.to_owned();
+        let path = path.trim().to_owned();
         self.overlays.picker.goto = goto;
-        let typed = match self.editor.root() {
-            Some(root) if crow_backend::is_remote(root) => remote_typed_path(root, &path),
+        let glob = path.contains('*');
+        let typed = match self
+            .editor
+            .root()
+            .filter(|root| crow_backend::is_remote(root))
+        {
+            Some(_) if glob => None,
+            Some(root) => remote_typed_path(root, &path),
             _ => typed_path(&path, home_dir().as_deref()),
         };
-        if let Some(file) = typed.filter(|file| self.overlays.picker.index.indexed(file).is_none())
-        {
-            let index = self.overlays.picker.index.outside(file);
-            self.overlays.picker.hits = vec![index];
-            self.overlays.picker.query.clear();
-            return;
+        if let Some(file) = typed {
+            let picker = &mut self.overlays.picker;
+            let index = &mut picker.index;
+            let hit = index
+                .position_of(&file)
+                .filter(|&i| index.absolute(i).as_ref() == Some(&file));
+            // 本机文件已确认存在。远端工作区内未收录的路径可能尚未输完，继续在文件表中查找。
+            if hit.is_some() || !crow_backend::is_remote(&file) || index.relative(&file).is_none() {
+                picker.hits = vec![hit.unwrap_or_else(|| index.outside(file))];
+                index.forget_query();
+                return;
+            }
         }
         // 没有打开目录（已关闭）时，文件表仍属于旧目录，不能列出。
         if self.editor.root().is_none() {
             self.overlays.picker.hits.clear();
             return;
         }
-        // 远端目录的索引延迟到实际输入模糊查询时再建立：刚打开面板（空输入）或正在输入绝对路径
-        // （以 `/` 开头）时不触发远端全量遍历。
-        let query_raw = path.trim();
+        // 远端只在需要筛选时建表。普通绝对路径直接打开，带通配符的绝对路径仍需查表。
         if self.index_deferred()
             && !self.overlays.picker.recent_files()
-            && (query_raw.is_empty() || query_raw.starts_with('/'))
+            && (path.is_empty() || !glob && path.starts_with('/'))
         {
             self.overlays.picker.hits.clear();
-            self.overlays.picker.query.clear();
             self.overlays.picker.recent = 0;
             return;
         }
         self.prepare_index();
-        let query = self.file_query(&path);
+        let query = self.file_query(&path, glob);
 
         // 最近打开过、文件表中没有的文件（被忽略或已删除）要看磁盘上是否还在，只看这几个；打开的
         // 标签仍然列出。远端的路径按 `may_be_file` 的规则，不阻塞界面。
@@ -673,18 +666,15 @@ impl App {
             true => index.search_among(query, candidates.iter().copied()),
             false => index.search_with_opened(query, candidates.iter().copied()),
         };
-        let mut query = query;
         let mut hits = search(&query);
-        // 从 `git diff` 的输出中复制的路径带 `a/`、`b/`：原样找不到时去掉再找。
+        // 从 `git diff` 复制的路径带 `a/`、`b/`，原样找不到时去掉再找。通配符中的目录限定搜索范围。
         if hits.is_empty()
+            && !glob
             && let Some(stripped) = goto::strip_diff_prefix(&query)
         {
-            let stripped = stripped.to_owned();
-            hits = search(&stripped);
-            query = stripped;
+            hits = search(stripped);
         }
         self.overlays.picker.hits = hits;
-        self.overlays.picker.query = query;
         if recent_only {
             // 每一行都是最近打开的，不另标出。
             self.overlays.picker.recent = 0;
@@ -692,7 +682,7 @@ impl App {
         }
 
         // 没有输入时，最近打开的文件排在最前面；第一条是上一个文件，因此 `⌘P` 加回车即可切回。
-        if self.overlays.picker.query.trim().is_empty() {
+        if query.is_empty() {
             let active = self.editor.active().and_then(|d| d.path.as_deref());
             let recent: Vec<usize> = self
                 .history
@@ -919,7 +909,7 @@ impl App {
             PickerMode::Text if self.picker_lists_symbols() => return self.symbols_accept(),
             PickerMode::Text | PickerMode::RecentFiles => {}
         }
-        let goto = self.overlays.picker.goto.take();
+        let goto = self.overlays.picker.goto;
         let path = self
             .overlays
             .picker
@@ -938,7 +928,10 @@ impl App {
                 }
             }
             // 只写了 `:位置` 时，在当前文件内跳转。
-            (None, Some(goto)) if self.editor.active.is_some() => {
+            (None, Some(goto))
+                if self.editor.active.is_some()
+                    && self.overlays.picker.position_query().is_some() =>
+            {
                 self.end_goto_preview(true);
                 self.close_picker();
                 self.set_focus(Focus::Editor);
@@ -1072,6 +1065,11 @@ pub(in crate::app) enum PickerMode {
 }
 
 impl Picker {
+    /// 单独输入 `:位置` 时在当前文件中跳转。文件名后的行号只能用于命中的文件。
+    pub(crate) fn position_query(&self) -> Option<&str> {
+        self.input.text().trim_start().strip_prefix(':')
+    }
+
     /// 当前列出的位置。
     pub(crate) fn places(&self) -> Option<&crate::app::editor::definition::Places> {
         if let PickerMode::Places(value) = &self.mode {
@@ -1219,8 +1217,6 @@ pub struct Picker {
     pub(crate) recent: usize,
     /// 查询末尾的位置，打开文件后选中该处；只写 `:位置` 时是当前文件中的位置。
     pub(crate) goto: Option<TargetPos>,
-    /// 文件列表实际匹配的查询：去掉了位置、粘贴的工作区目录和 `git diff` 的路径前缀。
-    pub(crate) query: String,
     /// 是否需要在下次打开 ⌘P 时于后台重新扫描文件表。
     ///
     /// 目录监视不可用时，窗口重新获得焦点后目录内容可能已有增删。
@@ -1275,7 +1271,6 @@ impl Default for Picker {
             default: None,
             recent: 0,
             goto: None,
-            query: String::new(),
             stale: false,
             scroll: 0.0,
             symbols: None,

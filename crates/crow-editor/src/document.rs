@@ -18,7 +18,7 @@ use crow_core::text::{Aligned, CellLayout, CellRule, ColumnWidths, Columns, Fiel
 use crow_core::transform::{JsonError, JsonLayout};
 use crow_core::{History, Indent, LineEnding, Lines, Selection, diff, indent, transform};
 use crow_i18n::t;
-use crow_syntax::{Highlighter, Token};
+use crow_syntax::{Highlighter, Token, TokenContext};
 use ropey::Rope;
 
 use crate::Command;
@@ -150,6 +150,17 @@ pub enum TableState {
     Failed(String),
 }
 
+/// 后台按读取时的条件算好的可见行。
+#[derive(Debug)]
+pub struct TableRows {
+    /// 工作表的序号（从 0 起）。
+    pub sheet: usize,
+    /// 计算所用的筛选与排序条件。
+    pub filter: crow_preview::table::SheetFilter,
+    /// 可见行映射，见 [`TableView::visible_rows`]。
+    pub rows: Option<Arc<[usize]>>,
+}
+
 /// 编辑区中只读的表格：xlsx 工作簿，或切换到预览、分栏的 csv、tsv。
 #[derive(Debug, Clone)]
 pub struct TableView {
@@ -177,7 +188,7 @@ pub struct TableView {
     /// 各工作表的筛选与排序条件（工作表序号 -> 条件），仅作用于预览，不修改源文件。
     pub filters: std::collections::HashMap<usize, crow_preview::table::SheetFilter>,
     /// 当前工作表应用筛选/排序后的可见行映射（显示行号 -> 原始行号）；未启用筛选排序时为 `None`。
-    pub visible_rows: Option<Vec<usize>>,
+    pub visible_rows: Option<Arc<[usize]>>,
     /// 可见行映射的变化次数：筛选、排序、切换工作表或重新读取后递增，供查找等缓存判断是否过期。
     pub generation: u64,
 }
@@ -213,7 +224,7 @@ impl TableView {
     pub fn display_row_count(&self, sheet: &crow_preview::table::Sheet) -> usize {
         self.visible_rows
             .as_ref()
-            .map_or_else(|| sheet.row_count(), Vec::len)
+            .map_or_else(|| sheet.row_count(), |rows| rows.len())
     }
 
     /// 将显示行号映射为原始工作表中的行号。
@@ -243,6 +254,11 @@ impl TableView {
                     .get(&self.sheet)
                     .and_then(|f| f.compute_rows(sheet))
             });
+        self.show_rows(rows.map(Arc::from));
+    }
+
+    /// 采用可见行映射 `rows`，并修正越界的选区。
+    fn show_rows(&mut self, rows: Option<Arc<[usize]>>) {
         self.visible_rows = rows;
         let max_row = self
             .table()
@@ -816,10 +832,7 @@ impl Document {
     /// 文件无法读取、超出大小限制或为二进制文件时返回错误。
     pub fn read_search_preview(path: &Path) -> Result<Self, OpenError> {
         let text = load(path, false)?.text;
-        let first = text.line_prefix(0, SHEBANG_CHARS * 4);
-        let first: String = first.slice().chars().take(SHEBANG_CHARS).collect();
-        let name = crate::display_name(path);
-        let language = crow_syntax::detect_with_first_line(&name, &first);
+        let language = language::detect(&text, &crow_backend::native_lossy(path), None);
         let mut preview = Self::empty(DocumentId(0));
         preview.text = text;
         preview.highlighter = Highlighter::new(language);
@@ -1426,6 +1439,21 @@ impl Document {
             self.picture = Some(PictureState::Loading);
         }
     }
+}
+
+/// 从文件开头起精确分析到第 `line` 行，不能精确分析时返回 `false`。
+///
+/// 一次分析的字节数有上限，因此每隔若干行推进一次。已分析过的行只检查缓存。
+pub(crate) fn prepare_exact_to(
+    highlighter: &mut Highlighter,
+    text: &impl Lines,
+    line: usize,
+) -> bool {
+    (0..line).step_by(64).chain([line]).all(|line| {
+        highlighter.prepare(text, line);
+        let context = highlighter.token_context(line);
+        context.is_some_and(TokenContext::is_exact)
+    })
 }
 
 /// 行首是否处于跨行结构中。

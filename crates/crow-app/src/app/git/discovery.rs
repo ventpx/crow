@@ -23,6 +23,7 @@ impl App {
     /// 仓库由后台查找（[`App::git_scan_repositories`]）加入。
     pub(in crate::app) fn git_folder_changed(&mut self) {
         self.git.scan_again = None;
+        self.git.summaries_due = None;
         self.git.repositories.clear();
         self.git.commit_repository = None;
         self.load_repository_edits();
@@ -463,6 +464,7 @@ impl App {
     /// 提交视图可见时不切换，以免列表突然换成另一个仓库的改动而提交到错误的仓库；正在提交、
     /// 拉取或推送，或提交信息已有内容时同样不切换，以免丢失这些内容。以上情况只加入列表。
     pub(in crate::app) fn git_follow_active(&mut self) {
+        self.flush_dirty_log();
         let Some(doc) = self.editor.active() else {
             return;
         };
@@ -521,37 +523,50 @@ impl App {
     /// 打开的目录里有几个仓库时不一定是当前仓库，取包含该文件的最里层那个。原路径不在已知仓库中时
     /// 换成文档路径的写法再找一次（见 [`crow_editor::Editor::document_path`]）。
     pub(in crate::app) fn repo_of(&self, path: &Path) -> Option<(PathBuf, PathBuf)> {
-        let owner = |path: &Path| {
-            let mut owners: Vec<&PathBuf> = (self.git.repositories.iter().chain(&self.git.root))
-                .filter(|repo| path.starts_with(repo))
-                .collect();
-            owners.sort_by_key(|repo| std::cmp::Reverse(repo.as_os_str().len()));
-            let root = owners.first().copied()?;
-            // 路径正好是一个仓库的根目录时，只有它在某个外层仓库的状态里是子模块，才归外层
-            // 仓库；当前仓库、普通嵌套仓库和同级仓库都保持原来的归属。
-            if root.as_path() != path || self.git.root.as_deref() == Some(path) {
-                return Some(root.clone());
-            }
-            let parent = owners
-                .iter()
-                .copied()
-                .filter(|repo| repo.as_path() != path)
-                .find(|repo| {
-                    self.status_in(repo, |status| {
-                        status
-                            .entries
-                            .iter()
-                            .any(|entry| entry.path == path && entry.is_submodule)
-                    })
-                    .unwrap_or(false)
-                });
-            Some(parent.cloned().unwrap_or_else(|| root.clone()))
-        };
-        if let Some(root) = owner(path) {
+        if let Some(root) = self.known_owner(path) {
             return Some((root, path.to_path_buf()));
         }
         let path = self.editor.document_path(path);
-        Some((owner(&path)?, path))
+        Some((self.known_owner(&path)?, path))
+    }
+
+    /// 同 [`App::repo_of`]，`path` 是已打开文档的路径：只比较路径，不访问文件系统，可以在绘制时
+    /// 调用。
+    pub(in crate::app) fn repo_of_document(&self, path: &Path) -> Option<(PathBuf, PathBuf)> {
+        if let Some(root) = self.known_owner(path) {
+            return Some((root, path.to_path_buf()));
+        }
+        // 文档打开之后才经符号链接加入其所在的文件夹时，文档的路径仍是真实路径。
+        let path = self.editor.workspace.as_ref()?.links().logical(path)?;
+        Some((self.known_owner(&path)?, path))
+    }
+
+    /// 返回包含 `path` 的最里层已知仓库的根目录，只比较路径。
+    fn known_owner(&self, path: &Path) -> Option<PathBuf> {
+        let mut owners: Vec<&PathBuf> = (self.git.repositories.iter().chain(&self.git.root))
+            .filter(|repo| path.starts_with(repo))
+            .collect();
+        owners.sort_by_key(|repo| std::cmp::Reverse(repo.as_os_str().len()));
+        let root = owners.first().copied()?;
+        // 路径正好是一个仓库的根目录时，只有它在某个外层仓库的状态里是子模块，才归外层
+        // 仓库；当前仓库、普通嵌套仓库和同级仓库都保持原来的归属。
+        if root.as_path() != path || self.git.root.as_deref() == Some(path) {
+            return Some(root.clone());
+        }
+        let parent = owners
+            .iter()
+            .copied()
+            .filter(|repo| repo.as_path() != path)
+            .find(|repo| {
+                self.status_in(repo, |status| {
+                    status
+                        .entries
+                        .iter()
+                        .any(|entry| entry.path == path && entry.is_submodule)
+                })
+                .unwrap_or(false)
+            });
+        Some(parent.cloned().unwrap_or_else(|| root.clone()))
     }
 
     /// 如果 `path` 正好是已知仓库的根目录，返回仓库路径。
@@ -590,9 +605,10 @@ impl App {
         }
         // 保存即将离开的仓库的状态，切换回来时可立即显示。
         if let Some(old) = self.git.root.clone() {
-            // 分支和储藏随后清空，直接移走；工作树列表仍用于判断是否为同一仓库。
+            // 分支、标签和储藏随后清空，直接移走；工作树列表仍用于判断是否为同一仓库。
             let kept = location_picker::KeptRefs {
                 branches: std::mem::take(&mut self.git.branches),
+                tags: std::mem::take(&mut self.git.tags),
                 stashes: std::mem::take(&mut self.git.stashes),
                 worktrees: self.git.worktrees.clone(),
                 last: self.git.commit.last.clone(),

@@ -898,6 +898,12 @@ git-generate-prompt-failed = 无法访问提交信息提示词：{ $error }
 
 git-log-repositories-all = 全部仓库
 git-log-repositories-count = { $count } 个仓库
+git-commit-graph-slow = 「{ $name }」的 Git 日志加载较慢
+git-commit-graph-slow-detail = 为该仓库建立 Git commit-graph 索引可显著加速提交图加载。
+git-commit-graph-build = 建立索引
+git-commit-graph-building = 正在为「{ $name }」建立 commit-graph 索引…
+git-commit-graph-done = 已为「{ $name }」建立 commit-graph 索引
+git-commit-graph-failed = 无法为「{ $name }」建立 commit-graph 索引：{ $error }
 
 git-cleanup-changed = 分支或工作树状态变化，请重新预览。
 git-cleanup-mapping = 清理仅支持标准的远端分支映射。

@@ -153,8 +153,11 @@ pub struct Config {
     pub record_recent_files: Option<bool>,
     /// 新建的未命名文件的语言（语言的标识，如 `markdown`）；未设置时为纯文本。
     pub default_language: Option<String>,
-    /// 扩展名所用的语言（`editor.extensionLanguages`）：扩展名（小写，不带点）→ 语言的标识。
-    /// 优先于内置规则对同一扩展名的识别。
+    /// 用户指定的文件类型（`editor.extensionLanguages`），按文件名、模式、扩展名的顺序匹配，
+    /// 优先于窗口和内置规则。
+    /// 键为扩展名（`rs`）、文件名（`tsconfig.json`）或模式（`*.local.json`、`.vscode/*.json`），
+    /// 值为语言标识。模式从路径末尾逐段匹配，`*` 和 `?` 分别匹配任意多个字符和一个字符，
+    /// `**` 匹配零个或多个目录。
     pub extension_languages: BTreeMap<String, String>,
     /// 向空的未命名纯文本文档粘贴时是否按内容识别语言，默认为是。
     pub detect_language_on_paste: Option<bool>,
@@ -830,11 +833,14 @@ pub enum TreeSortOrder {
     Name,
     /// 目录在前，同类按修改时间倒序（最近修改的在前），时间相同时按名称自然排序。
     Modified,
+    /// 目录在前（按名称自然排序），随后文件按扩展名自然排序（不区分大小写，无扩展名的空扩展名
+    /// 组在前），同组按名称自然排序。
+    Type,
 }
 
 impl TreeSortOrder {
     /// 全部取值，按设置菜单中的顺序排列。
-    pub const ALL: [Self; 2] = [Self::Name, Self::Modified];
+    pub const ALL: [Self; 3] = [Self::Name, Self::Modified, Self::Type];
 }
 
 /// 复制路径时用的分隔符。

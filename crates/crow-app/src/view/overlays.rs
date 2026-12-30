@@ -402,7 +402,7 @@ fn draw_picker_card(app: &mut App, frame: &mut Frame<'_>) {
         draw_file_icon(frame, app, (row.x + PICKER_ICON_X, cy), name, clip);
 
         // 查询命中的字用强调色标出，文件名和目录名分别标注。
-        let matched = app.picker_matched(i);
+        let matched = app.overlays.picker.index.matched(file);
         let dir_len = file.path.chars().count() - name.chars().count();
         let in_name: Vec<usize> = matched
             .iter()
@@ -1473,14 +1473,7 @@ pub(super) fn draw_conflict(
 
 /// 快速打开是否只写了位置（`:行`）：在当前文件中跳转，不列出文件。
 fn picker_goes_to_line(app: &App) -> bool {
-    app.picker_in_text_mode()
-        && app
-            .overlays
-            .picker
-            .input
-            .text()
-            .trim_start()
-            .starts_with(':')
+    app.picker_in_text_mode() && app.overlays.picker.position_query().is_some()
 }
 
 /// 快速打开中只写位置时的说明：转到哪一处，或选中哪一段。

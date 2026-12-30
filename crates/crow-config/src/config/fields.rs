@@ -327,6 +327,7 @@ const TREE: &[Field] = &[
             config.tree_sort_order = match value.as_str() {
                 Some("name") => Some(TreeSortOrder::Name),
                 Some("modified") => Some(TreeSortOrder::Modified),
+                Some("type") => Some(TreeSortOrder::Type),
                 _ => {
                     problems.push(t!("config-tree-sort-order-invalid", name = name));
                     None
@@ -337,6 +338,7 @@ const TREE: &[Field] = &[
             let value = match config.tree_sort_order? {
                 TreeSortOrder::Name => "name",
                 TreeSortOrder::Modified => "modified",
+                TreeSortOrder::Type => "type",
             };
             Some(Json::String(value.to_owned()))
         },
@@ -1320,11 +1322,10 @@ pub(super) fn read_section(
     }
 }
 
-/// 把「扩展名 → 语言」的对象（`editor.extensionLanguages`）读入 `out`，无法理解的地方记入
+/// 把「文件类型 → 语言」的对象（`editor.extensionLanguages`）读入 `out`，无法理解的地方记入
 /// `problems`，文案中用 `name` 指代这一项。
 ///
-/// 扩展名去掉开头的点并转成小写；带其他点或路径分隔符的不是扩展名。语言写 id 或名字都可以，
-/// 存成 id。
+/// 扩展名去掉开头的点并转成小写，文件名和模式保留原样。语言写 id 或名字都可以，存成 id。
 fn read_extension_languages(
     value: &Json,
     name: &str,
@@ -1337,8 +1338,14 @@ fn read_extension_languages(
     };
     for (key, language) in pairs {
         let problems = &mut problems.key(key);
-        let extension = key.trim().trim_start_matches('.').to_ascii_lowercase();
-        if extension.is_empty() || extension.contains(['.', '/', '\\']) {
+        let pattern = key.trim();
+        let extension = pattern.trim_start_matches('.');
+        if extension.is_empty()
+            || pattern.contains('\\')
+            || pattern
+                .split('/')
+                .any(|part| matches!(part, "" | "." | ".."))
+        {
             problems.on_key(t!(
                 "config-invalid-extension",
                 name = name,
@@ -1351,7 +1358,12 @@ fn read_extension_languages(
             continue;
         };
         if let Some(id) = language_id(language, name, false, problems) {
-            out.insert(extension, id);
+            let key = if extension.contains(['.', '*', '?', '/']) {
+                pattern.to_owned()
+            } else {
+                extension.to_ascii_lowercase()
+            };
+            out.insert(key, id);
         }
     }
 }

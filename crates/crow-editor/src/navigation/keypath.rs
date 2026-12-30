@@ -70,7 +70,7 @@ fn is_plain(key: &str) -> bool {
 /// 不检查文件大小，调用方应在文件超过 [`KEY_PATH_MAX`] 字节时跳过。
 pub fn key_path(text: &Rope, language: &str, pos: usize) -> Vec<Segment> {
     match language {
-        "json" => json(prefix(text, pos)),
+        "json" | "jsonc" => json(prefix(text, pos)),
         "yaml" => yaml(text, pos),
         "toml" => toml(text, pos),
         _ => Vec::new(),

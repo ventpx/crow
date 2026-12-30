@@ -308,7 +308,7 @@ impl App {
     pub(crate) fn key_path(&mut self) -> Option<String> {
         let doc = self.editor.active()?;
         let language = doc.highlighter.language().id;
-        if !matches!(language, "json" | "yaml" | "toml") {
+        if !matches!(language, "json" | "jsonc" | "yaml" | "toml") {
             return None;
         }
         let rope = doc.text().rope()?;
@@ -322,7 +322,7 @@ impl App {
             return path.clone();
         }
         let pos = doc.selection.head;
-        let segments = if language == "json" {
+        let segments = if matches!(language, "json" | "jsonc") {
             let scan = match &mut self.key_path.scan {
                 Some((id, scan)) if *id == doc.id => scan,
                 slot => &mut slot.insert((doc.id, keypath::KeyPathScan::default())).1,

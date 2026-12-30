@@ -97,14 +97,30 @@ fn compound_extension_takes_the_file_before_its_last_extension() {
 }
 
 #[test]
-fn user_extension_overrides_both_builtin_and_window_associations() {
+fn user_file_associations_override_builtin_and_window_rules() {
     let original = detect("sample.m");
     let mut files = FileAssociations::default();
     files.insert("m", false, detect("a.rs"));
-    set_extension_languages([("m", "MATLAB")]);
+    set_extension_languages([
+        ("m", "MATLAB"),
+        ("tsconfig.json", "json"),
+        ("configs/**/*.json", "jsonc"),
+        ("configs/*.json.in", "jsonc"),
+    ]);
     let single = detect("sample.M");
     let project = files.detect("sample.m", "");
+    let explicit = detect("work/configs/tsconfig.json");
+    let direct = detect("work/configs/custom.json");
+    let nested = detect("work/configs/sub/dir/custom.json");
+    let outside = detect("work/custom.json");
+    let globs = files.related_file_globs(direct);
     set_extension_languages([]);
+    assert_eq!(
+        (explicit.id, direct.id, nested.id, outside.id),
+        ("json", "jsonc", "jsonc", "json")
+    );
+    assert!(globs.iter().any(|glob| glob == "*.json.in"));
+    assert_eq!(detect("work/configs/tsconfig.json").id, "jsonc");
     assert_eq!((single.id, project.id), ("matlab", "matlab"));
     assert_eq!(detect("sample.m").id, original.id);
     assert_ne!(original.id, single.id);
@@ -137,4 +153,28 @@ fn angular_component_html_uses_angular_grammar_without_affecting_html() {
     };
     assert!(has_if_keyword(detect("app.component.html")));
     assert!(!has_if_keyword(detect("index.html")));
+}
+
+#[test]
+fn script_and_config_languages_follow_name_path_and_shebang() {
+    for name in ["hotkeys.ahk", "hotkeys.AHK2", "hotkeys.ah2"] {
+        let lang = detect(name);
+        assert_eq!(lang.id, "autohotkey");
+        assert!(lang.has_highlighting());
+    }
+    for path in [
+        "tsconfig.app.json",
+        "jsconfig.json",
+        ".vscode/tasks.json",
+        "user/.crow/config.json",
+        "demo.crow-project",
+    ] {
+        assert_eq!(detect(path).id, "jsonc", "{path}");
+    }
+    assert_eq!(detect("app/config.json").id, "json");
+    assert_eq!(detect("package.json").id, "json");
+    assert_eq!(
+        detect_with_first_line("script", "#!/usr/bin/env -S PYTHONUTF8=1 /usr/bin/python3").id,
+        "python"
+    );
 }

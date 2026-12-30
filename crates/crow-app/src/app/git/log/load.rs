@@ -2,6 +2,10 @@
 
 use super::*;
 
+/// 建议建立索引前的等待时长（秒）。首批未读满、按路径筛选或读取失败时，较难判断是否因提交
+/// 过多而慢，保留较长的等待时间，避免短暂延迟触发提示。
+const SLOW_LOG_THRESHOLD: Duration = Duration::from_secs(2);
+
 impl App {
     /// 打开日志（命令「Git：显示日志」）：在 Git 面板或编辑区的标签中，见
     /// [`App::open_log_document`]；已打开时切换到它。
@@ -13,19 +17,15 @@ impl App {
         let (id, new) = self.open_log_document(log_title());
         if new {
             // 默认显示全部分支并自动定位到当前分支 HEAD；关闭「日志默认显示全部分支」时只显示当前分支。
+            // 不再等待 `git status` 完成，与状态查询并行启动日志流。
             let (root, branches) = (self.git.root.clone(), self.default_log_branches());
-            let wait =
-                branches.is_empty() && self.git.status.is_none() && self.git.running.is_some();
-            self.git.log.waiting_head = wait;
             if let Some(view) = self.log_document_mut(id).and_then(|d| d.log.as_deref_mut()) {
                 view.restart(root, branches);
             }
-            if wait {
-                self.git.log.list_waiting = Some(Instant::now() + LOADING_DELAY);
-            } else {
-                self.seek_log_head(id);
-                self.load_log(id);
-            }
+            self.seek_log_head(id);
+            self.load_log(id);
+        } else {
+            self.flush_dirty_log();
         }
         self.sync_log_filter();
         self.set_focus(self.log_focus());
@@ -64,7 +64,7 @@ impl App {
         self.clear_log_compare();
         let row = (self.log_document(id))
             .and_then(|d| d.log.as_deref())
-            .filter(|view| !view.stale)
+            .filter(|view| !view.stale && !self.git.log.dirty.contains(&id))
             .and_then(|v| {
                 v.commits.iter().position(|c| {
                     c.oid == oid && c.repository.as_deref().or(v.root.as_ref()) == Some(&root)
@@ -172,6 +172,22 @@ impl App {
         }
     }
 
+    /// 仅按当前分支筛选时无需再查询合并标记。状态栏的分支只适用于同一个仓库。
+    fn log_filters_other_branch(&self, root: &Path, branches: &[String]) -> bool {
+        let current_branch = self
+            .git
+            .status
+            .as_ref()
+            .filter(|_| self.git.root.as_deref() == Some(root))
+            .and_then(|s| match s.head.as_ref()? {
+                crow_editor::git::Head::Branch(name) => Some(name.as_str()),
+                _ => None,
+            });
+        branches
+            .iter()
+            .any(|b| b != "HEAD" && Some(b.as_str()) != current_branch)
+    }
+
     /// 在后台读取文档 `id` 的下一批提交。
     ///
     /// 正在读取或已全部读取时不做任何操作。
@@ -184,7 +200,7 @@ impl App {
         else {
             return;
         };
-        if view.complete || self.git.log.loading(view) {
+        if view.complete || view.is_loading() {
             return;
         }
         let Some(root) = view.root.clone() else {
@@ -204,22 +220,10 @@ impl App {
         };
         let query = view.query.clone();
         let repositories = view.repositories.clone();
-        let current_branch = self
-            .git
-            .status
-            .as_ref()
-            .filter(|_| self.git.root.as_deref() == Some(root.as_path()))
-            .and_then(|s| match s.head.as_ref()? {
-                crow_editor::git::Head::Branch(name) => Some(name.as_str()),
-                _ => None,
-            });
-        let check_unmerged = request.skip == 0
-            && repositories.is_empty()
-            && !query.branches.is_empty()
-            && query
-                .branches
-                .iter()
-                .any(|b| b != "HEAD" && Some(b.as_str()) != current_branch);
+        let first = request.skip == 0 && repositories.is_empty();
+        let check_graph =
+            first && !query.skips_commits() && !self.git.log.commit_graph_prompted.contains(&root);
+        let mut check_unmerged = first && self.log_filters_other_branch(&root, &query.branches);
         let sender = self.git.log.results.0.clone();
         // 从上一批的流继续读取；从头读取（`skip` 为 0）或已重新读取时新建流，旧的流随之结束。
         let held = self
@@ -234,32 +238,40 @@ impl App {
             (Some(_), Some(cancel)) => cancel.clone(),
             _ => {
                 let cancel = Cancel::default();
-                self.git.log.reading.insert(id, cancel.clone());
+                // 上一批即使已经交回，仍可能在后台计算合并标记。
+                if let Some(previous) = self.git.log.reading.insert(id, cancel.clone()) {
+                    previous.cancel();
+                }
                 cancel
             }
         };
+        let proxy = self.link.proxy.clone();
+        let wake = move || {
+            if let Some(proxy) = &proxy {
+                let _ = proxy.send_event(UserEvent::GitLog);
+            }
+        };
         self.spawn_git(UserEvent::GitLog, move |tool| {
-            let read = |git: Git| {
-                let unmerged = if check_unmerged {
-                    git.unmerged_commits(&root, &query.branches, &cancel).ok()
-                } else {
-                    None
-                };
+            let started = Instant::now();
+            let read = |git: &Git| {
                 let mut stream = match held {
                     Some(stream) => stream,
                     None => {
                         let mut stream =
-                            RepositoryLog::open(&git, &root, &repositories, &query, &cancel)?;
+                            RepositoryLog::open(git, &root, &repositories, &query, &cancel)?;
                         let pinned = stream.take_pinned();
                         match (request.skip, pinned) {
                             // 按提交号找到的提交先交回：按说明筛选的 `git log` 可能要走完整段历史
                             // 才凑满第一批。
                             (0, Some(commit)) => {
+                                // 固定的提交可能不在筛选的分支上，不能由分支的提交集合判断是否已合并。
+                                check_unmerged = false;
                                 let _ = sender.send(Loaded::Pinned {
                                     doc: id,
                                     generation: request.generation,
                                     commit: Box::new(commit),
                                 });
+                                wake();
                             }
                             (0, None) => {}
                             // 继续读取的流通常总会保留，缺失时新建流并跳过已读取的部分，其中
@@ -271,37 +283,82 @@ impl App {
                         stream
                     }
                 };
-                Ok((stream.next(request.max)?, stream, unmerged))
+                Ok((stream.next(request.max)?, stream))
             };
-            let (result, stream, unmerged) = match tool.map_err(|e| unusable(&e)).and_then(read) {
-                Ok((commits, stream, unmerged)) => (Ok(commits), Some(stream), unmerged),
-                Err(e) => (Err(e), None, None),
+            let (result, stream) = match tool.as_ref().map_err(unusable).and_then(read) {
+                Ok((commits, stream)) => (Ok(commits), Some(stream)),
+                Err(e) => (Err(e), None),
             };
-            let _ = sender.send(Loaded::Commits {
+            let count = result.as_ref().ok().map(Vec::len);
+            let generation = request.generation;
+            let sent = sender.send(Loaded::Commits {
                 doc: id,
-                generation: request.generation,
+                generation,
                 result,
                 stream,
-                unmerged,
             });
+            if sent.is_err() || !first || count == Some(0) || cancel.is_cancelled() {
+                return;
+            }
+
+            // 普通日志取满首批且已达到显示等待提示的时长时，检查是否缺少索引。
+            let threshold =
+                if count == Some(request.max) && !query.graphless() && !query.rewrites_parents() {
+                    LOADING_DELAY
+                } else {
+                    SLOW_LOG_THRESHOLD
+                };
+            let slow = check_graph && started.elapsed() >= threshold;
+            let check_unmerged = check_unmerged && count.is_some();
+            if !(check_unmerged || slow) {
+                return;
+            }
+
+            // 分支落后 `HEAD` 很远时，`rev-list` 即使没有结果也可能遍历整段历史。先唤醒界面
+            // 显示提交，再在同一个后台任务里补标记，不阻塞翻页。
+            wake();
+            let unmerged = if check_unmerged && let Ok(git) = tool {
+                git.unmerged_commits(&root, &query.branches, &cancel)
+            } else {
+                None
+            };
+            if cancel.is_cancelled() {
+                return;
+            }
+            let suggest_graph = slow && !crow_editor::git::has_commit_graph(&root);
+            if suggest_graph || unmerged.is_some() {
+                let _ = sender.send(Loaded::LogMetadata {
+                    doc: id,
+                    generation,
+                    unmerged,
+                    suggest_graph,
+                });
+            }
         });
     }
 
     /// 从头重新读取文档 `id` 的日志（`HEAD` 变化或点击「刷新」时）。
     pub(crate) fn reload_log(&mut self, id: DocumentId) {
+        self.git.log.dirty.remove(&id);
         self.git.log.seek.take_if(|(doc, _)| *doc == id);
         let active = self.log_doc().is_some_and(|doc| doc.id == id);
         if let Some(view) = self.log_document_mut(id).and_then(|d| d.log.as_deref_mut()) {
             let selected = view.selected_key();
+            let loaded = view.commits.len();
             view.reset();
             if active && let Some(key) = selected {
-                // HEAD 切换后旧提交可能不可达，恢复选择时最多读到上次已经加载的那一批。
+                // HEAD 切换、修改或变基后旧提交可能不可达：恢复选择时只在原有深度基础上多读
+                // 至多一批（`BATCH`），避免切换分支后为了不可达的旧提交盲目拉满 10,000 条。
                 let limit = if view.query.branches.iter().any(|b| b == "HEAD") {
-                    view.commits.len()
+                    loaded.max(crow_editor::git::log::BATCH)
                 } else {
-                    usize::MAX
+                    loaded
+                        .saturating_add(crow_editor::git::log::BATCH)
+                        .min(arrive::LOG_SEEK_LIMIT)
                 };
                 self.git.log.seek = Some((id, arrive::SeekTarget::Commit { key, limit }));
+            } else if active && loaded == 0 {
+                self.seek_log_head(id);
             }
             self.load_log(id);
         }
@@ -309,6 +366,9 @@ impl App {
 
     /// 刷新当前日志标签并重读仓库状态（提交、分支、工作树与未提交的更改），不访问远程仓库。
     pub(in crate::app) fn refresh_log(&mut self) {
+        if let Some(root) = self.active_log_root().map(Path::to_path_buf) {
+            self.git.log.invalidate_repo_cache(&root);
+        }
         if let Some(id) = self.log_doc().map(|d| d.id) {
             self.git.log.refreshing = Some(id);
             self.reload_log(id);
@@ -317,16 +377,80 @@ impl App {
         self.git_refresh();
     }
 
+    /// 在后台为本地仓库 `root` 建立 Git `commit-graph` 索引。
+    pub(in crate::app) fn build_git_commit_graph(&mut self, root: PathBuf) {
+        if self.git.log.commit_graph_building.is_some() {
+            return;
+        }
+        let cancel = Cancel::default();
+        self.git.log.commit_graph_building = Some((root.clone(), cancel.clone()));
+        let name = self.log_repository_name(&root);
+        self.pin_notice(
+            crate::app::NoticeKey::GitCommitGraph,
+            t!("git-commit-graph-building", name = name.as_str()),
+            crate::app::NoticeAction::CancelCommitGraph,
+        );
+        let sender = self.git.log.results.0.clone();
+        self.spawn_git(UserEvent::GitLog, move |tool| {
+            let result = tool
+                .map_err(|e| unusable(&e))
+                .and_then(|git| git.write_commit_graph(&root, &cancel));
+            let _ = sender.send(Loaded::CommitGraph {
+                root,
+                cancel,
+                result,
+            });
+        });
+    }
+
+    /// 取消正在后台进行的 `commit-graph` 索引建立。
+    pub(in crate::app) fn cancel_git_commit_graph(&mut self) {
+        if let Some((_, cancel)) = self.git.log.commit_graph_building.take() {
+            cancel.cancel();
+            self.dismiss_notice(crate::app::NoticeKey::GitCommitGraph);
+        }
+    }
+
+    /// 当前正显示在界面的日志文档（面板收起或编辑区未切到日志标签时为 `None`）。
+    pub(super) fn log_visible_doc(&self) -> Option<DocumentId> {
+        (!self.git.panel.docked || self.git.panel.open)
+            .then(|| self.log_doc().map(|d| d.id))
+            .flatten()
+    }
+
+    /// 若当前可见的日志此前在隐藏期间被标脏，此时立即按需重拉。
+    pub(in crate::app) fn flush_dirty_log(&mut self) {
+        if self.git.log.dirty.is_empty() {
+            return;
+        }
+        if let Some(id) = self.log_visible_doc()
+            && self.git.log.dirty.remove(&id)
+        {
+            self.reload_log(id);
+        }
+    }
+
     /// 在当前仓库的 `HEAD` 或分支变化后重新读取它已打开的日志标签。
+    ///
+    /// 当前不可见的日志（面板收起或非当前标签）仅记为待刷新，待用户重新查看时再拉取，
+    /// 避免大型仓库每次后台签出都在不可见状态下重扫日志。
     pub(in crate::app::git) fn reload_logs(&mut self) {
-        let Some(root) = &self.git.root else { return };
+        let Some(root) = self.git.root.clone() else {
+            return;
+        };
+        self.git.log.invalidate_repo_cache(&root);
         let ids: Vec<DocumentId> = self
             .log_documents()
-            .filter(|d| d.log.as_deref().is_some_and(|v| v.roots().contains(root)))
+            .filter(|d| d.log.as_deref().is_some_and(|v| v.roots().contains(&root)))
             .map(|d| d.id)
             .collect();
+        let visible = self.log_visible_doc();
         for id in ids {
-            self.reload_log(id);
+            if Some(id) == visible {
+                self.reload_log(id);
+            } else {
+                self.git.log.dirty.insert(id);
+            }
         }
     }
 

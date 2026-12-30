@@ -320,6 +320,7 @@ impl App {
             return;
         }
 
+        self.panels.tree.scans = Default::default();
         self.apply_compact_folders();
         self.apply_tree_sort_order();
         self.apply_tree_details();
@@ -365,10 +366,12 @@ impl App {
             None => {}
         }
         self.watch_extra_folders();
-        // 目录打开时已查过仓库（`folder_opened`），那时附加的目录还没有恢复，其中的仓库补查一遍。
+        // 目录打开时已查过仓库、开始建文件表（`folder_opened`），那时附加的目录还没有恢复：其中的
+        // 仓库补查一遍，文件表连同这些目录重新建。
         if !self.extra_folders().is_empty() {
             self.git_discover();
             self.git_scan_repositories();
+            self.index_folder();
         }
         // 备份和各标签的文件在后台读：要等备份锁，目录可能在很慢的磁盘上。
         self.disk.restoring = Some(root.clone());
@@ -496,6 +499,7 @@ impl App {
             });
         }
         self.editor.workspace = None;
+        self.panels.tree.scans = Default::default();
         self.prune_config_problems();
         self.disk.restoring = None;
         // 放开这个目录的备份锁（见 `release_folder_lock`）。留下的未命名文档之后备份到没有目录的
@@ -517,8 +521,6 @@ impl App {
     fn reset_folder_views(&mut self) {
         self.sync_terminal_labels();
         self.discard_debugging();
-        // 等文件树读好后要做的事（选中某一行等）属于旧目录。
-        self.panels.tree.scans.forget_follow_ups();
         // 输入框和浮层中保存的行号、路径属于旧目录，在新目录中无效。
         self.panels.name_input = None;
         self.bars.goto_input = None;

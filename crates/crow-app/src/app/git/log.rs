@@ -83,7 +83,7 @@ const PREFETCH: usize = 100;
 ///
 /// 取自调参：更早的跳转极少再被回退到。
 const LOG_HISTORY: usize = 100;
-/// 显示「正在读取…」之前等待详情返回的时长。
+/// 显示读取提示之前等待日志或详情返回的时长（毫秒）。
 ///
 /// 取自调参：详情通常在数十毫秒内返回，等待该时长可避免提示出现后立即被结果替换而闪烁。
 const LOADING_DELAY: Duration = Duration::from_millis(300);
@@ -317,7 +317,19 @@ enum Loaded {
         generation: u64,
         result: Result<Vec<Commit>, String>,
         stream: Option<RepositoryLog>,
-        unmerged: Option<std::collections::HashSet<String>>,
+    },
+    /// 首批提交交回后补上的分支合并标记和建立索引的建议。
+    LogMetadata {
+        doc: DocumentId,
+        generation: u64,
+        unmerged: Option<HashSet<String>>,
+        suggest_graph: bool,
+    },
+    /// 在后台为本地仓库建立 `commit-graph` 索引的结果。
+    CommitGraph {
+        root: PathBuf,
+        cancel: Cancel,
+        result: Result<(), String>,
     },
     /// 从头读取时按提交号找到的提交（[`RepositoryLog::take_pinned`]），先于第一批交回。
     Pinned {
@@ -624,13 +636,20 @@ pub(crate) struct LogState {
     /// 读取期间由后台任务持有，返回后再放回此处；重新读取、读取完毕或关闭标签时移除，
     /// `git` 进程随之结束。
     streams: HashMap<DocumentId, (u64, RepositoryLog)>,
-    /// 各日志标签当前的 `git log`（读取中的或保留在 `streams` 中的）的取消句柄。
+    /// 各日志标签当前的 `git log` 与随后查询分支合并标记的 `git rev-list` 共用的取消句柄。
     ///
     /// 条件变了而后台仍在读取作废的一批时取消，不必等它读完这一批（按说明筛选时可能要走完整段
     /// 历史）才按新的条件读取。
     reading: HashMap<DocumentId, Cancel>,
-    /// 全部分支日志首次加载时等待仓库状态，以便定位 HEAD。
-    waiting_head: bool,
+    /// 不可见（面板收起或非当前标签）时跳过立即重拉的日志文档，重新可见时再按需刷新。
+    dirty: HashSet<DocumentId>,
+    /// 最近查看过的单仓库默认日志缓存（按最近使用顺序，最多保留 3 个仓库），
+    /// 多仓库来回切换时直接恢复，避免反复重扫提交历史。
+    repo_cache: Vec<CachedLogView>,
+    /// 本次会话中已提示过建立 `commit-graph` 索引的仓库，避免重复弹窗打扰。
+    commit_graph_prompted: HashSet<PathBuf>,
+    /// 正在后台建立 `commit-graph` 索引的仓库与取消句柄。
+    commit_graph_building: Option<(PathBuf, Cancel)>,
     /// 详情栏中已折行的提交说明，绘制时填入（见 [`Wrapped`]）。
     pub(crate) wrapped: std::cell::RefCell<Option<std::rc::Rc<Wrapped>>>,
     /// 选中提交在已读取的提交中的子提交，绘制详情时填入（见 [`Children`]）。
@@ -647,6 +666,14 @@ pub(super) struct Children {
     parent: CommitKey,
     /// 子提交的完整提交号，按日志中的顺序。
     oids: Rc<[String]>,
+}
+
+/// 缓存的单仓库默认日志快照，切回最近查看过的仓库时瞬间恢复。
+pub(super) struct CachedLogView {
+    pub root: PathBuf,
+    pub head: Option<String>,
+    pub view: LogView,
+    pub scroll: f64,
 }
 
 /// 详情栏中已折行的提交说明：各行在原文中的字节范围。
@@ -736,7 +763,10 @@ impl Default for LogState {
             branches_due: None,
             streams: HashMap::new(),
             reading: HashMap::new(),
-            waiting_head: false,
+            dirty: HashSet::new(),
+            repo_cache: Vec::new(),
+            commit_graph_prompted: HashSet::new(),
+            commit_graph_building: None,
             wrapped: Default::default(),
             children: Default::default(),
         }

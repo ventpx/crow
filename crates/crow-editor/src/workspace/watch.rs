@@ -12,6 +12,7 @@ mod distro;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use notify::event::EventKind;
 use notify::{RecommendedWatcher, RecursiveMode, Watcher as _};
@@ -21,6 +22,14 @@ use notify::{RecommendedWatcher, RecursiveMode, Watcher as _};
 /// 超过该数量时不再逐个记录，改为重新扫描整个目录（切换分支、`npm install` 等一次改动成千上万个
 /// 文件的情况）。该值取自调参。
 const MAX_PATHS: usize = 4096;
+
+/// 处理一批目录变化用了 `took` 之后到处理下一批之前的间隔，用时很短时不间隔。
+///
+/// 其他程序可以在几十秒内持续修改同一个目录。目录中文件很多时每批都要重新列出全部文件，间隔取
+/// 用时的 9 倍（最长 2 秒），使其最多占用一个核心的十分之一左右。
+pub fn rest_after(took: Duration) -> Option<Duration> {
+    (took >= Duration::from_millis(5)).then(|| (took * 9).min(Duration::from_secs(2)))
+}
 
 /// 一批累积的文件系统变化。
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -36,6 +45,8 @@ pub struct Changes {
     ///
     /// 这些路径不在 `paths` 里。
     pub git: bool,
+    /// `git` 为 `true` 时，上述变化各自所在的 `.git` 或公共 Git 目录。
+    pub git_dirs: Vec<PathBuf>,
     /// 本批 Git 通知中只有索引变化，无需重读分支、储藏和标签。
     pub git_index_only: bool,
     /// 某个 `.git` 本身是否变了（新建、删除仓库）；为 `true` 时 `git` 同样为 `true`。
@@ -61,9 +72,12 @@ struct Pending {
     paths: HashSet<PathBuf>,
     rescan: bool,
     git: Option<GitChange>,
+    /// `git` 记录的变化所在的 Git 目录。
+    git_dirs: HashSet<PathBuf>,
     repository: bool,
     /// 是否超出了系统允许的监视数量且尚未告知用户。
     limit: bool,
+    limited: bool,
     /// 在打开的目录之外另外监视的公共 Git 目录。
     git_dir: Option<PathBuf>,
     /// 当前工作树自己的 Git 目录（主工作树为 `<repo>/.git`，附属工作树为
@@ -86,9 +100,15 @@ impl Pending {
                 .is_some_and(|dir| path.parent() == Some(dir) && path.ends_with("config"));
             if outside_config {
                 self.git = Some(GitChange::Config);
+                self.git_dirs.extend(self.git_dir.clone());
             } else if let Some(change) = git_state(&path, self.own_git_dir.as_deref()) {
                 self.git = self.git.max(Some(change));
                 self.repository |= path.file_name() == Some(std::ffi::OsStr::new(".git"));
+                if let Some(dir) = path.ancestors().find(|dir| dir.ends_with(".git"))
+                    && !self.git_dirs.contains(dir)
+                {
+                    self.git_dirs.insert(dir.to_path_buf());
+                }
             } else if (self.git_dir.as_ref()).is_some_and(|dir| path.starts_with(dir)) {
                 // 公共 Git 目录里的其他文件不是打开的目录里的东西。
             } else if !self.rescan && !hidden(base, &path) {
@@ -211,7 +231,11 @@ impl Watcher {
                         };
                         pending.add_paths(&base, event.paths.into_iter().map(below));
                     }
-                    Err(_) => pending.rescan = true,
+                    Err(_) => {
+                        // Windows 上读取通知出错后不再监视该目录。
+                        pending.limited |= cfg!(windows);
+                        pending.rescan = true;
+                    }
                 }
                 if pending.wake_due() {
                     drop(pending);
@@ -256,7 +280,13 @@ impl Watcher {
     /// 远端监视程序开始监视之前和退出之后都没有通知。
     pub fn reliable(&self) -> bool {
         match &self.inner {
-            Inner::System(_) => true,
+            Inner::System(_) => {
+                !self
+                    .pending
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .limited
+            }
             Inner::Distro(helper) => helper.live(),
         }
     }
@@ -357,6 +387,7 @@ impl Watcher {
         paths.sort();
         let rescan = std::mem::take(&mut pending.rescan);
         let git = pending.git.take();
+        let git_dirs = pending.git_dirs.drain().collect();
         let repository = std::mem::take(&mut pending.repository);
         let root_entries_changed = std::mem::take(&mut pending.root_entries_changed);
         pending.woken = false;
@@ -365,6 +396,7 @@ impl Watcher {
                 paths,
                 rescan,
                 git: git.is_some(),
+                git_dirs,
                 git_index_only: git == Some(GitChange::Index),
                 repository,
                 git_config: git == Some(GitChange::Config),

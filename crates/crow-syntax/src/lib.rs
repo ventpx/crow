@@ -31,7 +31,7 @@ pub use crow_core::text::MAX_LINE_CHARS;
 
 pub use lang::{
     FileAssociations, FileNames, Language, by_id, detect, detect_with_first_line, fence, find,
-    languages, set_extension_languages, unrecognized_extension,
+    glob_matches, languages, set_extension_languages, unrecognized_extension,
 };
 pub use lexer::{Token, TokenKind};
 
@@ -63,6 +63,13 @@ impl HighlightPrefetch {
 /// 已分析的行所用的词法上下文，供同一文档版本内的显示缓存使用。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TokenContext(usize, u64);
+
+impl TokenContext {
+    /// 该行是否从文件开头起逐行分析得到，而不是在远处的窗口中近似分析的。
+    pub fn is_exact(self) -> bool {
+        self.0 == 0
+    }
+}
 
 #[derive(Debug, Clone)]
 struct Runtime {

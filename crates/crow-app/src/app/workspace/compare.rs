@@ -128,7 +128,7 @@ pub(in crate::app) fn compare_view_cancellable(
     if cancelled() {
         return Err(String::new());
     }
-    let language = crow_syntax::detect(&display_name(&paths[1]));
+    let language = crow_editor::file_language(&paths[1]);
     let [left_title, right_title] = titles;
     let mut view = DiffView::new_with(
         DiffSide::new(left_title, &old, None, language),

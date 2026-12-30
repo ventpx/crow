@@ -68,9 +68,19 @@ impl DiffSide {
         path: Option<PathBuf>,
         language: &'static Language,
     ) -> DiffSide {
+        Self::from_rope(title, Rope::from_str(text), path, language)
+    }
+
+    /// 已有文档快照时直接复用文本，避免先拼接成字符串再拆分。
+    pub fn from_rope(
+        title: impl Into<String>,
+        text: Rope,
+        path: Option<PathBuf>,
+        language: &'static Language,
+    ) -> DiffSide {
         DiffSide {
             title: title.into(),
-            text: Rope::from_str(text),
+            text,
             path,
             missing: false,
             blame: None,
@@ -197,9 +207,9 @@ impl Compared {
     /// 改动的每一行另行复制为 `String`。
     pub fn new_with(old: &Rope, new: &Rope, indent_heuristic: bool) -> Compared {
         let (a, b) = (old.to_string(), new.to_string());
-        let hunks = diff::line_hunks_with(&a, &b, indent_heuristic);
-        let inline = hunks.iter().map(|h| inline_marks(old, new, h)).collect();
         let (la, lb) = (diff::lines(&a), diff::lines(&b));
+        let hunks = diff::line_hunks_from_lines(&la, &lb, indent_heuristic);
+        let inline = hunks.iter().map(|h| inline_marks(old, new, h)).collect();
         let keys = hunks
             .iter()
             .map(|h| {
@@ -1330,25 +1340,9 @@ impl DiffView {
         {
             return units;
         }
-        let units = self.measure_widest_units(rule);
+        let units = self.old.widest_units(rule).max(self.new.widest_units(rule));
         self.widest.set(Some((rule, units)));
         units
-    }
-
-    fn measure_widest_units(&self, rule: text::CellRule) -> usize {
-        let widest = |text: &Rope| {
-            let mut widest = 0;
-            let _ = text.visit_lines(0, text::MAX_LINE_BYTES, |_, _, content| {
-                widest = widest.max(text::text_units(
-                    content.chars().take(MAX_LINE_CHARS),
-                    0,
-                    rule,
-                ));
-                std::ops::ControlFlow::Continue(())
-            });
-            widest
-        };
-        widest(&self.old.text).max(widest(&self.new.text))
     }
 
     /// 把第 `side` 侧第 `line` 行的各段追加到 `rows`。

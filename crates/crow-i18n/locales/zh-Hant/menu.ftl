@@ -125,6 +125,7 @@ menu-download = 下載…
 menu-reveal-in-tree = 在檔案樹中顯示
 menu-tree-collapse-all = 摺疊所有目錄
 menu-tree-locate = 定位目前檔案
+menu-tree-sort-order = 排序方式
 menu-tree-filter = 按名稱篩選
 menu-reveal-source = 在原始碼中顯示
 menu-filter-no-match = 無匹配項

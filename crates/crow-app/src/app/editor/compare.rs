@@ -265,7 +265,7 @@ impl App {
                     return None;
                 }
             },
-            None => (None, crow_syntax::detect(&name)),
+            None => (None, crow_editor::file_language(path)),
         };
         Some((name, right_title, right_buffer, language))
     }

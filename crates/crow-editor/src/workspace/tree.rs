@@ -1374,6 +1374,8 @@ fn same_entry(a: &Path, b: &Path) -> bool {
 /// - [`TreeSortOrder::Name`]：同类按名称自然排序（[`natural_cmp`]）。
 /// - [`TreeSortOrder::Modified`]：同类按修改时间倒序（最近修改的在前），缺少修改时间的排在后面，
 ///   时间相同时按名称自然排序。
+/// - [`TreeSortOrder::Type`]：目录按名称排列在前；文件按扩展名（不区分大小写）分组，空扩展名
+///   （无扩展名）组排在有扩展名的文件之前，同组按完整名称排列。
 pub fn sort_entries(entries: &mut [DirEntry], order: TreeSortOrder) {
     entries.sort_by(|a, b| {
         (a.kind != EntryKind::Dir)
@@ -1384,8 +1386,32 @@ pub fn sort_entries(entries: &mut [DirEntry], order: TreeSortOrder) {
                     .modified
                     .cmp(&a.modified)
                     .then_with(|| natural_cmp(&a.name, &b.name)),
+                TreeSortOrder::Type if a.kind == EntryKind::Dir => natural_cmp(&a.name, &b.name),
+                TreeSortOrder::Type => extension_cmp(extension(&a.name), extension(&b.name))
+                    .then_with(|| natural_cmp(&a.name, &b.name)),
             })
     });
+}
+
+/// 返回文件名 `name` 的扩展名：最后一个 `.` 之后的部分。没有 `.`，或以 `.` 开头且没有其他
+/// `.` 的名字（如 `.gitignore`）没有扩展名，返回空串。
+fn extension(name: &str) -> &str {
+    match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() => ext,
+        _ => "",
+    }
+}
+
+/// 比较两个扩展名：按自然顺序（空扩展名排在最前），只有大小写不同时视为相同，由文件名决定顺序。
+fn extension_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    if a.chars()
+        .flat_map(char::to_lowercase)
+        .eq(b.chars().flat_map(char::to_lowercase))
+    {
+        std::cmp::Ordering::Equal
+    } else {
+        natural_cmp(a, b)
+    }
 }
 
 /// 读取目录的直接子项：跳过排除的条目（[`crow_search::rules_for`]），目录在前，同类按名字
@@ -1401,8 +1427,9 @@ pub fn list_dir(dir: &Path) -> io::Result<Vec<DirEntry>> {
 
 /// 按 `listing` 读取目录的直接子项：跳过排除的条目，目录始终在前。
 ///
-/// 要用元数据时（[`Listing::metadata`]）批量查询各项的修改时间和文件的大小，远端的目录只需
-/// 一次往返；读不到元数据的项仍保留，按修改时间排序时排在有修改时间的同类项之后。
+/// 符号链接指向的是否为目录，以及要用元数据时（[`Listing::metadata`]）各项的修改时间和文件的
+/// 大小一次批量查询，远端的目录只需一次往返。读不到元数据的项仍保留，按修改时间排序时排在有
+/// 修改时间的同类项之后。
 ///
 /// # Errors
 ///
@@ -1419,21 +1446,15 @@ pub fn list_dir_with(dir: &Path, listing: Listing) -> io::Result<Vec<DirEntry>> 
                 || entry.name.to_string_lossy().into_owned(),
                 Cow::into_owned,
             );
-            // 只有符号链接需要再调用一次 `stat`，判断它指向的是否为目录。
-            let symlink = entry.kind.is_symlink();
-            let is_dir = if symlink {
-                crow_backend::fs::is_dir(&path)
-            } else {
-                entry.kind.is_dir()
+            let kind = match entry.kind.is_dir() {
+                true => EntryKind::Dir,
+                false => EntryKind::File,
             };
-            if rules.excludes_child(dir, &name, is_dir) {
+            // 符号链接指向的是否为目录在下面查询，之后再按规则排除。
+            let symlink = entry.kind.is_symlink();
+            if !symlink && rules.excludes_child(dir, &name, kind == EntryKind::Dir) {
                 return None;
             }
-            let kind = if is_dir {
-                EntryKind::Dir
-            } else {
-                EntryKind::File
-            };
             Some(DirEntry {
                 path,
                 name,
@@ -1445,17 +1466,33 @@ pub fn list_dir_with(dir: &Path, listing: Listing) -> io::Result<Vec<DirEntry>> 
         })
         .collect();
 
-    if listing.metadata() && !children.is_empty() {
-        let paths: Vec<&Path> = children.iter().map(|entry| entry.path.as_path()).collect();
-        let metadata = crow_backend::fs::metadata_many(&paths);
-        for (entry, meta) in children.iter_mut().zip(metadata) {
-            let Ok(meta) = meta else {
-                continue;
-            };
+    // 不要元数据时只查询符号链接。
+    let queried = |entry: &DirEntry| entry.symlink || listing.metadata();
+    let paths: Vec<&Path> = (children.iter())
+        .filter(|entry| queried(entry))
+        .map(|entry| entry.path.as_path())
+        .collect();
+    let mut metadata = crow_backend::fs::metadata_many(&paths).into_iter();
+    children.retain_mut(|entry| {
+        if !queried(entry) {
+            return true;
+        }
+        let meta = metadata.next().and_then(Result::ok);
+        if entry.symlink {
+            let is_dir = meta.as_ref().is_some_and(|meta| meta.is_dir());
+            if rules.excludes_child(dir, &entry.name, is_dir) {
+                return false;
+            }
+            if is_dir {
+                entry.kind = EntryKind::Dir;
+            }
+        }
+        if let Some(meta) = meta.filter(|_| listing.metadata()) {
             entry.modified = meta.modified;
             entry.size = (entry.kind == EntryKind::File).then_some(meta.len);
         }
-    }
+        true
+    });
 
     sort_entries(&mut children, listing.order);
     Ok(children)

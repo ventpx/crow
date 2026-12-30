@@ -220,6 +220,7 @@ settings-path-separator-backslash = 反斜槓 \
 settings-tree-sort-order = 排序方式
 settings-tree-sort-order-name = 名稱
 settings-tree-sort-order-modified = 修改時間
+settings-tree-sort-order-type = 類型
 settings-tree-details = 顯示檔案詳情
 settings-tree-sticky-scroll = 粘滯目錄
 settings-tree-indent-guides = 顯示縮排引導線

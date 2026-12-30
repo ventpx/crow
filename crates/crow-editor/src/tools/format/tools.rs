@@ -87,6 +87,12 @@ const ESLINT_FILES: &[Sign] = &[
 ];
 
 /// 表明项目使用 Prettier 的迹象（配置文件或 `package.json` 中的声明）。
+const BIOME_FILES: &[Sign] = &[
+    Sign::File("biome.json"),
+    Sign::File("biome.jsonc"),
+    Sign::Package("@biomejs/biome"),
+];
+
 const PRETTIER_FILES: &[Sign] = &[
     Sign::File(".prettierrc"),
     Sign::File(".prettierrc.json"),
@@ -146,6 +152,7 @@ pub const PRESETS: &[Preset] = &[
             "markdown",
             "yaml",
             "json",
+            "jsonc",
         ],
         auto: Auto::When(PRETTIER_FILES),
     },
@@ -160,12 +167,8 @@ pub const PRESETS: &[Preset] = &[
         name: "Biome",
         task: Task::Format,
         command: "biome format --stdin-file-path={file}",
-        languages: &["javascript", "typescript", "tsx", "css", "json"],
-        auto: Auto::When(&[
-            Sign::File("biome.json"),
-            Sign::File("biome.jsonc"),
-            Sign::Package("@biomejs/biome"),
-        ]),
+        languages: &["javascript", "typescript", "tsx", "css", "json", "jsonc"],
+        auto: Auto::When(BIOME_FILES),
     },
     Preset {
         name: "Oxfmt",
@@ -184,6 +187,7 @@ pub const PRESETS: &[Preset] = &[
             "markdown",
             "yaml",
             "json",
+            "jsonc",
         ],
         auto: Auto::When(&[
             Sign::File(".oxfmtrc.json"),
@@ -305,11 +309,7 @@ pub const PRESETS: &[Preset] = &[
         task: Task::Fix,
         command: "biome lint --write --stdin-file-path={file}",
         languages: &["javascript", "typescript", "tsx", "css"],
-        auto: Auto::When(&[
-            Sign::File("biome.json"),
-            Sign::File("biome.jsonc"),
-            Sign::Package("@biomejs/biome"),
-        ]),
+        auto: Auto::When(BIOME_FILES),
     },
 ];
 
@@ -403,6 +403,29 @@ pub struct Survey {
 }
 
 impl Survey {
+    pub(super) fn biome_sets_parser(&mut self, dir: &Path) -> bool {
+        let path = self.levels(dir).into_iter().find_map(|level| {
+            let names = self.listings.get(level).and_then(Option::as_ref);
+            BIOME_FILES.iter().find_map(|&sign| {
+                let Sign::File(_) = sign else { return None };
+                self.files
+                    .shows(level, names, sign)
+                    .map(|name| level.join(name))
+            })
+        });
+        let Some(path) = path else { return false };
+        let parsers = &mut self.files.biome_parsers;
+        *parsers.entry(path).or_insert_with_key(|path| {
+            let config = crow_backend::fs::read_to_string(path)
+                .ok()
+                .and_then(|text| Json::parse_jsonc(&text));
+            config.is_some_and(|(json, _)| {
+                json.get("extends").is_some()
+                    || json.get("json").and_then(|j| j.get("parser")).is_some()
+            })
+        })
+    }
+
     /// 返回查看迹象的各级目录：从 `dir` 起向上到文件系统根。
     ///
     /// 远端的目录只取那台主机上的各级，并先列出尚未列出的各级的内容。
@@ -426,6 +449,7 @@ impl Survey {
 /// 单个路径的查询结果，以及读过的配置文件。
 #[derive(Debug, Default)]
 struct Files {
+    biome_parsers: HashMap<PathBuf, bool>,
     /// 各路径是否符合对应的条件。
     checked: HashMap<(PathBuf, Check), bool>,
     /// 各目录中 `package.json` 的解析结果：文件不存在或无法解析时为 `None`。

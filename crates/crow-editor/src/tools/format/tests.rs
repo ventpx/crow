@@ -672,3 +672,35 @@ fn a_selection_without_any_installed_tool_asks_to_install_one() {
         "{error:?}"
     );
 }
+
+#[test]
+fn extensionless_formatting_hints_only_apply_to_matching_presets() {
+    let root = scratch("format-language-hints");
+    let args = |name: &str, lang: &str, command: &str| {
+        let file = root.join(name);
+        let plan = Plan::new(language(lang), &file, Some(&root), Some(command)).unwrap();
+        let formatter = Formatter::with_vars(Vec::new());
+        formatter
+            .build_command(&plan, Path::new("tool"), &file, None, &[])
+            .1
+    };
+    let prettier = "prettier --stdin-filepath {file}";
+    assert!(args("example", "json", prettier).contains(&OsString::from("--parser=json")));
+    assert!(args("example", "javascript", prettier).contains(&OsString::from("--parser=babel")));
+    assert_eq!(args("example.json5", "json", prettier).len(), 2);
+    assert_eq!(
+        args("example", "json", "custom --stdin-filepath {file}").len(),
+        2
+    );
+    let biome = "biome format --stdin-file-path={file}";
+    assert!(
+        args("input", "typescript", biome)[1]
+            .to_string_lossy()
+            .ends_with("input.ts")
+    );
+    assert!(
+        args("input.json", "jsonc", biome)
+            .contains(&OsString::from("--json-parse-allow-comments=true"))
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -491,9 +491,11 @@ fn segment_bounds(
             at += n as u64;
         }
 
-        if at < len && at > last {
-            bounds.push(at);
+        // 其后没有换行，后面的等分点也找不到。
+        if at >= len {
+            break;
         }
+        bounds.push(at);
     }
 
     bounds.push(len);

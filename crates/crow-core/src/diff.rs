@@ -51,7 +51,12 @@ pub fn line_hunks(old: &str, new: &str) -> Vec<LineHunk> {
 /// 滑动到更符合代码缩进结构的切分位置。
 pub fn line_hunks_with(old: &str, new: &str, indent_heuristic: bool) -> Vec<LineHunk> {
     let (a, b) = (lines(old), lines(new));
-    hunks_with(&a, &b, indent_heuristic)
+    line_hunks_from_lines(&a, &b, indent_heuristic)
+}
+
+/// 同 [`line_hunks_with`]，复用调用方按 [`lines`] 切好的文本。
+pub fn line_hunks_from_lines(a: &[&str], b: &[&str], indent_heuristic: bool) -> Vec<LineHunk> {
+    hunks_with(a, b, indent_heuristic)
         .into_iter()
         .map(|(old, new)| LineHunk { old, new })
         .collect()

@@ -963,3 +963,10 @@ git-review-create-error = 無法確認建立結果，請先查看平台狀態
 git-review-user-error = 找不到審閱者，請檢查使用者名稱
 git-review-partial = （審閱者或標籤未完全設定）
 git-review-offline = 目前使用網頁建立。原生評審需登入 { $cli }，自建站台還需設定 git.forges。
+
+git-commit-graph-slow = 「{ $name }」的 Git 紀錄載入較慢
+git-commit-graph-slow-detail = 為此儲存庫建立 Git commit-graph 索引可加快提交圖的載入速度。
+git-commit-graph-build = 建立索引
+git-commit-graph-building = 正在為「{ $name }」建立 commit-graph 索引…
+git-commit-graph-done = 已為「{ $name }」建立 commit-graph 索引
+git-commit-graph-failed = 無法為「{ $name }」建立 commit-graph 索引：{ $error }

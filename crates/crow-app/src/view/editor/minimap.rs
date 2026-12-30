@@ -71,7 +71,7 @@ struct MinimapRows {
 struct RowsKey {
     document: crow_editor::DocumentId,
     columns: usize,
-    tab_width: usize,
+    rule: text::CellRule,
     language: &'static str,
     delimiter: Option<char>,
     /// 自动换行的（断行宽度，Tab 宽度）：改变时各行的分段随之改变。
@@ -132,6 +132,8 @@ impl MinimapRows {
 struct CachedRow {
     open: Option<usize>,
     revision: u64,
+    /// 折行时的字符数上限和内联提示版本，未折行时为 `None`。
+    wrap: Option<(usize, u64)>,
     context: Option<TokenContext>,
     tokens: Box<[Token]>,
     first_part: usize,
@@ -182,6 +184,7 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
     let shown = app.layout.minimap_visible_rows();
     let doc = &mut app.editor.documents[index];
     let tab_width = doc.tab_width(app.editor.tab_width).max(1);
+    let rule = doc.cell_rule(tab_width);
     let segments = doc.folds().segments(first, shown, doc.text().line_count());
     let delimiter = doc.delimiter();
     if delimiter.is_none()
@@ -245,7 +248,7 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
         RowsKey {
             document: doc.id,
             columns,
-            tab_width,
+            rule,
             language: language.id,
             delimiter,
             wrap: doc.wrap_width(),
@@ -288,9 +291,23 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
             };
             let from = first.saturating_sub(top).min(count.saturating_sub(1));
             let to = (first + shown).saturating_sub(top).min(count);
-            let row = rows.rows.get_mut(&line).filter(|row| {
-                row.open == open && row.first_part <= from && row.first_part + row.parts.len() >= to
+            let wrap = wrapped.then(|| {
+                let epoch = if doc.inlay_gaps(line).is_empty() {
+                    0
+                } else {
+                    doc.inlay_epoch()
+                };
+                (doc.wrap_limit_of(line), epoch)
             });
+            let row = rows
+                .rows
+                .get_mut(&line)
+                .filter(|row| row.wrap == wrap)
+                .filter(|row| {
+                    row.open == open
+                        && row.first_part <= from
+                        && row.first_part + row.parts.len() >= to
+                });
             if let Some(row) = row.as_ref()
                 && row.revision == doc.revision
                 && (delimiter.is_some()
@@ -393,6 +410,7 @@ pub(super) fn draw_minimap(app: &mut App, frame: &mut Frame<'_>, index: usize) {
                     line,
                     CachedRow {
                         revision: doc.revision,
+                        wrap,
                         context,
                         open,
                         tokens: if delimiter.is_none() {

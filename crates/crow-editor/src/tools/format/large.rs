@@ -39,7 +39,7 @@ impl Formatter {
 
         let file = plan.file.clone();
         let temp = if uses_temp_file(&plan.args) {
-            let created = temp::TempFile::create_with(&plan.file, |f| {
+            let created = temp::TempFile::create_with(&plan.hint.path(&plan.file), |f| {
                 let mut writer = std::io::BufWriter::with_capacity(128 << 10, f);
                 job.text.write_to(&mut writer)?;
                 writer.flush()

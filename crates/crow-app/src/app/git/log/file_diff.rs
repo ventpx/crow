@@ -259,8 +259,7 @@ fn revisions_view(
     (old_text, new_text): (Option<String>, Option<String>),
     indent_heuristic: bool,
 ) -> DiffView {
-    let name = crow_editor::display_name(&file.path);
-    let language = crow_syntax::detect(&name);
+    let language = crow_editor::file_language(&file.path);
     let mut old_side = DiffSide::new(
         revision_title(old, old_text.is_some()),
         old_text.as_deref().unwrap_or(""),
@@ -303,7 +302,7 @@ pub(super) fn local_diff(
     let name = crow_editor::display_name(path).into_owned();
     let old = revision_text(git, (root, rev, from), &name, &Cancel::default())?;
     let (new, encoding) = optional_worktree_text(path, &name)?.unzip();
-    let language = crow_syntax::detect(&name);
+    let language = crow_editor::file_language(path);
     let old_title = revision_title(Some(rev), old.is_some());
     let (new_title, editable) = match &new {
         Some(_) => (t!("git-diff-side-worktree"), Some(path.to_path_buf())),

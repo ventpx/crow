@@ -9,6 +9,7 @@ use std::sync::{Arc, OnceLock, Weak, mpsc};
 use cpui_render::{FontSpec, FontWeight, GenericFamily, OutlineFont};
 
 use crow_editor::DocumentId;
+use crow_editor::panes::PaneId;
 use crow_editor::{PictureState, PreviewKind, PreviewMode};
 use crow_preview::image::{self, Picture, Pixels, Source};
 use crow_preview::svg;
@@ -25,13 +26,9 @@ pub(crate) use viewport::PictureView;
 type Loaded = Result<(Picture, Option<image::Gif>), String>;
 /// 后台完成的加载任务：文档、任务依据的文档版本号（`revision`）、加载结果。
 type Done = (DocumentId, u64, Result<Picture, String>);
-/// 后台绘制完成的图片：文档、源图片、光栅化的结果，以及结果是否为整张图的低分辨率位图
-/// （[`PictureCache::base`]）。
-type Rendered = (Drawing, Arc<Picture>, Result<Pixels, String>);
-
-/// 一次图片后台绘制：（文档，图片的 `Arc` 指针地址，整张图的大小，绘制的部分，是否为低分辨率
-/// 位图），大小和位置的单位为物理像素。
+/// 绘制请求的键，失败时按文档、图片、大小、区域和分辨率去重。
 type Drawing = (DocumentId, usize, (u32, u32), [u32; 4], bool);
+type Rendered = (Drawing, Arc<Picture>, Result<Pixels, String>);
 
 /// 图片与 SVG 的后台任务状态：任务结果的通道，以及进行中的任务记录。
 pub(crate) struct ImageJobs {
@@ -49,8 +46,8 @@ pub(crate) struct ImageJobs {
     pending: HashSet<(DocumentId, u64)>,
     rendered_sender: mpsc::Sender<Rendered>,
     rendered: mpsc::Receiver<Rendered>,
-    /// 正在后台绘制的图片；完成前不提交新的绘制（见 [`App::render_picture`]）。
-    drawing: Option<Drawing>,
+    /// 提交后台绘制的窗格，完成前不提交新的绘制。
+    drawing: Option<PaneId>,
     /// 最近失败的绘制请求，分别记录缩放底图和清晰区域，避免界面重画时重复提交。
     failed_drawing: [Option<(Drawing, Weak<Picture>)>; 2],
     split_sender: mpsc::Sender<Done>,
@@ -342,7 +339,7 @@ impl App {
             return;
         }
         let vector = Arc::clone(vector);
-        self.preview.images.drawing = Some(key);
+        self.preview.images.drawing = Some(self.editor.panes.focused);
         let (sender, proxy, picture) = (
             self.preview.images.rendered_sender.clone(),
             self.link.proxy.clone(),
@@ -368,7 +365,13 @@ impl App {
             self.offer_to_panes(done, Self::accept_split);
         }
         while let Ok(rendered) = self.preview.images.rendered.try_recv() {
-            self.offer_to_panes(rendered, Self::accept_rendered);
+            if let Some(pane) = self.preview.images.drawing.take() {
+                self.with_pane(pane, |app| {
+                    if app.editor.panes.focused == pane {
+                        app.accept_rendered(rendered);
+                    }
+                });
+            }
             // 即使结果属于已经切走的标签，也要让新标签提交先前因后台繁忙而推迟的绘制。
             self.request_redraw();
         }
@@ -396,12 +399,9 @@ impl App {
         }
     }
 
-    /// 收下后台绘制好的图片区域；不是前台窗格正在显示的图时原样交回。
-    fn accept_rendered(&mut self, (key, picture, result): Rendered) -> Option<Rendered> {
+    /// 在请求绘制的窗格中收下后台绘制好的图片区域。
+    fn accept_rendered(&mut self, (key, picture, result): Rendered) {
         let (id, _, size, region, base) = key;
-        if self.preview.images.drawing == Some(key) {
-            self.preview.images.drawing = None;
-        }
         // 文档或图片已经切换时丢弃结果。大小或位置与最新的显示不符的结果仍先使用，
         // 其清晰度高于拉伸旧图；下一帧会按新的大小和位置重新提交绘制。
         let split = self
@@ -416,7 +416,7 @@ impl App {
             .filter(|d| d.id == id)
             .and_then(|d| d.picture().or(split));
         if !current.is_some_and(|p| Arc::ptr_eq(p, &picture)) {
-            return Some((key, picture, result));
+            return;
         }
         let pixels = match result {
             Ok(pixels) => pixels,
@@ -424,7 +424,7 @@ impl App {
                 self.preview.images.failed_drawing[usize::from(base)] =
                     Some((key, Arc::downgrade(&picture)));
                 self.notify(NoticeKind::Error, error);
-                return None;
+                return;
             }
         };
         let raster = Raster {
@@ -449,7 +449,6 @@ impl App {
             cache.sharp = Some(raster);
         }
         self.preview.picture_cache = Some(cache);
-        None
     }
 
     fn accept_image(&mut self, (id, revision, result): (DocumentId, u64, Loaded)) {

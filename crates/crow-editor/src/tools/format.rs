@@ -204,6 +204,7 @@ pub struct Plan {
     guesses: Vec<&'static Preset>,
     /// 语言显示名，用于提示信息。
     language: &'static str,
+    hint: command::Hint,
     /// 这次要做的是格式化还是修复。
     task: Task,
     /// 只格式化一部分时，是否只把所选内容交给命令（见 [`Fragment`]）。
@@ -292,6 +293,7 @@ impl Plan {
             file: file.to_path_buf(),
             guesses: Vec::new(),
             language: "",
+            hint: command::Hint::Original,
             task: Task::Format,
             fragment: false,
         })
@@ -328,6 +330,9 @@ impl Plan {
                     Plan::with_command(preset.command, auto, &self.file, None, None).ok()?;
                 plan.language = self.language;
                 plan.task = self.task;
+                if let Some(language) = crow_syntax::find(self.language) {
+                    plan.hint = command::preset_hint(&plan.file, language, preset, None);
+                }
                 if let Some(range) = &self.range
                     && let Err(e) = plan.restrict(range)
                 {
@@ -507,8 +512,13 @@ impl Survey {
             },
         };
         // 运行前才确定工具时，使用系统中安装的程序，不在项目中查找（见 `Plan::settle`）。
-        let survey = guesses.is_empty().then_some(self);
+        let survey = guesses.is_empty().then_some(&mut *self);
         let mut plan = Plan::with_command(command, auto, file, root, survey)?;
+        if guesses.is_empty()
+            && let Some(preset) = presets(task, language.id).find(|p| p.command == command)
+        {
+            plan.hint = command::preset_hint(file, language, preset, Some(self));
+        }
         plan.language = language.name;
         plan.task = task;
         plan.guesses = guesses;
@@ -847,11 +857,13 @@ impl Formatter {
             .any(|arg| arg.contains(command::RUST_EDITION))
             .then(|| tools::rust_edition(dir))
             .flatten();
-        let args: Vec<_> = plan.args[1..]
+        let hinted = plan.hint.path(file);
+        let mut args: Vec<_> = plan.args[1..]
             .iter()
             .chain(range_args)
-            .map(|arg| command::expand(arg, file, temp, edition.as_deref()))
+            .map(|arg| command::expand(arg, &hinted, temp, edition.as_deref()))
             .collect();
+        plan.hint.append(&mut args);
         let cwd = dir
             .ancestors()
             .find(|d| crow_backend::fs::is_dir(d))
@@ -918,7 +930,7 @@ impl Formatter {
                 let message = t!("format-temp-file-local-only", tool = tool.as_str());
                 return Err(FormatError::Failed(message));
             }
-            let created = temp::TempFile::create(&plan.file, &input);
+            let created = temp::TempFile::create(&plan.hint.path(&plan.file), &input);
             Some(created.map_err(|e| temp_file_failed(&e))?)
         } else {
             None
