@@ -739,6 +739,8 @@ impl App {
     pub(crate) fn tooltip_delay(&self) -> Duration {
         if matches!(self.pointer.hover, Hover::InlineBlame(_)) {
             self.inline_blame_hover_delay()
+        } else if matches!(self.pointer.hover, Hover::TerminalMap(..)) {
+            Duration::from_millis(400)
         } else {
             crow_theme::TOOLTIP_DELAY
         }
@@ -768,7 +770,11 @@ impl App {
         if blame {
             tip.blame_anchor = Some(mouse);
         }
-        if (diagnostic || blame) && tip.since.take().is_some() {
+        let map = matches!(self.pointer.hover, Hover::TerminalMap(..));
+        if map {
+            self.hits.terminal_map = None;
+        }
+        if (diagnostic || blame || map) && tip.since.take().is_some() {
             tip.last.take();
             tip.leaving = None;
             tip.shown = false;

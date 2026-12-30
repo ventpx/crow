@@ -324,7 +324,7 @@ impl TermTab {
     }
 
     /// shell 在该标签中的排列位置，即 `split_order` 中的下标。
-    pub(in crate::app) fn pane_index(&self, id: u16) -> Option<usize> {
+    pub(crate) fn pane_index(&self, id: u16) -> Option<usize> {
         if self.id == id {
             return Some(self.pane_at());
         }
@@ -663,6 +663,19 @@ impl TermTab {
         } else {
             crow_i18n::t!("terminal-tab-default-name")
         }
+    }
+
+    /// 标签名与焦点无关，数量由标签栏单独绘制。
+    pub(crate) fn strip_label(&self) -> std::borrow::Cow<'_, str> {
+        if self.pane_count() == 1 || self.panes().all(|p| p.label() == self.label()) {
+            return self.label().into();
+        }
+        if self.pane_count() == 2
+            && let (Some(a), Some(b)) = (self.pane_by_index(0), self.pane_by_index(1))
+        {
+            return format!("{} · {}", a.label(), b.label()).into();
+        }
+        t!("terminal-tab-default-name").into()
     }
 
     /// 设程序的标题（OSC 0、2）。

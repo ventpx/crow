@@ -88,12 +88,14 @@ impl Target {
             return;
         }
         self.history = History::default();
+        self.scene = Scene::default();
         self.blit_bindings = None;
         if let Some(canvas) = &mut self.canvas {
             let device = self.platform.device();
             // The next draw resizes before encoding. A minimal valid buffer also
             // handles a window that happens to return at exactly 1 x 1.
             canvas.resize(device, 1, 1);
+            canvas.uploads.get_mut().trim_idle();
             let _ = device.poll(wgpu::PollType::Poll);
         }
     }
@@ -120,14 +122,11 @@ impl Target {
         }
         let encode_started = cpu_timing.map(|_| Instant::now());
         if self.canvas.is_none() {
-            self.canvas = Canvas::new(device, width, height);
+            self.canvas = Canvas::new(device, 1, 1);
         }
         let Some(canvas) = &mut self.canvas else {
             return false;
         };
-        if !canvas.resize(device, width, height) {
-            return false;
-        }
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("CPUI frame"),
         });
@@ -159,6 +158,9 @@ impl Target {
                 return false;
             }
         } else {
+            if !canvas.resize(device, width, height) {
+                return false;
+            }
             if !canvas.encode_retained(&mut self.scene, device, queue, &mut encoder, &update) {
                 return false;
             }
@@ -256,8 +258,12 @@ impl Target {
         self.history.submitted(update);
         self.platform.present(frame);
         // Longer than a normal caret blink. Continuous input moves this one
-        // deadline, and a direct-only window never schedules it.
-        if !direct || self.purgeable_at.is_some() {
+        // deadline. Direct frames only need cleanup after large uploads or captures.
+        if !direct
+            || self.purgeable_at.is_some()
+            || canvas.upload_bytes() > 1 << 20
+            || !self.scene.captures().is_empty()
+        {
             self.purgeable_at = Some(crate::Instant::now() + Duration::from_secs(1));
         }
         if let (Some(timing), Some((acquire, record)), Some((encode, submit, start))) =
@@ -297,6 +303,10 @@ fn popup_after_direct_resize_binds_the_current_frame() {
             .unwrap(),
     );
     let platform = crow_gpu_platform::Presenter::new(window.clone()).unwrap();
+    if platform.adapter_info().backend == wgpu::Backend::Dx12 {
+        let (offscreen, _) = crow_gpu_platform::offscreen_device().unwrap();
+        assert_eq!(platform.device(), &offscreen);
+    }
     let mut target = Target::new(window, platform);
     let draw = |target: &mut Target, width, popup| {
         target.resize(width, 80);
@@ -311,6 +321,8 @@ fn popup_after_direct_resize_binds_the_current_frame() {
         assert!(target.draw(frame, None, false));
     };
 
+    draw(&mut target, 120, None);
+    assert_eq!(target.canvas.as_ref().unwrap().pixels().size(), 4);
     draw(&mut target, 120, Some(45));
     let first = target.blit_bindings.clone().unwrap();
     draw(&mut target, 120, Some(15));
@@ -320,6 +332,16 @@ fn popup_after_direct_resize_binds_the_current_frame() {
     draw(&mut target, 120, None);
     draw(&mut target, 120, Some(80));
     assert_ne!(target.blit_bindings.as_ref().unwrap(), &first);
+    target.release_idle_pixels();
+    assert!(target.blit_bindings.is_none());
+    assert_eq!(target.canvas.as_ref().unwrap().pixels().size(), 4);
+    draw(&mut target, 120, None);
+    assert_eq!(target.canvas.as_ref().unwrap().pixels().size(), 4);
+    draw(&mut target, 120, Some(20));
+    assert_eq!(
+        target.canvas.as_ref().unwrap().pixels().size(),
+        120 * 80 * 4
+    );
 
     // Reuse the event loop: winit permits only one per process. A second submission
     // would seed retained pixels and schedule their release.

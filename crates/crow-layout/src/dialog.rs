@@ -149,6 +149,7 @@ impl DialogLayout {
             commit_lines,
             scroll,
             &[DialogPart::Copy, DialogPart::Track],
+            0,
         )
     }
 
@@ -158,6 +159,7 @@ impl DialogLayout {
         commit_lines: &[usize],
         scroll: f32,
         footer: &[DialogPart],
+        note_lines: usize,
     ) -> Self {
         let w = REBASE_W.min(window.w - SETTINGS_MARGIN * 2.0).max(0.0);
         let inner = (w - SETTINGS_PAD * 2.0).max(0.0);
@@ -198,6 +200,7 @@ impl DialogLayout {
         let fixed = list_top
             + 10.0
             + DIALOG_FIELD_H * footer.len() as f32
+            + QUESTION_LINE_H * note_lines as f32
             + 14.0
             + SETTINGS_CONTROL_H
             + SETTINGS_PAD;
@@ -218,7 +221,7 @@ impl DialogLayout {
             opt_y += row.h;
         }
 
-        let footer_y = opt_y + 14.0;
+        let footer_y = opt_y + 14.0 + QUESTION_LINE_H * note_lines as f32;
         let confirm = Rect::new(
             x + inner - DIALOG_BUTTON_W,
             footer_y,

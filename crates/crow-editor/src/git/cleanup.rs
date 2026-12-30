@@ -18,6 +18,21 @@ pub struct CleanupProtection {
     pub cancelled: Arc<AtomicBool>,
 }
 
+/// 定时获取后的检查结果。
+#[derive(Debug, PartialEq, Eq)]
+pub enum CleanupResult {
+    /// 未启用自动清理。
+    Disabled,
+    /// 开始前已取消。
+    Cancelled,
+    /// 没有上游已消失的本地分支。
+    NoGone,
+    /// 候选均未通过规则或保护检查。
+    NoMatch,
+    /// 已移除的分支和工作树总数。
+    Removed(usize),
+}
+
 /// 一项可清理的工作树或本地分支。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CleanupCandidate {
@@ -83,19 +98,26 @@ impl Git {
         root: &Path,
         rule: &BranchCleanup,
         protection: &CleanupProtection,
-    ) -> Result<usize, String> {
-        if !(rule.automatic || rule.automatic_worktrees)
-            || protection.cancelled.load(Ordering::Acquire)
-            || !self
-                .branches(root, &Cancel::default())?
-                .iter()
-                .any(|b| b.gone)
+    ) -> Result<CleanupResult, String> {
+        if !(rule.automatic || rule.automatic_worktrees) {
+            return Ok(CleanupResult::Disabled);
+        }
+        if protection.cancelled.load(Ordering::Acquire) {
+            return Ok(CleanupResult::Cancelled);
+        }
+        if !self
+            .branches(root, &Cancel::default())?
+            .iter()
+            .any(|b| b.gone)
         {
-            return Ok(0);
+            return Ok(CleanupResult::NoGone);
         }
         let remote = self.cleanup_remote(root)?;
         let plan = self.cleanup_plan(root, &remote, rule, protection, true)?;
-        self.apply_cleanup(root, &plan, protection)
+        match self.apply_cleanup(root, &plan, protection)? {
+            0 => Ok(CleanupResult::NoMatch),
+            count => Ok(CleanupResult::Removed(count)),
+        }
     }
 
     /// 只接受用户从预览中保留的候选。重新读取远端和本地，不能追加新的候选。

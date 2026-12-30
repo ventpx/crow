@@ -278,6 +278,15 @@ impl App {
         {
             return Hover::None;
         }
+        if matches!(self.pointer.hover, Hover::TerminalMap(..))
+            && self
+                .hits
+                .terminal_map
+                .as_ref()
+                .is_some_and(|(card, _)| card.contains(x, y))
+        {
+            return self.pointer.hover;
+        }
         // 诊断卡片中有选区时指针可以离开卡片，仍指着该诊断。
         if let hover @ Hover::LspDiagnostic(_) = self.pointer.hover
             && self.lsp_tip_holds(TipCard::Diagnostic)
@@ -408,7 +417,23 @@ impl App {
             Target::TerminalSplit(index) => Hover::TerminalSplit(index),
             Target::TerminalGroupSplit(index) => Hover::TerminalGroupSplit(index),
             Target::TerminalListEdge(group) => Hover::TerminalListEdge(group),
-            Target::TerminalHeader(hit) => Hover::TerminalHeader(hit),
+            Target::TerminalHeader(hit) => {
+                if let crate::app::terminal::HeaderHit::Tab(i) = hit
+                    && let Some(group) = self.terminal_group_at(x, y)
+                    && self
+                        .terminal
+                        .group_tabs(group)
+                        .get(i)
+                        .is_some_and(|t| t.pane_count() > 1)
+                    && self
+                        .terminal_hits_at(x, y)
+                        .iter()
+                        .any(|(rect, h)| *h == hit && rect.contains(x, y) && x < rect.x + 26.0)
+                {
+                    return Hover::TerminalMap(group, i);
+                }
+                Hover::TerminalHeader(hit)
+            }
             Target::TerminalBlock(hit) => Hover::TerminalBlock(hit),
             Target::Terminal if let Some((attachment, _)) = self.terminal_attachment_at(x, y) => {
                 Hover::TerminalAttachment(attachment.id)

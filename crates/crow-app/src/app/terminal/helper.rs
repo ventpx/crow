@@ -335,7 +335,11 @@ impl App {
             // 重开以后还看着原来看的那一个，各标签回到原来的那一栏。临时命令的标签不重开，
             // 程序由用户决定是否再次运行。
             let focused = t.tab().map(|tab| tab.id);
-            let (mut wanted, mut columns, mut active) = (Vec::new(), Vec::new(), 0);
+            let (mut columns, mut active) = (Vec::new(), 0);
+            t.want.clear();
+            t.want_names.clear();
+            t.want_shells.clear();
+            t.want_panes.clear();
             for at in 0..t.group_count() {
                 let tabs = match t.groups.get_mut(at) {
                     Some(group) if at != t.group_at => {
@@ -344,25 +348,20 @@ impl App {
                     }
                     _ => std::mem::take(&mut t.tabs),
                 };
-                // 拆分出的终端各自重开成一个标签，按原来的排列顺序。
-                let shells = tabs.into_iter().flat_map(|mut tab| {
-                    let split = tab.split.take();
-                    let (mut panes, at) =
-                        split.map_or((Vec::new(), 0), |split| (split.others, split.at));
-                    panes.insert(at, tab);
-                    panes
-                });
-                for tab in shells.filter(|tab| tab.run.is_none()) {
-                    if Some(tab.id) == focused {
-                        active = wanted.len();
+                for root in &tabs {
+                    for (tab, pane) in session::saved_panes(root) {
+                        if Some(tab.id) == focused {
+                            active = t.want.len();
+                        }
+                        columns.push(at);
+                        t.want.push(tab.cwd.clone());
+                        t.want_names.push(tab.name.clone());
+                        t.want_shells.push(tab.shell.clone());
+                        t.want_panes.push(pane);
                     }
-                    columns.push(at);
-                    wanted.push(tab);
                 }
             }
             t.want_active = Some(active);
-            t.want_names = wanted.iter().map(|tab| tab.name.clone()).collect();
-            t.want_shells = wanted.iter().map(|tab| tab.shell.clone()).collect();
             // 辅助进程意外退出时没来得及保存：重开的终端另起文件名，不写回旧的输出。
             t.want_outputs.clear();
             t.want_into.clear();
@@ -372,7 +371,6 @@ impl App {
             } else {
                 columns
             };
-            t.want = wanted.into_iter().map(|tab| tab.cwd).collect();
             if t.want.is_empty() {
                 t.want.push(Vec::new());
             }
@@ -655,6 +653,9 @@ impl App {
         // 在编辑区新建的终端：先建在面板的栏里，客户端放回后移到编辑区。
         let mut to_editor = Vec::new();
         if let Some((cwd, shell, integration, python)) = spawn.filter(|_| t.error.is_none()) {
+            let metadata = std::mem::take(&mut t.want_panes);
+            let mut panes = Vec::new();
+            let initial_tabs = t.tab_count();
             let names = std::mem::take(&mut t.want_names);
             let shells = std::mem::take(&mut t.want_shells);
             let intos = std::mem::take(&mut t.want_into);
@@ -744,8 +745,13 @@ impl App {
                 };
                 channel::start(client, launch.remote, spawn);
                 let mut typed = false;
-                if t.tab_count() == target
-                    && let Some(bytes) = t.pending_input.take()
+                let input = if initial_tabs + i == target {
+                    t.pending_input.take()
+                } else {
+                    None
+                };
+                if let Some(bytes) =
+                    input.or_else(|| metadata.get(i).and_then(session::resume_input))
                 {
                     typed = true;
                     client.send(&ToHelper::Input {
@@ -767,6 +773,24 @@ impl App {
                 // shell 报告当前目录之前先记下启动目录：此时重启标签或保存现场仍回到这里，
                 // 远端的终端不会因目录为空而换成本机的 shell。
                 tab.cwd = dir;
+                if metadata.get(i + 1).is_some_and(session::is_child)
+                    && columns.get(i) == columns.get(i + 1)
+                {
+                    panes.push(tab);
+                    continue;
+                }
+                if !panes.is_empty() {
+                    let first = &metadata[i - panes.len()];
+                    panes.push(tab);
+                    if let Some(joined) = session::join_panes(&mut panes, first) {
+                        tab = joined;
+                    } else {
+                        tab = panes.pop().unwrap();
+                        for single in panes.drain(..) {
+                            t.place_tab(group, single, None);
+                        }
+                    }
+                }
                 // 拆分出的终端加进原来的标签，排在前台终端的后面并成为前台。
                 let into = intos
                     .get(i)

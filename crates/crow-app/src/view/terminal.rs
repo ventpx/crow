@@ -11,6 +11,9 @@ mod debug;
 
 pub(in crate::view) use debug::{STATUS_CHROME, STATUS_DOT, STATUS_GAP, STATUS_PAD};
 mod grid;
+mod pane_map;
+pub(super) use pane_map::draw_preview;
+use pane_map::{SPLIT_TEXT_X, badge_width, draw_split_indicator};
 mod list;
 mod powerline;
 mod problems;
@@ -1056,6 +1059,13 @@ fn draw_terminal_tab(
     }
     let active = i == app.terminal.active && !app.aux_tab_shown_in_group(app.terminal.group_at);
     let hovered = matches!(app.pointer.hover, Hover::TerminalHeader(HeaderHit::Tab(j) | HeaderHit::Close(j)) if j == i);
+    let display = tab.strip_label();
+    let split = tab.pane_count() > 1;
+    let text_x = if split { SPLIT_TEXT_X } else { TAB_TEXT_X };
+    let mut name = rect;
+    if split {
+        name.w -= badge_width(app, frame, tab.pane_count());
+    }
     // 字色和编辑区的标签一样：正在看的用正文色，不管焦点在不在面板上。
     let color = match (active, tab.ended.is_some()) {
         (_, true) => p.text_dim,
@@ -1072,20 +1082,28 @@ fn draw_terminal_tab(
         } else {
             p.text_muted
         };
-        draw_tab_label(app, frame, rect, clip, tab.label(), TAB_TEXT_X, color);
+        draw_tab_label(app, frame, name, clip, &display, text_x, color);
     } else {
-        draw_tab(
+        workspace::top_bar::draw_tab_fill(frame, p, rect, active, hovered, clip);
+        draw_tab_label(app, frame, name, clip, &display, text_x, color);
+    }
+    if split {
+        let badge = Rect::new(
+            name.right() - workspace::top_bar::TAB_TAIL + 5.0,
+            rect.y + (rect.h - 16.0) / 2.0,
+            rect.w - name.w - 5.0,
+            16.0,
+        );
+        pane_map::draw_badge(app, frame, tab, badge, clip, active);
+        draw_split_indicator(
             app,
             frame,
-            rect,
+            tab,
+            (rect.x + 15.0, rect.y + rect.h / 2.0),
+            active,
             clip,
-            (tab.label(), TAB_TEXT_X),
-            (active, hovered),
-            color,
         );
-    }
-    // 名字左边垂直居中的圆点，颜色见 [`mark_color`]，横向位置与编辑区标签的图标对齐。
-    if let Some(dot) = tab.group_mark().map(|mark| mark_color(p, mark)) {
+    } else if let Some(dot) = tab.group_mark().map(|mark| mark_color(p, mark)) {
         let at = Rect::new(
             rect.x + 10.0,
             rect.y + (rect.h - TAB_DOT) / 2.0,

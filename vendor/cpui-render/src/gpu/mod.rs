@@ -263,6 +263,12 @@ impl Canvas {
         mut direct: Option<surface_pass::SurfacePass<'_>>,
         damage: &[[u32; 4]],
     ) -> bool {
+        // A direct pass writes the surface, not the retained pixel buffer.
+        let (width, height) = if direct.is_some() {
+            scene.target
+        } else {
+            (self.width, self.height)
+        };
         let max = device.limits().max_storage_buffer_binding_size as usize;
         let size = u64::from(scene.capture_words()) * u64::from(PIXEL_BYTES);
         if size > max as u64 || scene.input_words() > max / PIXEL_BYTES as usize {
@@ -286,9 +292,9 @@ impl Canvas {
             let bounds = if !damage.is_empty() {
                 Some(damage[i])
             } else if spans.is_empty() {
-                Some([0, 0, self.width, self.height])
+                Some([0, 0, width, height])
             } else {
-                Scene::visible_bounds(draws, self.width, self.height)
+                Scene::visible_bounds(draws, width, height)
             };
             let pass = if let Some([left, top, right, bottom]) = bounds {
                 let Some((tiles_x, bins)) = Scene::bins(draws, [left, top, right, bottom]) else {
@@ -332,7 +338,7 @@ impl Canvas {
             .map(|(range, pass)| {
                 pass.map(|(bins, tiles_x, region)| {
                     let params = Params {
-                        width: self.width,
+                        width,
                         tiles_y: (region[1] + region[3]).div_ceil(TILE) - region[1] / TILE,
                         tiles_x,
                         base: scene.base(),

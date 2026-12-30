@@ -891,9 +891,18 @@ pub(super) fn draw_images(
         if full_source {
             let phys_w = (rect.w * scale).round().max(1.0) as u32;
             let phys_h = (rect.h * scale).round().max(1.0) as u32;
-            img.blit_scaled(phys_w, phys_h, |src| {
+            img.blit_scaled(&tab.images, phys_w, phys_h, |src| {
                 if phys_w == src.width && phys_h == src.height {
                     frame.pixels((rect.x, rect.y), src.width, src.height, &src.rgba, clip);
+                } else if phys_w <= src.width && phys_h <= src.height {
+                    // 缓存额度不足时直接按面积采样，不再驻留第二份位图。
+                    frame.pixels_filtered(
+                        rect,
+                        (src.width, src.height),
+                        &src.rgba,
+                        clip,
+                        cpui_render::gpu::ImageFilter::Area,
+                    );
                 } else {
                     frame.pixels_scaled(rect, src.width, src.height, &src.rgba, clip);
                 }

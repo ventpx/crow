@@ -94,6 +94,9 @@ pub(super) fn session_json(
             let outputs = t.outputs.iter().map(|o| Json::String(o.clone()));
             fields.push(("outputs", Json::Array(outputs.collect())));
         }
+        if !t.panes.is_empty() {
+            fields.push(("panes", Json::Array(t.panes.clone())));
+        }
         if let Some(groups) = terminal_groups_json(&t.groups) {
             fields.push(("groups", groups));
         }
@@ -274,6 +277,11 @@ pub(super) fn read_session(
             names: names.unwrap_or_default(),
             shells: shells.unwrap_or_default(),
             outputs: outputs.unwrap_or_default(),
+            panes: t
+                .get("panes")
+                .and_then(Json::as_array)
+                .unwrap_or_default()
+                .to_vec(),
             open: t.get("open").and_then(Json::as_bool).unwrap_or(false),
             maximized: t.get("maximized").and_then(Json::as_bool).unwrap_or(false),
             other_open: t.get("otherOpen").and_then(Json::as_bool).unwrap_or(false),

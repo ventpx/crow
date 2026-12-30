@@ -86,6 +86,10 @@ pub(super) fn draw_tooltip(app: &mut App, frame: &mut Frame<'_>) {
         return;
     }
 
+    if let Hover::TerminalMap(group, index) = app.pointer.hover {
+        terminal::draw_preview(app, frame, group, index);
+        return;
+    }
     // 提交历史中的提交：画详情卡片，不画一行提示。
     if let Hover::Commit(CommitTarget::History(HistoryTarget::Commit(i))) = app.pointer.hover {
         git::commit::draw_history_card(app, frame, i, app.tooltip_opacity());

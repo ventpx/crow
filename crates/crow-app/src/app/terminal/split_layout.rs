@@ -238,6 +238,17 @@ impl PaneLayout {
     }
 }
 
+impl TermTab {
+    /// 标签图标和悬停预览共用窗格的布局顺序，不包含面板标题。
+    pub(crate) fn pane_map(&self, area: Rect, right: bool) -> Vec<Rect> {
+        let mut out = PaneGeometry::default();
+        if let Some(split) = &self.split {
+            split.layout.place(area, right, None, &mut out);
+        }
+        out.bodies
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct PaneGeometry {
     pub bodies: Vec<Rect>,

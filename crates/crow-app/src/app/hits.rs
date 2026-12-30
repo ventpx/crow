@@ -77,6 +77,8 @@ pub(crate) type MarkdownLinkHit = (
     Option<Arc<str>>,
 );
 
+pub(crate) type TerminalMapHit = (Rect, Vec<(Rect, u16)>);
+
 /// 本帧绘制时记录的可点击范围与位置。
 #[derive(Default)]
 pub struct Hits {
@@ -163,6 +165,8 @@ pub struct Hits {
     pub(crate) merge_card: Option<Rect>,
     /// 标签栏上各个按钮的位置，绘制时记下。
     pub(crate) terminal: Vec<(Rect, crate::app::terminal::HeaderHit)>,
+    /// 分屏预览覆盖区与各窗格的终端编号。
+    pub(crate) terminal_map: Option<TerminalMapHit>,
     /// 分栏时各栏标签栏上的按钮，按栏的排列顺序；正在用的一栏的同时在 `terminal` 里。
     pub(crate) terminal_groups: Vec<Vec<(Rect, crate::app::terminal::HeaderHit)>>,
     /// 「未提交的更改」标签上可以点的地方，绘制时记下。
@@ -295,6 +299,7 @@ impl Hits {
             merge_card,
             terminal,
             terminal_groups,
+            terminal_map,
             combined,
             changes,
             changes_card,
@@ -380,6 +385,7 @@ impl Hits {
         *merge_card = None;
         terminal.clear();
         terminal_groups.clear();
+        *terminal_map = None;
         combined.clear();
         changes.clear();
         *changes_card = None;

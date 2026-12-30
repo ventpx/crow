@@ -18,6 +18,30 @@ impl App {
         // 按住修饰键点击不算单按修饰键。
         self.input.taps = Default::default();
         self.dismiss_tooltip();
+        if let Hover::TerminalMap(group, i) = self.pointer.hover
+            && !self.modal_open()
+            && let Some((card, cells)) = self.hits.terminal_map.take()
+            && card.contains(self.pointer.mouse.0, self.pointer.mouse.1)
+        {
+            let (x, y) = self.pointer.mouse;
+            self.set_hover(Hover::None);
+            if button == MouseButton::Left
+                && group < self.terminal.group_count()
+                && let Some((_, id)) = cells.iter().find(|(r, _)| r.contains(x, y))
+                && let Some(at) = self
+                    .terminal
+                    .group_tabs(group)
+                    .get(i)
+                    .and_then(|t| t.pane_index(*id))
+            {
+                self.focus_terminal_group(group);
+                if self.aux_tab_group(group) {
+                    self.hide_aux_tab(self.terminal.group_dock(group));
+                }
+                self.select_terminal_pane(i, at);
+            }
+            return;
+        }
         // 上一次按下没有收到松开：不再等它。
         self.pointer.deferred_press = None;
 

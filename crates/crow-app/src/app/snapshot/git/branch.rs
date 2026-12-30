@@ -72,6 +72,12 @@ fn cleanup_rules_preview_cancel_and_confirm() {
     app.auto_fetch_tick(std::time::Instant::now() + std::time::Duration::from_secs(360));
     app.git_refresh();
     assert!(!app.git.branches.iter().any(|b| b.name == "fix/one"));
+    let removed = app.cleanup_status(&root).1;
+    assert!(!removed.is_empty());
+    app.auto_fetch_tick(std::time::Instant::now() + std::time::Duration::from_secs(720));
+    let (status, last) = app.cleanup_status(&root);
+    assert!(status.contains(crow_i18n::t!("git-cleanup-no-gone")));
+    assert_eq!(removed, last);
     assert!(app.git.branches.iter().any(|b| b.name == "feature/search"));
     let _ = std::fs::remove_dir_all(&root);
 }

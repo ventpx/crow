@@ -99,19 +99,28 @@ fn draw_horizontal(
     y: f32,
 ) -> (f32, Vec<(Rect, HeaderHit)>) {
     let (left, room) = (area.x, area.w);
-    // 按名字量出每个标签要的宽度，缓冲区在标签栏里复用，不逐帧分配。量字用的字体和绘制名字的
+    // 按名字量出每个标签要的宽度，宽度缓冲区在标签栏里复用。量字用的字体和绘制名字的
     // 相同，单位都是逻辑像素。
     app.terminal.strip.wanted.clear();
     for tab in &app.terminal.tabs {
         // 正在改名字的标签跟着输入的字变宽。
-        let label = match &app.terminal.rename {
-            Some((id, field)) if *id == tab.id => field.text(),
-            _ => tab.label(),
+        let width = if let Some((id, field)) = &app.terminal.rename
+            && *id == tab.id
+        {
+            tab_width(
+                frame.measure(Font::ui(app.fonts.ui), field.text()),
+                TAB_TEXT_X,
+            )
+        } else {
+            let text = frame.measure(Font::ui(app.fonts.ui), &tab.strip_label());
+            if tab.pane_count() > 1 {
+                tab_width(text, SPLIT_TEXT_X) + badge_width(app, frame, tab.pane_count())
+            } else {
+                tab_width(text, TAB_TEXT_X)
+            }
         };
-        let text = frame.measure(Font::ui(app.fonts.ui), label);
-        app.terminal.strip.wanted.push(tab_width(text, TAB_TEXT_X));
+        app.terminal.strip.wanted.push(width);
     }
-    app.resize_split_terminal_tab();
     let p = &*app.palette;
     let strip = &mut app.terminal.strip;
     fit_named_tabs(&strip.wanted, room, &mut strip.sizes);

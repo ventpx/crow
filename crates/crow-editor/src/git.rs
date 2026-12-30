@@ -28,7 +28,7 @@ pub use blame::{
     Blame, BlameCommit, BlameFile, BlameOrigin, BlamePatch, BlamePreview, BlameSource, BlameVersion,
 };
 pub use branch::BranchDeleted;
-pub use cleanup::{CleanupCandidate, CleanupPlan, CleanupProtection};
+pub use cleanup::{CleanupCandidate, CleanupPlan, CleanupProtection, CleanupResult};
 pub use commit::RecentHistory;
 pub use contents::{SubmoduleCommits, VersionContent};
 pub use ignore_rules::{IgnoreFile, add_ignore_rule};

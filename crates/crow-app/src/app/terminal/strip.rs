@@ -76,8 +76,9 @@ pub(crate) struct Strip {
     pub revealed: Option<(u16, usize, f32)>,
     /// 上一帧各标签里的所有终端编号，包括不在前台的拆分窗格。
     known: Option<Vec<u16>>,
-    /// 同一标签切换窗格时，从上一帧的实际宽度伸缩到新标题宽度。
-    resizing: Option<(u16, f32, Clock)>,
+    /// 前一帧的焦点和窗格数，以及同组窗格切换时的过渡。
+    focused: Option<(u16, usize, usize)>,
+    transition: Option<(u16, u16, bool, Clock)>,
     /// 正在长出来的标签：（标签编号，进度时钟）。
     opening: Vec<(u16, Clock)>,
     /// 刚关掉、还在原位收窄淡出的标签。
@@ -105,7 +106,8 @@ impl Strip {
         self.max_scroll = 0.0;
         self.revealed = None;
         self.known = None;
-        self.resizing = None;
+        self.focused = None;
+        self.transition = None;
         self.opening.clear();
         self.closing.clear();
         self.slides.clear();
@@ -148,10 +150,16 @@ impl Strip {
             .map_or(0.0, |s| s.2.between(s.1, 0.0))
     }
 
+    pub(crate) fn pane_transition(&self, id: u16) -> Option<(u16, bool, f32)> {
+        self.transition
+            .filter(|t| t.1 == id)
+            .map(|(old, _, changed, clock)| (old, changed, clock.progress()))
+    }
+
     /// 是否有出现、消失或滑动的动画还没结束。
     pub fn animating(&self) -> bool {
         !self.opening.is_empty()
-            || self.resizing.is_some()
+            || self.transition.is_some()
             || !self.closing.is_empty()
             || !self.slides.is_empty()
             || self.position.moving()
@@ -160,7 +168,7 @@ impl Strip {
     /// 去掉结束了的动画。
     pub fn settle(&mut self) {
         self.opening.retain(|(_, c)| !c.done());
-        self.resizing = self.resizing.filter(|(_, _, clock)| !clock.done());
+        self.transition = self.transition.filter(|(_, _, _, clock)| !clock.done());
         self.closing.retain(|g| !g.clock.done());
         self.slides.retain(|s| !s.2.done());
     }
@@ -200,6 +208,7 @@ impl App {
     pub(crate) fn note_terminal_tabs(&mut self) {
         let vertical = self.terminal_tab_list().is_some();
         self.terminal.strip.orient(vertical);
+        self.note_pane_focus();
         if vertical {
             return;
         }
@@ -234,30 +243,44 @@ impl App {
         strip.known = Some(ids);
     }
 
-    /// 在分配标签栏空间之前插值，让相邻标签、加号和点击区域都跟随可见宽度。
-    pub(crate) fn resize_split_terminal_tab(&mut self) {
-        let index = self.terminal.active;
-        let Some(tab) = self.terminal.tabs.get(index) else {
+    fn note_pane_focus(&mut self) {
+        let current = self
+            .terminal
+            .tab()
+            .map(|t| (t.id, t.pane_count(), self.terminal.active));
+        let previous = std::mem::replace(&mut self.terminal.strip.focused, current);
+        if previous == current {
+            return;
+        }
+        self.terminal.strip.transition = None;
+        let (Some((old, count, index)), Some((id, next, active))) = (previous, current) else {
             return;
         };
-        let id = tab.id;
-        let strip = &self.terminal.strip;
-        if let Some((previous, count, room)) = strip.revealed
-            && previous != id
-            && tab.pane_index(previous).is_some()
-            && let Some(&from) = strip.sizes.get(index)
+        if next < 2
+            || index != active
+            || self
+                .terminal
+                .tab()
+                .is_none_or(|t| t.pane_index(old).is_none() && count == next)
         {
-            // 同一标签无需重新滚到可见区。连续切换时从当前绘制宽度接续。
-            self.terminal.strip.revealed = Some((id, count, room));
-            self.terminal.strip.resizing = self.strip_clock().map(|clock| (id, from, clock));
+            return;
         }
-        let strip = &mut self.terminal.strip;
-        if let Some((target, from, clock)) = strip.resizing
-            && target == id
+        if let Some((seen, _, _)) = &mut self.terminal.strip.revealed
+            && *seen == old
+            && count == next
         {
-            let width = &mut strip.wanted[index];
-            *width = clock.between(from, width.min(TAB_MAX)).round();
+            *seen = id;
         }
+        let duration = std::time::Duration::from_millis(if count < next {
+            180
+        } else if count > next {
+            160
+        } else {
+            120
+        });
+        self.terminal.strip.transition = self
+            .strip_clock()
+            .map(|c| (old, id, count != next, c.lasting(duration)));
     }
 
     /// 关闭第 `index` 个标签前记录动画：在原位淡出、收起，后续标签沿排列方向补位。
@@ -275,7 +298,7 @@ impl App {
         };
         let clock = fade.then(TAB_SLIDE);
         let t = &mut self.terminal;
-        let label = t.tabs[index].label().to_owned();
+        let label = t.tabs[index].strip_label().into_owned();
         for ghost in &mut t.strip.closing {
             if ghost.at > index {
                 ghost.at -= 1;
@@ -502,8 +525,11 @@ impl App {
     }
 }
 
+/// 横向标签收窄时为分屏图标、名称和关闭按钮保留的宽度。
+const STRIP_MIN: f32 = 96.0;
+
 /// 标签加起来放不下 `room` 时一起变窄：最宽的先窄，窄到一样宽以后一起窄。原本就比
-/// [`TAB_SQUEEZED`] 窄的标签保持原宽，其余最窄到 [`TAB_SQUEEZED`]（仍然放不下时，超出的部分被
+/// [`STRIP_MIN`] 窄的标签保持原宽，其余最窄到 [`STRIP_MIN`]（仍然放不下时，超出的部分被
 /// 标签栏裁掉）。
 pub(crate) fn fit_tabs(widths: &mut [f32], room: f32) {
     let gaps = TAB_GAP * widths.len().saturating_sub(1) as f32;
@@ -513,7 +539,7 @@ pub(crate) fn fit_tabs(widths: &mut [f32], room: f32) {
     }
     let cap = shared_limit(widths, room);
     for w in widths {
-        let least = w.min(TAB_SQUEEZED);
+        let least = w.min(STRIP_MIN);
         *w = w.min(cap).max(least).floor();
     }
 }

@@ -63,10 +63,19 @@ fn any_all_default_and_explicit_selection() {
                 .is_err()
         );
         assert_eq!(names(&scan(&rule)), ["common"]);
-        assert_eq!(git.cleanup_after_fetch(root, &rule, &favorites), Ok(0));
+        assert_eq!(
+            git.cleanup_after_fetch(root, &rule, &favorites),
+            Ok(CleanupResult::Disabled)
+        );
         rule.automatic = true;
-        assert_eq!(git.cleanup_after_fetch(root, &rule, &favorites), Ok(1));
-        assert_eq!(git.cleanup_after_fetch(root, &rule, &favorites), Ok(0));
+        assert_eq!(
+            git.cleanup_after_fetch(root, &rule, &favorites),
+            Ok(CleanupResult::Removed(1))
+        );
+        assert_eq!(
+            git.cleanup_after_fetch(root, &rule, &favorites),
+            Ok(CleanupResult::NoMatch)
+        );
         let branches = git.branches(root, &Cancel::default()).unwrap();
         for name in [
             "main",
@@ -174,7 +183,10 @@ fn completed_worktree_requires_clean_closed_directory_and_separate_opt_in() {
         let plan = scan(&protection);
         assert_eq!(names(&plan), ["common", "common"]);
         assert_eq!(plan.candidates[0].worktree.as_ref(), Some(&held));
-        assert_eq!(git.cleanup_after_fetch(root, &rule, &protection), Ok(0));
+        assert_eq!(
+            git.cleanup_after_fetch(root, &rule, &protection),
+            Ok(CleanupResult::NoMatch)
+        );
         protection.open.push(held.clone());
         assert!(scan(&protection).candidates.is_empty());
         protection.open.clear();
@@ -188,7 +200,10 @@ fn completed_worktree_requires_clean_closed_directory_and_separate_opt_in() {
         std::fs::remove_file(held.join("private")).unwrap();
         rule.automatic = false;
         rule.automatic_worktrees = true;
-        assert_eq!(git.cleanup_after_fetch(root, &rule, &protection), Ok(1));
+        assert_eq!(
+            git.cleanup_after_fetch(root, &rule, &protection),
+            Ok(CleanupResult::Removed(1))
+        );
         assert!(!held.exists());
         assert_eq!(
             names(&git.preview_cleanup(root, &rule, &protection).unwrap()),
@@ -231,24 +246,24 @@ fn automatic_cleanup_respects_cancellation_dirty_index_and_hidden_changes() {
         let held = root.parent().unwrap().join("held");
         let cleanup = || git.cleanup_after_fetch(root, &rule, &protection);
         protection.cancelled.store(true, Ordering::Release);
-        assert_eq!(cleanup(), Ok(0));
+        assert_eq!(cleanup(), Ok(CleanupResult::Cancelled));
         protection.cancelled.store(false, Ordering::Release);
         std::fs::write(held.join("tracked"), "uncommitted\n").unwrap();
-        assert_eq!(cleanup(), Ok(0));
+        assert_eq!(cleanup(), Ok(CleanupResult::NoMatch));
         git.operate(&held, &["update-index", "--assume-unchanged", "tracked"])
             .unwrap();
-        assert_eq!(cleanup(), Ok(0));
+        assert_eq!(cleanup(), Ok(CleanupResult::NoMatch));
         git.operate(&held, &["update-index", "--no-assume-unchanged", "tracked"])
             .unwrap();
         git.operate(&held, &["add", "tracked"]).unwrap();
-        assert_eq!(cleanup(), Ok(0));
+        assert_eq!(cleanup(), Ok(CleanupResult::NoMatch));
         assert_eq!(
             std::fs::read_to_string(held.join("tracked")).unwrap(),
             "uncommitted\n"
         );
         std::fs::write(held.join("tracked"), "base\n").unwrap();
         git.operate(&held, &["add", "tracked"]).unwrap();
-        assert_eq!(cleanup(), Ok(2));
+        assert_eq!(cleanup(), Ok(CleanupResult::Removed(2)));
         assert!(!held.exists());
     });
 }

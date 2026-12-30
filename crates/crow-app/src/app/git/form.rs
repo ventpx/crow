@@ -586,6 +586,7 @@ impl App {
                         &lines,
                         form.scroll,
                         &[DialogPart::Copy, DialogPart::Track, DialogPart::NewWindow],
+                        3,
                     )
                 }
             }

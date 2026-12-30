@@ -30,6 +30,18 @@ impl App {
             }
             return;
         }
+        if matches!(self.pointer.hover, Hover::TerminalMap(..))
+            && self
+                .hits
+                .terminal_map
+                .as_ref()
+                .is_some_and(|(card, _)| card.contains(x, y))
+            && !self.modal_open()
+        {
+            self.pointer.mouse = (x, y);
+            self.request_redraw();
+            return;
+        }
         let hint = self.shortcut_hint_pointer(x, y);
         if hint.is_some() || self.shortcut_hint_pointer(old_x, old_y).is_some() {
             self.request_redraw();

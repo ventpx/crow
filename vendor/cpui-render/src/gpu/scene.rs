@@ -117,7 +117,7 @@ pub struct Scene {
     pub(crate) scroll_views: Vec<damage::ScrollView>,
     alpha: bool,
     export_bitmap: bool,
-    target: (u32, u32),
+    pub(super) target: (u32, u32),
     cuts: Vec<CaptureCut>,
     captures: Vec<CaptureSource>,
     capture_words: u32,

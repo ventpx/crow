@@ -405,6 +405,8 @@ pub struct TerminalSession {
     /// 各标签最近输出的保存文件名（见 [`terminal_outputs_dir`]），和 `tabs` 一一对应；空的是没有
     /// 保存，比 `tabs` 短时后面的都没有。
     pub outputs: Vec<String>,
+    /// 各 shell 的拆分布局和恢复提示，由终端模块解析，旧现场为空。
+    pub panes: Vec<Json>,
     /// 正在看的标签在 `tabs` 中的下标（从 0 起）。
     pub active: usize,
     /// 面板是否展开。

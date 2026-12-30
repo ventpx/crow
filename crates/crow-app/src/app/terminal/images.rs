@@ -4,7 +4,7 @@
 //! 限制；滚出回滚缓冲、收到 `a=d` 或清屏时立即释放不再被引用的位图。缩小绘制时惰性生成的
 //! 缩略图（[`TermImage::scaled`]）计入同一上限。
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 use crow_preview::image::Pixels;
@@ -34,7 +34,13 @@ pub(crate) struct TermImage {
 impl TermImage {
     /// 返回适配物理像素尺寸 `(phys_w, phys_h)` 的位图：两边都不大于原图时按面积平均缓存一份，
     /// 缓存不会大于原图。
-    pub(crate) fn blit_scaled(&self, phys_w: u32, phys_h: u32, draw: impl FnOnce(&Pixels)) {
+    pub(crate) fn blit_scaled(
+        &self,
+        tab: &TermImages,
+        phys_w: u32,
+        phys_h: u32,
+        draw: impl FnOnce(&Pixels),
+    ) {
         let (w, h) = (self.pixels.width, self.pixels.height);
         if phys_w <= w && phys_h <= h && (phys_w, phys_h) != (w, h) {
             let mut slot = self.scaled.borrow_mut();
@@ -42,7 +48,15 @@ impl TermImage {
                 .as_ref()
                 .is_some_and(|p| p.width == phys_w && p.height == phys_h);
             if !hit {
-                *slot = Some(crow_preview::image::resize(&self.pixels, phys_w, phys_h));
+                if let Some(old) = slot.take() {
+                    tab.scaled_bytes
+                        .set(tab.scaled_bytes.get() - old.rgba.len());
+                }
+                let bytes = phys_w.max(1) as usize * phys_h.max(1) as usize * 4;
+                if tab.bytes + tab.scaled_bytes.get() + bytes <= MAX_TAB_IMAGE_BYTES {
+                    *slot = Some(crow_preview::image::resize(&self.pixels, phys_w, phys_h));
+                    tab.scaled_bytes.set(tab.scaled_bytes.get() + bytes);
+                }
             }
             if let Some(cached) = slot.as_ref() {
                 draw(cached);
@@ -52,11 +66,11 @@ impl TermImage {
         draw(&self.pixels);
     }
 
-    /// 释放缩略图缓存并返回释放的字节数。
-    fn drop_scaled(&self) -> usize {
-        let freed = self.scaled.borrow().as_ref().map_or(0, |p| p.rgba.len());
-        *self.scaled.borrow_mut() = None;
-        freed
+    /// 删除或替换原图时同步归还缩略图额度。
+    fn drop_scaled(&self, total: &Cell<usize>) {
+        if let Some(old) = self.scaled.take() {
+            total.set(total.get() - old.rgba.len());
+        }
     }
 }
 
@@ -65,8 +79,9 @@ impl TermImage {
 pub(crate) struct TermImages {
     images: HashMap<u32, TermImage>,
     placements: Vec<ImagePlacement>,
-    /// `images` 中所有位图占用的字节总数。
+    /// 原图与绘制时生成的缩略图分别计量，共用同一额度。
     bytes: usize,
+    scaled_bytes: Cell<usize>,
     clock: u64,
 }
 
@@ -74,6 +89,19 @@ impl TermImages {
     /// 当前是否没有任何放置（无图片时绘制路径直接跳过）。
     pub(crate) fn is_empty(&self) -> bool {
         self.placements.is_empty()
+    }
+
+    pub(crate) fn has_scaled(&self) -> bool {
+        self.scaled_bytes.get() != 0
+    }
+
+    pub(crate) fn release_scaled(&self) {
+        if !self.has_scaled() {
+            return;
+        }
+        for image in self.images.values() {
+            image.drop_scaled(&self.scaled_bytes);
+        }
     }
 
     /// 处理一条来自 `crow-pty` 的图形协议事件。
@@ -149,6 +177,7 @@ impl TermImages {
             },
         ) {
             self.bytes = self.bytes.saturating_sub(old.pixels.rgba.len());
+            old.drop_scaled(&self.scaled_bytes);
         }
         self.bytes = self.bytes.saturating_add(added);
         self.evict_lru(id);
@@ -262,6 +291,7 @@ impl TermImages {
                 && let Some(removed) = self.images.remove(&id)
             {
                 self.bytes = self.bytes.saturating_sub(removed.pixels.rgba.len());
+                removed.drop_scaled(&self.scaled_bytes);
             }
         }
     }
@@ -278,14 +308,13 @@ impl TermImages {
             };
             if let Some(removed) = self.images.remove(&oldest_id) {
                 self.bytes = self.bytes.saturating_sub(removed.pixels.rgba.len());
+                removed.drop_scaled(&self.scaled_bytes);
                 self.placements.retain(|p| p.image_id != oldest_id);
             }
         }
         // 仍然超限时，释放所有图片的缩略图缓存（不影响原图显示，下次绘制时按需重建）。
-        if self.bytes > MAX_TAB_IMAGE_BYTES {
-            for img in self.images.values() {
-                img.drop_scaled();
-            }
+        if self.bytes + self.scaled_bytes.get() > MAX_TAB_IMAGE_BYTES {
+            self.release_scaled();
         }
     }
 
@@ -298,6 +327,7 @@ impl TermImages {
             let keep = live.contains(id);
             if !keep {
                 self.bytes = self.bytes.saturating_sub(img.pixels.rgba.len());
+                img.drop_scaled(&self.scaled_bytes);
             }
             keep
         });
@@ -379,4 +409,54 @@ fn shrink_if_needed(pixels: Pixels) -> Pixels {
     let w = (f64::from(pixels.width) * scale).round().max(1.0) as u32;
     let h = (f64::from(pixels.height) * scale).round().max(1.0) as u32;
     crow_preview::image::resize(&pixels, w, h)
+}
+
+#[cfg(test)]
+#[test]
+fn reclaim_keeps_original_terminal_images_and_rebuilds_scaled_pixels() {
+    let mut images = TermImages::default();
+    images.insert_image(
+        1,
+        Pixels {
+            width: 4,
+            height: 4,
+            rgba: vec![255; 64],
+        },
+        (4, 4),
+    );
+    let draw = || images.images[&1].blit_scaled(&images, 2, 2, |p| assert_eq!(p.rgba, [255; 16]));
+    draw();
+    assert!(images.has_scaled());
+    images.release_scaled();
+    assert!(!images.has_scaled());
+    assert_eq!(images.bytes, 64);
+    draw();
+    assert!(images.has_scaled());
+}
+
+#[cfg(test)]
+#[test]
+fn thumbnail_budget_is_shared_with_originals_and_refunded_on_removal() {
+    let mut images = TermImages::default();
+    let image = || Pixels {
+        width: 4,
+        height: 4,
+        rgba: vec![255; 64],
+    };
+    images.insert_image(1, image(), (4, 4));
+    images.images[&1].blit_scaled(&images, 2, 2, |_| {});
+    assert_eq!(images.scaled_bytes.get(), 16);
+    images.images[&1].blit_scaled(&images, 3, 3, |_| {});
+    assert_eq!(images.scaled_bytes.get(), 36);
+    images.insert_image(1, image(), (4, 4));
+    assert!(!images.has_scaled());
+    images.images[&1].blit_scaled(&images, 2, 2, |_| {});
+    images.prune_ids(&[1]);
+    assert_eq!((images.bytes, images.scaled_bytes.get()), (0, 0));
+
+    images.insert_image(2, image(), (4, 4));
+    // Simulate other resident images filling the tab without allocating 16 MiB.
+    images.bytes = MAX_TAB_IMAGE_BYTES;
+    images.images[&2].blit_scaled(&images, 2, 2, |p| assert_eq!(p.width, 4));
+    assert!(!images.has_scaled());
 }

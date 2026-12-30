@@ -37,6 +37,19 @@ pub(super) struct Uploads {
 }
 
 impl Uploads {
+    // Keep common text frames warm without holding three peak-sized buffers
+    // and their CPU staging copy after a large preview or terminal redraw.
+    pub fn trim_idle(&mut self) {
+        const KEEP: u64 = 1 << 20;
+        for slot in &mut self.slots {
+            if slot.as_ref().is_some_and(|buffer| buffer.size() > KEEP) {
+                *slot = None;
+            }
+        }
+        self.bytes.retain(|chunk| chunk.capacity() as u64 <= KEEP);
+        self.used = 0;
+    }
+
     pub fn begin(&mut self, limits: &wgpu::Limits) {
         self.used = 1;
         self.limit = limits.max_buffer_size.try_into().unwrap_or(usize::MAX);
@@ -148,4 +161,21 @@ impl Uploads {
         }
         buffers
     }
+}
+
+#[cfg(test)]
+#[test]
+fn idle_trim_drops_oversized_staging_and_allows_reuse() {
+    let mut uploads = Uploads::default();
+    let limits = wgpu::Limits::default();
+    uploads.begin(&limits);
+    uploads.push(&[], 2 << 20);
+    uploads.trim_idle();
+    assert!(uploads.bytes.is_empty());
+    uploads.begin(&limits);
+    uploads.push(&[1; 16], 16);
+    assert_eq!(uploads.bytes(), 16);
+    let capacity = uploads.bytes[0].capacity();
+    uploads.trim_idle();
+    assert_eq!(uploads.bytes[0].capacity(), capacity);
 }

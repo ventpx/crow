@@ -150,7 +150,7 @@ pub(super) fn blank_app(dark: bool) -> App {
 /// # Panics
 ///
 /// 无法创建离屏渲染器时 panic。
-fn offscreen(app: &App, size: (f32, f32), scale: f32) -> Renderer {
+pub(super) fn offscreen(app: &App, size: (f32, f32), scale: f32) -> Renderer {
     let (w, h) = size;
     let mut renderer = Renderer::offscreen(w, h, scale, app.palette.frame_bg).unwrap();
     renderer.set_font_system(app.frame.fonts.clone());
@@ -322,7 +322,7 @@ fn shoot(app: &mut App, name: &str) {
 ///
 /// 供平时运行的测试顺带留图。整窗截图未压缩，调试构建下写一张约需 1 秒（本机实测），没有要求
 /// 时只绘制。
-fn shoot_if_asked(app: &mut App, name: &str) {
+pub(super) fn shoot_if_asked(app: &mut App, name: &str) {
     if std::env::var_os("CROW_SNAPSHOT_DIR").is_some() {
         shoot(app, name);
     } else {

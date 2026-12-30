@@ -224,6 +224,11 @@ impl App {
     fn has_reclaimable_preview_bitmaps(&self) -> bool {
         self.preview.has_reclaimable_bitmaps()
             || self
+                .terminal
+                .all_tabs()
+                .flat_map(|tab| tab.panes())
+                .any(|pane| pane.images.has_scaled())
+            || self
                 .parked_previews()
                 .any(crate::app::preview::PanePreview::has_reclaimable_bitmaps)
     }
@@ -256,6 +261,9 @@ impl App {
         }
         self.window.unseen_reclaim = UnseenReclaim::Reclaimed;
         self.preview.release_bitmaps();
+        for pane in self.terminal.all_tabs().flat_map(|tab| tab.panes()) {
+            pane.images.release_scaled();
+        }
         for preview in self.parked_previews_mut() {
             preview.release_bitmaps();
         }

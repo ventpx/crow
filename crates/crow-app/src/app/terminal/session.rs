@@ -1,7 +1,8 @@
 //! 终端现场：保存工作目录、标签位置、面板状态和最近输出的文件名，恢复时重新启动 shell。
 
+use super::split_layout::PaneLayout;
 use super::*;
-use crow_config::{Session, TerminalEditor};
+use crow_config::{Json, Session, TerminalEditor};
 use crow_editor::DocumentId;
 
 /// 现场里的一个 shell：工作目录、名字、从菜单选的 shell 和保存最近输出的文件名（空的是没有）。
@@ -11,6 +12,7 @@ struct SavedShell {
     name: String,
     shell: Option<String>,
     output: String,
+    pane: Json,
 }
 
 impl App {
@@ -20,24 +22,24 @@ impl App {
         slots: &[(DocumentId, usize)],
     ) -> Option<TerminalSession> {
         let t = &self.terminal;
-        // 临时命令的标签不恢复；拆分出的终端各记成一个标签。还没建出来的（面板保存时恢复的）
-        // 也算，放进各自要去的那一栏。
+        // 保留扁平的 shell 顺序，旧版本仍能读取每个目录和输出。
         let mut columns: Vec<Vec<SavedShell>> = vec![Vec::new(); t.group_count()];
         let mut active = None;
         let focused = t.tab().map(|tab| tab.id);
         for (at, column) in columns.iter_mut().enumerate() {
-            let shells = (t.group_tabs(at).iter().flat_map(|tab| tab.split_order()))
-                .filter(|tab| tab.run.is_none());
-            for tab in shells {
-                if Some(tab.id) == focused {
-                    active = Some((at, column.len()));
+            for root in t.group_tabs(at) {
+                for (tab, pane) in saved_panes(root) {
+                    if Some(tab.id) == focused {
+                        active = Some((at, column.len()));
+                    }
+                    column.push(SavedShell {
+                        cwd: bytes_path(&tab.cwd),
+                        name: tab.name.clone(),
+                        shell: tab.shell.clone(),
+                        output: tab.output.clone().unwrap_or_default(),
+                        pane,
+                    });
                 }
-                column.push(SavedShell {
-                    cwd: bytes_path(&tab.cwd),
-                    name: tab.name.clone(),
-                    shell: tab.shell.clone(),
-                    output: tab.output.clone().unwrap_or_default(),
-                });
             }
         }
         for (i, cwd) in t.want.iter().enumerate() {
@@ -45,6 +47,7 @@ impl App {
             if let Some(column) = columns.get_mut(at) {
                 column.push(SavedShell {
                     cwd: bytes_path(cwd),
+                    pane: t.want_panes.get(i).cloned().unwrap_or(Json::Null),
                     name: t.want_names.get(i).cloned().unwrap_or_default(),
                     shell: t.want_shells.get(i).cloned().flatten(),
                     output: t.want_outputs.get(i).cloned().unwrap_or_default(),
@@ -108,6 +111,11 @@ impl App {
                 .filter(|_| saving)
                 .map(|s| s.output.clone())
                 .collect(),
+            panes: if all.iter().any(|s| s.pane != Json::Null) {
+                all.iter().map(|s| s.pane.clone()).collect()
+            } else {
+                Vec::new()
+            },
             open: t.primary.open,
             other_open: t.other.open && groups.iter().any(|g| g.other_dock),
             maximized: t.primary.maximized,
@@ -203,6 +211,7 @@ impl App {
             .collect();
         t.want = dirs.iter().map(|p| os_bytes(p.as_os_str())).collect();
         t.want_names.clone_from(&session.names);
+        t.want_panes = session.panes.iter().take(dirs.len()).cloned().collect();
         t.want_outputs.clone_from(&session.outputs);
         // 远端目录的 shell 是那台主机上的路径，无法在本机检查；建标签时按那台主机上检测到的
         // shell 确认。
@@ -292,6 +301,193 @@ impl App {
             self.terminal.other.motion = None;
         }
     }
+}
+
+// 只保存白名单命令和明确给出的会话编号，绝不回放原命令行或提示词。
+fn resume_command(command: &str) -> Option<String> {
+    let mut words = command.split_whitespace();
+    let program = words
+        .next()?
+        .rsplit(['/', '\\'])
+        .next()?
+        .to_ascii_lowercase();
+    let name = program
+        .strip_suffix(".exe")
+        .or_else(|| program.strip_suffix(".cmd"))
+        .unwrap_or(&program);
+    let args: Vec<_> = words.collect();
+    let (fallback, prefix, id) = match name {
+        "codex" => {
+            if matches!(
+                args.first(),
+                Some(&("exec" | "e" | "review" | "app-server" | "mcp-server"))
+            ) {
+                return None;
+            }
+            (
+                "codex resume",
+                "codex resume",
+                args.windows(2).find(|p| p[0] == "resume").map(|p| p[1]),
+            )
+        }
+        "claude" | "agy" => {
+            if args
+                .iter()
+                .any(|w| matches!(*w, "-p" | "--print" | "--hub"))
+            {
+                return None;
+            }
+            let (fallback, prefix, flag) = if name == "claude" {
+                ("claude --resume", "claude --resume", "--resume")
+            } else {
+                ("agy --continue", "agy --conversation", "--conversation")
+            };
+            let id = args
+                .windows(2)
+                .find(|p| {
+                    p[0] == flag || p[0] == "-r" || name == "claude" && p[0] == "--session-id"
+                })
+                .map(|p| p[1]);
+            (fallback, prefix, id)
+        }
+        _ => return None,
+    };
+    let id = id.map(|s| s.trim_matches(['"', '\''])).filter(|s| {
+        s.len() == 36
+            && s.bytes().enumerate().all(|(i, b)| {
+                if matches!(i, 8 | 13 | 18 | 23) {
+                    b == b'-'
+                } else {
+                    b.is_ascii_hexdigit()
+                }
+            })
+    });
+    Some(id.map_or_else(|| fallback.to_owned(), |id| format!("{prefix} {id}")))
+}
+
+pub(super) fn resume_input(pane: &Json) -> Option<Vec<u8>> {
+    let saved = pane.as_object()?.get("resume")?.as_str()?;
+    // 状态文件也可能被改写；只允许重新生成的规范形式，不附加回车。
+    (resume_command(saved)? == saved).then(|| saved.as_bytes().to_vec())
+}
+
+fn layout_json(layout: &PaneLayout) -> Json {
+    match layout {
+        PaneLayout::Pane(_) => Json::Null,
+        PaneLayout::Split { axis, children } => {
+            let axis = match axis {
+                None => "auto",
+                Some(Axis::Row) => "row",
+                Some(Axis::Column) => "column",
+            };
+            let children = children.iter().map(|(share, node)| {
+                Json::Array(vec![Json::Number(*share as f64), layout_json(node)])
+            });
+            Json::object([
+                ("axis", Json::String(axis.into())),
+                ("children", Json::Array(children.collect())),
+            ])
+        }
+    }
+}
+
+fn read_layout(value: &Json, ids: &mut impl Iterator<Item = u16>) -> Option<PaneLayout> {
+    if *value == Json::Null {
+        return Some(PaneLayout::Pane(ids.next()?));
+    }
+    let obj = value.as_object()?;
+    let axis = match obj.get("axis")?.as_str()? {
+        "auto" => None,
+        "row" => Some(Axis::Row),
+        "column" => Some(Axis::Column),
+        _ => return None,
+    };
+    let children = obj.get("children")?.as_array()?;
+    if children.len() < 2 {
+        return None;
+    }
+    let children = children
+        .iter()
+        .map(|v| {
+            let [weight, node] = v.as_array()? else {
+                return None;
+            };
+            let share = weight.as_number()? as f32;
+            if !share.is_finite() || share <= 0.0 {
+                return None;
+            }
+            Some((share, read_layout(node, ids)?))
+        })
+        .collect::<Option<_>>()?;
+    Some(PaneLayout::Split { axis, children })
+}
+
+pub(super) fn saved_panes(root: &TermTab) -> Vec<(&TermTab, Json)> {
+    let mut panes = root.split_order();
+    let mut layout = root.split.as_ref().map(|s| s.layout.clone());
+    panes.retain(|tab| {
+        if tab.run.is_some() {
+            if let Some(tree) = &mut layout {
+                tree.remove(tab.id);
+            }
+            return false;
+        }
+        true
+    });
+    let focus = panes.iter().position(|tab| tab.id == root.id).unwrap_or(0);
+    let split = panes.len() > 1;
+    panes
+        .into_iter()
+        .enumerate()
+        .map(|(i, tab)| {
+            let mut fields = Vec::new();
+            if split && i == 0 {
+                fields.push(("layout", layout_json(layout.as_ref().unwrap())));
+                fields.push(("focus", Json::Number(focus as f64)));
+            } else if split {
+                fields.push(("child", Json::Bool(true)));
+            }
+            if tab.ended.is_none()
+                && let Some(command) = tab.busy().and_then(resume_command)
+            {
+                fields.push(("resume", Json::String(command)));
+            }
+            (
+                tab,
+                if fields.is_empty() {
+                    Json::Null
+                } else {
+                    Json::object(fields)
+                },
+            )
+        })
+        .collect()
+}
+
+pub(super) fn is_child(value: &Json) -> bool {
+    value
+        .as_object()
+        .and_then(|v| v.get("child"))
+        .and_then(Json::as_bool)
+        == Some(true)
+}
+
+/// 所有 shell 都已分配新编号，再按叶子顺序组装。损坏的布局退回独立标签。
+pub(super) fn join_panes(panes: &mut Vec<TermTab>, first: &Json) -> Option<TermTab> {
+    let obj = first.as_object()?;
+    let mut ids = panes.iter().map(|tab| tab.id);
+    let layout = read_layout(obj.get("layout")?, &mut ids)?;
+    if ids.next().is_some() || panes.len() < 2 {
+        return None;
+    }
+    let at = (obj.get("focus")?.as_number()? as usize).min(panes.len() - 1);
+    let mut root = panes.remove(at);
+    root.split = Some(Box::new(TermSplit {
+        others: std::mem::take(panes),
+        at,
+        layout,
+    }));
+    Some(root)
 }
 
 #[cfg(test)]

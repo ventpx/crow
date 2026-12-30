@@ -374,7 +374,97 @@ fn fast_scroll_accelerates_terminal_history_and_cli_input() {
 }
 
 #[test]
-fn split_terminal_titles_resize_in_place_without_reopening_the_tab() {
+fn split_strip_label_tracks_pane_order_count_and_focus() {
+    let (mut app, dir, _) = terminal_app("terminal-split-label");
+    let size = app.terminal_size();
+    let tab = &mut app.terminal.tabs[0];
+    tab.name = "api".into();
+    assert_eq!(tab.strip_label(), "api");
+    tab.insert_pane(TermTab::new(2, size), None);
+    tab.name = "api".into();
+    assert_eq!(tab.strip_label(), "api");
+    tab.name = "web".into();
+    assert_eq!(tab.strip_label(), "api · web");
+    tab.rotate_pane(0);
+    assert_eq!(tab.strip_label(), "api · web");
+    tab.rotate_pane(1);
+    tab.insert_pane(TermTab::new(3, size), None);
+    tab.name = "Git".into();
+    let title = tab.strip_label().into_owned();
+    assert_eq!(title, crow_i18n::t!("terminal-tab-default-name"));
+    shoot_if_asked(&mut app, "terminal-split-label");
+    app.terminal.tabs[0].rotate_pane(0);
+    assert_eq!(app.terminal.tabs[0].strip_label(), title);
+    for id in 4..=5 {
+        app.terminal.tabs[0].insert_pane(TermTab::new(id, size), None);
+    }
+    app.terminal.tabs[0].name = "shell".into();
+    assert_eq!(app.terminal.tabs[0].strip_label(), title);
+    shoot_if_asked(&mut app, "terminal-split-grid");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn terminal_map_previews_nested_panes_and_selects_by_id() {
+    use crate::app::terminal::HeaderHit;
+    let (mut app, dir, _) = terminal_app("terminal-map");
+    let size = app.terminal_size();
+    let tab = &mut app.terminal.tabs[0];
+    tab.name = "Claude".into();
+    tab.insert_pane(TermTab::new(2, size), Some(Axis::Row));
+    tab.name = "Codex".into();
+    tab.unseen = Some(true);
+    tab.insert_pane(TermTab::new(3, size), Some(Axis::Column));
+    tab.name = "Git".into();
+    paint(&mut app);
+    let header = app.hits.terminal_groups[0]
+        .iter()
+        .find(|(_, hit)| *hit == HeaderHit::Tab(0))
+        .unwrap()
+        .0;
+    app.on_mouse_move(header.x + 14.0, header.y + 12.0);
+    assert!(matches!(app.pointer.hover, Hover::TerminalMap(0, 0)));
+    paint(&mut app);
+    assert!(app.hits.terminal_map.is_none());
+    app.overlays.tooltip.since =
+        Some(std::time::Instant::now() - std::time::Duration::from_secs(1));
+    shoot_if_asked(&mut app, "terminal-map");
+    app.set_theme(winit::window::Theme::Dark);
+    shoot_if_asked(&mut app, "terminal-map-dark");
+    let (_, cells) = app.hits.terminal_map.as_ref().unwrap();
+    assert_eq!(cells.len(), 3);
+    let (left, top, bottom) = (cells[0].0, cells[1].0, cells[2].0);
+    assert!(left.right() <= top.x && top.bottom() <= bottom.y && top.x == bottom.x);
+    let point = (top.x + 10.0, top.y + 10.0);
+    app.on_mouse_move(point.0, point.1);
+    paint(&mut app);
+    assert!(app.hits.terminal_map.is_some());
+    click(&mut app, point);
+    assert_eq!(app.terminal.tabs[0].id, 2);
+    paint(&mut app);
+    assert!(app.hits.terminal_map.is_none());
+    app.config.terminal_vertical_tabs = Some(true);
+    app.relayout();
+    paint(&mut app);
+    let row = app.hits.terminal_groups[0]
+        .iter()
+        .find(|(_, hit)| *hit == HeaderHit::Tab(0))
+        .unwrap()
+        .0;
+    app.on_mouse_move(row.x + 14.0, row.y + row.h / 2.0);
+    assert!(matches!(app.pointer.hover, Hover::TerminalMap(0, 0)));
+    app.overlays.tooltip.since =
+        Some(std::time::Instant::now() - std::time::Duration::from_secs(1));
+    shoot_if_asked(&mut app, "terminal-map-vertical");
+    assert!(app.hits.terminal_map.is_some());
+    app.on_mouse_move(30.0, 30.0);
+    paint(&mut app);
+    assert!(app.hits.terminal_map.is_none());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn split_terminal_titles_stay_in_place_without_reopening_the_tab() {
     use crate::app::terminal::HeaderHit;
     use std::time::Duration;
 
@@ -415,7 +505,11 @@ fn split_terminal_titles_resize_in_place_without_reopening_the_tab() {
     assert_eq!(app.terminal.tabs[0].id, 3);
     let middle = header(&app, 0);
     assert_eq!(middle.x, original.x);
-    assert!(original.w < middle.w && middle.w < wide_width);
+    assert_eq!(original, middle);
+    assert_eq!(wide_width, middle.w);
+    let (old, changed, t) = app.terminal.strip.pane_transition(3).unwrap();
+    assert_eq!(old, 2);
+    assert!(!changed && t > 0.0 && t < 1.0);
     assert_eq!(
         header(&app, 1).x - middle.right(),
         next.x - original.right()

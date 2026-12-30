@@ -39,9 +39,6 @@ use windows_sys::Win32::System::Threading::{
 use crow_pty::protocol::{RAW_CMD_TAIL, Size};
 
 /// 进程号（Windows 上即进程 ID）。
-///
-/// Windows 上没有前台进程组，[`Pty::foreground`] 总是返回 `None`；该类型只用于与其他平台的
-/// 实现保持相同的签名。
 pub type Pid = u32;
 
 /// 找不到 PowerShell 时启动的 shell（`cmd.exe`）。
@@ -314,9 +311,73 @@ impl Pty {
         0
     }
 
-    /// 返回前台程序：Windows 上不查询，总是 `None`，标签名跟随标题。
+    /// ConPTY 没有前台进程组。仅识别本终端作业内可恢复的 CLI，退出后清除旧进程名。
     pub fn foreground(&self) -> Option<(Pid, String)> {
-        None
+        use windows_sys::Win32::System::JobObjects::{
+            JobObjectBasicProcessIdList, QueryInformationJobObject,
+        };
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+        };
+
+        // JOBOBJECT_BASIC_PROCESS_ID_LIST 的尾部是变长的 ULONG_PTR 数组。
+        #[repr(C)]
+        struct Processes {
+            assigned: u32,
+            count: u32,
+            ids: [usize; 128],
+        }
+        let mut list = Processes {
+            assigned: 0,
+            count: 0,
+            ids: [0; 128],
+        };
+        let idle = (self.session(), String::new());
+        // SAFETY: 作业句柄由 Pty 持有，缓冲区大小和对齐与上述结构一致。
+        if unsafe {
+            QueryInformationJobObject(
+                self.job.as_raw_handle() as HANDLE,
+                JobObjectBasicProcessIdList,
+                (&raw mut list).cast(),
+                std::mem::size_of::<Processes>() as u32,
+                std::ptr::null_mut(),
+            )
+        } == 0
+        {
+            return Some(idle);
+        }
+        for &pid in &list.ids[..list.count as usize] {
+            // SAFETY: 只查询映像路径，成功返回的句柄交给 OwnedHandle 关闭。
+            let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid as u32) };
+            if handle.is_null() {
+                continue;
+            }
+            // SAFETY: OpenProcess 成功后本地独占句柄。
+            let process = unsafe { OwnedHandle::from_raw_handle(handle) };
+            let mut path = [0u16; 1024];
+            let mut len = path.len() as u32;
+            // SAFETY: len 是可写缓冲区中的 UTF-16 单元数，句柄在调用期间有效。
+            if unsafe {
+                QueryFullProcessImageNameW(
+                    process.as_raw_handle() as HANDLE,
+                    0,
+                    path.as_mut_ptr(),
+                    &mut len,
+                )
+            } == 0
+            {
+                continue;
+            }
+            let path = String::from_utf16_lossy(&path[..len as usize]);
+            if let Some(name) = Path::new(&path).file_stem().and_then(|s| s.to_str())
+                && ["codex", "claude", "agy"]
+                    .iter()
+                    .any(|cli| name.eq_ignore_ascii_case(cli))
+            {
+                return Some((pid as u32, name.to_ascii_lowercase()));
+            }
+        }
+        Some(idle)
     }
 }
 

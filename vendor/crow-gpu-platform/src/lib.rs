@@ -120,17 +120,12 @@ impl Presenter {
             .map_err(InitError::Surface)?;
         #[cfg(target_os = "macos")]
         macos::tag_srgb(&window).ok_or(InitError::ColorSpace)?;
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            force_fallback_adapter: false,
-            compatible_surface: Some(&surface),
-        }))
-        .map_err(InitError::Adapter)?;
+        let Gpu {
+            adapter,
+            device,
+            queue,
+        } = gpu(Some((&instance, &surface)))?;
         let info = adapter.get_info();
-        if info.device_type == wgpu::DeviceType::Cpu {
-            return Err(InitError::SoftwareAdapter(info));
-        }
-
         let capabilities = surface.get_capabilities(&adapter);
         let surface_format = color_format(&capabilities.formats).ok_or(InitError::SurfaceFormat)?;
         let format = surface_format.remove_srgb_suffix();
@@ -145,23 +140,6 @@ impl Presenter {
                 .first()
                 .ok_or(InitError::SurfaceFormat)?
         };
-        let timestamp_features =
-            wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
-        let required_features = if !cfg!(target_os = "macos")
-            && std::env::var_os("CROW_GPU_TIMING").is_some()
-            && adapter.features().contains(timestamp_features)
-        {
-            timestamp_features
-        } else {
-            wgpu::Features::empty()
-        };
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("crow desktop GPU"),
-            required_limits: rendering_limits(adapter.limits()),
-            required_features,
-            ..Default::default()
-        }))
-        .map_err(InitError::Device)?;
         // On Metal, two drawables leave at most one submitted frame waiting for
         // display. The event loop remains available while we wait for the next one.
         let latency = if cfg!(target_os = "macos") { 1 } else { 2 };
@@ -377,9 +355,15 @@ fn gpu_instance() -> wgpu::Instance {
     // FXC fails to compile the dynamic loops in both the compositor and SVG shaders.
     #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
     {
-        let mut options = wgpu::InstanceDescriptor::default();
-        options.backend_options.dx12.shader_compiler = wgpu::Dx12Compiler::StaticDxc;
-        wgpu::Instance::new(&options)
+        // Surface and adapter handles must belong to the same instance.
+        static INSTANCE: std::sync::OnceLock<wgpu::Instance> = std::sync::OnceLock::new();
+        INSTANCE
+            .get_or_init(|| {
+                let mut options = wgpu::InstanceDescriptor::default();
+                options.backend_options.dx12.shader_compiler = wgpu::Dx12Compiler::StaticDxc;
+                wgpu::Instance::new(&options)
+            })
+            .clone()
     }
     #[cfg(not(all(target_os = "windows", target_arch = "x86_64")))]
     wgpu::Instance::default()
@@ -399,31 +383,87 @@ fn color_format(formats: &[wgpu::TextureFormat]) -> Option<wgpu::TextureFormat> 
 ///
 /// Returns an error when a physical device is unavailable.
 pub fn offscreen_device() -> Result<(wgpu::Device, wgpu::Queue), InitError> {
-    static DEVICE: std::sync::Mutex<Option<(wgpu::Device, wgpu::Queue)>> =
-        std::sync::Mutex::new(None);
-    let mut shared = DEVICE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(pair) = &*shared {
-        return Ok(pair.clone());
-    }
-    let pair = create_offscreen_device()?;
-    *shared = Some(pair.clone());
-    Ok(pair)
+    let gpu = gpu(None)?;
+    Ok((gpu.device, gpu.queue))
 }
 
-fn create_offscreen_device() -> Result<(wgpu::Device, wgpu::Queue), InitError> {
-    let instance = gpu_instance();
-    let adapter = pollster::block_on(instance.request_adapter(&Default::default()))
-        .map_err(InitError::Adapter)?;
+#[derive(Clone)]
+struct Gpu {
+    adapter: wgpu::Adapter,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+}
+
+// DX12 allocates descriptor and resource heaps per device. Share them across
+// compatible windows and SVG workers, even when an icon is requested first.
+fn gpu(window: Option<(&wgpu::Instance, &wgpu::Surface<'_>)>) -> Result<Gpu, InitError> {
+    const DX12: bool = cfg!(all(target_os = "windows", target_arch = "x86_64"));
+    static SHARED: std::sync::Mutex<Option<Gpu>> = std::sync::Mutex::new(None);
+    let mut shared =
+        (DX12 || window.is_none()).then(|| SHARED.lock().unwrap_or_else(|e| e.into_inner()));
+    if let Some(Some(gpu)) = shared.as_deref()
+        && window.is_none_or(|(_, surface)| {
+            gpu.adapter.get_info().device_type != wgpu::DeviceType::Cpu
+                && gpu.adapter.is_surface_supported(surface)
+        })
+    {
+        return Ok(gpu.clone());
+    }
+    let instance = window.map_or_else(gpu_instance, |(instance, _)| instance.clone());
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: if DX12 || window.is_some() {
+            wgpu::PowerPreference::HighPerformance
+        } else {
+            Default::default()
+        },
+        force_fallback_adapter: false,
+        compatible_surface: window.map(|(_, surface)| surface),
+    }))
+    .map_err(InitError::Adapter)?;
     let info = adapter.get_info();
-    if info.device_type == wgpu::DeviceType::Cpu && !cfg!(feature = "ci-software-adapter") {
+    if info.device_type == wgpu::DeviceType::Cpu
+        && (window.is_some() || !cfg!(feature = "ci-software-adapter"))
+    {
         return Err(InitError::SoftwareAdapter(info));
     }
-    pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-        label: Some("crow offscreen GPU"),
+    let timestamp_features =
+        wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
+    let required_features = if !cfg!(target_os = "macos")
+        && std::env::var_os("CROW_GPU_TIMING").is_some()
+        && adapter.features().contains(timestamp_features)
+    {
+        timestamp_features
+    } else {
+        wgpu::Features::empty()
+    };
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        label: Some(if window.is_some() {
+            "crow desktop GPU"
+        } else {
+            "crow offscreen GPU"
+        }),
         required_limits: rendering_limits(adapter.limits()),
+        required_features,
+        // Small DX12 heaps (8/4 MiB) do not limit individual large allocations.
+        memory_hints: if info.backend == wgpu::Backend::Dx12 {
+            wgpu::MemoryHints::MemoryUsage
+        } else {
+            Default::default()
+        },
         ..Default::default()
     }))
-    .map_err(InitError::Device)
+    .map_err(InitError::Device)?;
+    let gpu = Gpu {
+        adapter,
+        device,
+        queue,
+    };
+    if let Some(slot) = shared.as_deref_mut()
+        && slot.is_none()
+    {
+        *slot = Some(gpu.clone());
+    }
+    Ok(gpu)
 }
 
 fn rendering_limits(supported: wgpu::Limits) -> wgpu::Limits {

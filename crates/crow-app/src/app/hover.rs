@@ -107,6 +107,8 @@ pub enum Hover {
     Combined(git::combined::CombinedHit),
     /// 终端面板标签栏上的标签、关闭按钮、「+」和位置按钮。
     TerminalHeader(terminal::HeaderHit),
+    /// 分屏图标及其预览（栏、标签）。
+    TerminalMap(usize, usize),
     /// 终端中命令块的色带与吸顶的命令行。
     TerminalBlock(terminal::BlockHit),
     Placeholder(PlaceholderAction),
@@ -176,6 +178,7 @@ impl Hover {
         matches!(
             self,
             Hover::TreeTool(_)
+                | Hover::TerminalMap(..)
                 | Hover::TerminalHeader(
                     terminal::HeaderHit::Position
                         | terminal::HeaderHit::SearchDialog

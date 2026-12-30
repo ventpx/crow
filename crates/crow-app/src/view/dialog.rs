@@ -482,6 +482,33 @@ fn draw_branch_list(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout)
                         t!("git-cleanup-auto-trees"),
                         dialog.new_window,
                     );
+                    let (status, removed) = app.cleanup_status(&form.root);
+                    let y = row.bottom() + QUESTION_LINE_H + 6.0;
+                    frame.rect_clipped(Rect::new(row.x, y, row.w, 1.0), 0.0, p.border, card);
+                    let notes = [
+                        t!("git-cleanup-condition"),
+                        status.as_str(),
+                        removed.as_str(),
+                    ];
+                    for (i, note) in notes.into_iter().filter(|s| !s.is_empty()).enumerate() {
+                        let line = Rect::new(
+                            row.x,
+                            if i == 0 {
+                                row.bottom()
+                            } else {
+                                y + 5.0 + (i - 1) as f32 * QUESTION_LINE_H
+                            },
+                            row.w,
+                            QUESTION_LINE_H,
+                        );
+                        let label = ellipsize(frame, note, app.fonts.ui_small, line.w);
+                        let color = if i == 0 {
+                            p.text.mix(p.editor_bg, 0.22)
+                        } else {
+                            p.text
+                        };
+                        ui_text_small(frame, app, line.x, line, &label, color, card);
+                    }
                 }
                 _ => {}
             }

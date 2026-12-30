@@ -265,6 +265,8 @@ pub(crate) struct TerminalPanel {
     /// `want` 里各标签的名字（恢复现场、重新启动时带上用户起的名字），和 `want` 一一对应；
     /// 数量不足的部分视为没有名字。
     want_names: Vec<String>,
+    /// 与待恢复的 shell 一一对应，首个窗格携带布局树。
+    want_panes: Vec<crow_config::Json>,
     /// `want` 里各标签的 shell，和 `want` 一一对应；`None` 或数量不足的部分用默认 shell。
     pub want_shells: Vec<Option<String>>,
     /// `want` 里各标签上次保存最近输出的文件名（恢复现场时），和 `want` 一一对应：建标签时先
@@ -698,6 +700,7 @@ impl App {
         t.want_groups.clear();
         t.want.clear();
         t.want_names.clear();
+        t.want_panes.clear();
         t.want_shells.clear();
         t.want_outputs.clear();
         t.want_into.clear();
