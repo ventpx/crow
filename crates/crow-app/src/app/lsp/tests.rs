@@ -1,9 +1,10 @@
-//! 语言服务器会话管理中独立函数的测试。用到符号链接，只在 Unix 上编译。
+//! 语言服务器会话管理的测试。
 
 use super::receive::take_diagnostics;
 use super::*;
 
 /// 主目录是符号链接时同时给出链接写法和真实路径；不是链接时只有一种写法。
+#[cfg(unix)]
 #[test]
 fn home_spellings_include_the_real_path_of_a_linked_home() {
     let dir = std::env::temp_dir().join(format!("crow-lsp-home-spellings-{}", std::process::id()));
@@ -27,7 +28,7 @@ fn diagnostics_accept_server_monotonic_versions_and_reject_regressed_versions() 
     let index = editor.new_untitled();
     let id = editor.documents[index].id;
     let doc = editor.document_mut(id).unwrap();
-    doc.path = Some(PathBuf::from("/tmp/main.rs"));
+    doc.path = Some(std::env::temp_dir().join("main.rs"));
     doc.attach_lsp(
         1,
         crow_lsp::PositionEncoding::Utf16,
@@ -36,7 +37,7 @@ fn diagnostics_accept_server_monotonic_versions_and_reject_regressed_versions() 
     .unwrap();
     let revision = doc.revision;
 
-    let uri = "file:///tmp/main.rs".to_owned();
+    let uri = crow_editor::shell::lsp_uri(doc.path.as_deref().unwrap()).unwrap();
     let mut session = Session::default();
     session.documents.insert(
         id,
@@ -64,6 +65,62 @@ fn diagnostics_accept_server_monotonic_versions_and_reject_regressed_versions() 
             version,
             items: Vec::new(),
         };
-        assert_eq!(take_diagnostics(&mut session, &mut editor, &diag), expected);
+        assert_eq!(
+            take_diagnostics(&mut session, &mut editor, id, &diag),
+            expected
+        );
     }
+    let stale = Diagnostics {
+        uri,
+        version: Some(3),
+        items: Vec::new(),
+    };
+    session.documents.get_mut(&id).unwrap().uri = "file:///tmp/renamed.rs".to_owned();
+    assert_eq!(
+        take_diagnostics(&mut session, &mut editor, id, &stale),
+        (None, false)
+    );
+    session.documents.clear();
+    assert_eq!(
+        take_diagnostics(&mut session, &mut editor, id, &stale),
+        (None, false)
+    );
+}
+
+#[test]
+fn background_diagnostics_refresh_only_when_the_contents_change() {
+    use super::hub::update_background_diagnostics as update;
+    let mut cache = HashMap::new();
+    let mut next = Diagnostics {
+        uri: "file:///project/lib.rs".into(),
+        version: Some(1),
+        items: vec![],
+    };
+    assert!(!update(&mut cache, next.clone()));
+    assert!(cache.is_empty());
+
+    let start = crow_lsp::Position {
+        line: 0,
+        character: 0,
+    };
+    next.items.push(crow_lsp::Diagnostic {
+        range: crow_lsp::Range { start, end: start },
+        severity: Some(crow_lsp::Severity::Warning),
+        message: "unused".into(),
+        source: None,
+        code: None,
+        tags: Default::default(),
+        data: None,
+    });
+    assert!(update(&mut cache, next.clone()));
+    next.version = Some(2);
+    assert!(!update(&mut cache, next.clone()));
+    assert_eq!(cache[&next.uri], next);
+    next.items[0].severity = Some(crow_lsp::Severity::Error);
+    assert!(update(&mut cache, next.clone()));
+    assert_eq!(cache[&next.uri], next);
+    next.items.clear();
+    assert!(update(&mut cache, next.clone()));
+    assert!(!update(&mut cache, next));
+    assert!(cache.is_empty());
 }

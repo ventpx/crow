@@ -63,9 +63,9 @@ impl App {
                         }
                     }
                 }
-                Delivery::Diagnostics(key, diagnostics) => {
+                Delivery::Diagnostics(key, id, diagnostics) => {
                     let session = self.lsp.sessions.entry(key.clone()).or_default();
-                    let (id, keep) = take_diagnostics(session, &mut self.editor, &diagnostics);
+                    let (id, keep) = take_diagnostics(session, &mut self.editor, id, &diagnostics);
                     if let Some(id) = id {
                         self.refresh_lsp_actions(id);
                         self.lsp.bump_diagnostics();
@@ -196,11 +196,16 @@ fn regressed(last: Option<i32>, version: Option<i32>) -> bool {
 pub(super) fn take_diagnostics(
     session: &mut Session,
     editor: &mut crow_editor::Editor,
+    id: DocumentId,
     diagnostics: &Diagnostics,
 ) -> (Option<DocumentId>, bool) {
-    let Some((&id, sent)) = (session.documents.iter_mut()).find(|(_, s)| s.uri == diagnostics.uri)
+    // 通知排队期间文档可能已关闭或更名，不把旧结果交给后来打开的文档。
+    let Some(sent) = session
+        .documents
+        .get_mut(&id)
+        .filter(|s| s.uri == diagnostics.uri)
     else {
-        return (None, true);
+        return (None, false);
     };
     if regressed(sent.diagnostic_version, diagnostics.version) {
         return (None, false);

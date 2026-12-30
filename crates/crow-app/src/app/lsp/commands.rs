@@ -425,12 +425,24 @@ impl App {
     ) -> (Vec<Problem>, usize) {
         let worst = usize::from(rank(worst));
         let mut counts = [0usize; 4];
-        self.visit_problems(&mut |severity, _| {
+        // 两次遍历共用文档索引，避免每个诊断文件都扫描所有标签。
+        let open: HashMap<_, _> = self
+            .editor
+            .documents
+            .iter()
+            .filter(|doc| doc.lsp_attached())
+            .map(|doc| (doc.id, doc))
+            .collect();
+        self.visit_problems(&open, &mut |severity, _| {
             let at = usize::from(rank(severity));
             if at <= worst {
                 counts[at] += 1;
             }
         });
+        let total = counts.iter().sum::<usize>();
+        if total == 0 || limit == 0 {
+            return (Vec::new(), total);
+        }
         let mut room = limit;
         let keep = counts.map(|count| {
             let take = count.min(room);
@@ -439,7 +451,7 @@ impl App {
         });
         let mut taken = [0usize; 4];
         let mut problems = Vec::with_capacity(keep.iter().sum());
-        self.visit_problems(&mut |severity, make| {
+        self.visit_problems(&open, &mut |severity, make| {
             let at = usize::from(rank(severity));
             if taken[at] < keep[at] {
                 taken[at] += 1;
@@ -448,7 +460,7 @@ impl App {
         });
         problems
             .sort_by(|a, b| (&a.path, a.offset, a.position).cmp(&(&b.path, b.offset, b.position)));
-        let hidden = counts.iter().sum::<usize>() - problems.len();
+        let hidden = total - problems.len();
         (problems, hidden)
     }
 
@@ -456,7 +468,7 @@ impl App {
     ///
     /// 本窗口关联的文档按当前文本定位，未在任何窗口中打开的文件按缓存的诊断列出；其他窗口关联的
     /// 文件不列出。
-    fn visit_problems(&self, visit: ProblemVisit<'_>) {
+    fn visit_problems(&self, open: &HashMap<DocumentId, &Document>, visit: ProblemVisit<'_>) {
         let mut listed = std::collections::HashSet::new();
         let hub = self.lsp_hub();
         let hub = hub.borrow();
@@ -466,23 +478,11 @@ impl App {
             if server.stopping || !hub.uses(key, owner) {
                 continue;
             }
-            let documents = self.lsp.sessions.get(key).map(|s| &s.documents);
             let source = hub.running_key(key).map(LspSource);
-            for diagnostics in server.diagnostics.values() {
-                // 其他窗口打开的文件按该窗口中的文本定位，由该窗口列出。
-                if hub
-                    .owner(key, &diagnostics.uri)
-                    .is_some_and(|(o, _)| o != owner)
+            for (id, diagnostics) in server.diagnostics_for(owner) {
+                if let Some(doc) = id.and_then(|id| open.get(&id))
+                    && let Some(path) = &doc.path
                 {
-                    continue;
-                }
-                // 已打开的文档按发送时的 URI 对应，不比较还原出的路径：路径的写法（符号链接、
-                // Windows 的 `\\?\` 前缀）可能与文档记录的不同。
-                let open = (documents.into_iter().flatten())
-                    .find(|(_, sent)| sent.uri == diagnostics.uri)
-                    .and_then(|(&id, _)| self.editor.document(id))
-                    .filter(|doc| doc.lsp_attached());
-                if let Some((doc, path)) = open.and_then(|doc| Some((doc, doc.path.clone()?))) {
                     // 文档的诊断已合并各服务器的结果，使用多个服务器的文档只列一次。
                     if !listed.insert(doc.id) {
                         continue;

@@ -748,6 +748,14 @@ impl App {
         let config = &self.config;
         let command = |probe: &Probe| config.lsp_command(probe.language, host);
         let folder = self.editor.root().map(PathBuf::from);
+        // 全量同步期间只更新文档内容，不增删或重排标签。
+        let by_id: HashMap<_, _> = self
+            .editor
+            .documents
+            .iter()
+            .enumerate()
+            .map(|(index, doc)| (doc.id, index))
+            .collect();
         let keys: Vec<_> = (hub.servers())
             .filter(|(_, server)| server.live() && server.caps.is_some())
             .map(|(key, server)| (key.clone(), server.wake, server.caps.clone()))
@@ -773,7 +781,11 @@ impl App {
             }
             let session = self.lsp.sessions.entry(key.clone()).or_default();
             let removed: Vec<_> = (session.documents)
-                .extract_if(|id, _| !self.editor.document(*id).is_some_and(belongs))
+                .extract_if(|id, _| {
+                    !by_id
+                        .get(id)
+                        .is_some_and(|&index| belongs(&self.editor.documents[index]))
+                })
                 .collect();
             for (id, sent) in removed {
                 detached.push(id);
@@ -785,8 +797,8 @@ impl App {
                     }
                 }
                 hub.close(&key, &sent.uri, owner);
-                if let Some(doc) = self.editor.document_mut(id) {
-                    doc.detach_lsp(sent.server);
+                if let Some(&index) = by_id.get(&id) {
+                    self.editor.documents[index].detach_lsp(sent.server);
                 }
             }
             for doc in self.editor.documents.iter_mut().filter(|doc| belongs(doc)) {
@@ -837,14 +849,12 @@ impl App {
                     // 不写入 `diagnostic_version`，确保 `didOpen` 后服务器重新推送的版本不会被拒。
                     if !doc.is_dirty()
                         && let Some(diagnostics) = cached
-                        && doc.set_lsp_diagnostics(
-                            sent.server,
-                            sent.revision,
-                            diagnostics.items.clone(),
-                        )
                     {
-                        sent.counts = counts(&diagnostics.items);
-                        hydrated = true;
+                        let found = counts(&diagnostics.items);
+                        if doc.set_lsp_diagnostics(sent.server, sent.revision, diagnostics.items) {
+                            sent.counts = found;
+                            hydrated = true;
+                        }
                     }
                     session.documents.insert(doc.id, sent);
                 }
@@ -1004,5 +1014,5 @@ pub enum Background {
     Semantic(semantic::SemanticResult),
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests;

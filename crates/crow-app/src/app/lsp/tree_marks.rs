@@ -112,13 +112,13 @@ impl App {
     /// 汇总当前窗口所有来源的诊断（LSP、配置、终端运行命令），按文件计数并向上冒泡最高严重级别。
     fn build_tree_marks(&self) -> (HashMap<PathBuf, DiagSummary>, HashMap<PathBuf, Severity>) {
         let mut files: HashMap<PathBuf, DiagSummary> = HashMap::new();
-        let mut open_paths: HashSet<PathBuf> = HashSet::new();
+        let mut open_paths = HashSet::new();
         let mut open_docs: HashSet<crate::app::DocumentId> = HashSet::new();
 
         // 1. 已打开文档：`doc.diagnostics(...)` 已合并该文档的全部 LSP、配置与命令诊断。
         for doc in self.editor.documents.iter().filter(|d| !d.is_pending()) {
             let Some(path) = &doc.path else { continue };
-            open_paths.insert(path.clone());
+            open_paths.insert(path.as_path());
             open_docs.insert(doc.id);
             record_all(
                 &mut files,
@@ -135,24 +135,14 @@ impl App {
             if server.caps.is_none() || server.stopping || !hub.uses(key, owner) {
                 continue;
             }
-            let documents = self.lsp.sessions.get(key).map(|s| &s.documents);
-            for diagnostics in server.diagnostics.values() {
-                if hub
-                    .owner(key, &diagnostics.uri)
-                    .is_some_and(|(o, _)| o != owner)
-                {
-                    continue;
-                }
-                let is_open = (documents.into_iter().flatten())
-                    .find(|(_, sent)| sent.uri == diagnostics.uri)
-                    .is_some_and(|(&id, _)| open_docs.contains(&id));
-                if is_open {
+            for (id, diagnostics) in server.diagnostics_for(owner) {
+                if id.is_some_and(|id| open_docs.contains(&id)) {
                     continue;
                 }
                 let Some(path) = crow_editor::shell::lsp_path(&key.root, &diagnostics.uri) else {
                     continue;
                 };
-                if !open_paths.contains(&path) {
+                if !open_paths.contains(path.as_path()) {
                     record_all(&mut files, &path, diagnostics.items.iter());
                 }
             }

@@ -92,7 +92,7 @@ pub(super) enum Delivery {
     /// 服务器开始关闭或已经退出：窗口解除文档关联，显式重启时保留对进程的选择。
     Detached { key: ServerKey, restart: bool },
     /// 本窗口文档的诊断。
-    Diagnostics(ServerKey, Diagnostics),
+    Diagnostics(ServerKey, DocumentId, Diagnostics),
     /// 本窗口文档中未启用的代码范围。
     InactiveRegions(ServerKey, DocumentId, InactiveRegions),
     /// 本窗口发起的请求的应答。
@@ -171,7 +171,42 @@ impl std::fmt::Debug for Hub {
     }
 }
 
+/// 未打开文件只缓存非空诊断。相同内容的重发无需通知各窗口重建问题列表。
+pub(super) fn update_background_diagnostics(
+    cache: &mut HashMap<String, Diagnostics>,
+    next: Diagnostics,
+) -> bool {
+    if next.items.is_empty() {
+        return cache.remove(&next.uri).is_some();
+    }
+    if let Some(previous) = cache.get_mut(&next.uri) {
+        if previous.items == next.items {
+            previous.version = next.version;
+            return false;
+        }
+        *previous = next;
+    } else {
+        cache.insert(next.uri.clone(), next);
+    }
+    true
+}
+
 impl Server {
+    /// 直接按协议 URI 查询归属，跳过其他窗口的文档。未打开文件没有文档编号。
+    pub(super) fn diagnostics_for(
+        &self,
+        owner: Owner,
+    ) -> impl Iterator<Item = (Option<DocumentId>, &Diagnostics)> {
+        self.diagnostics.values().filter_map(move |diagnostics| {
+            let id = match self.owners.get(&diagnostics.uri) {
+                Some(&(window, id)) if window == owner => Some(id),
+                Some(_) => return None,
+                None => None,
+            };
+            Some((id, diagnostics))
+        })
+    }
+
     pub(super) fn project_scope(&self) -> Option<&Path> {
         self.launch.project_scope.as_deref()
     }
@@ -859,15 +894,14 @@ impl Hub {
                 Event::TsserverRequest(request) if !server.stopping => asked.push(request),
                 Event::Diagnostics(diagnostics) if !server.stopping => {
                     match server.owners.get(&diagnostics.uri) {
-                        Some(&(owner, _)) => {
-                            mail.push((owner, Delivery::Diagnostics(key.clone(), diagnostics)));
+                        Some(&(owner, id)) => {
+                            mail.push((owner, Delivery::Diagnostics(key.clone(), id, diagnostics)));
                         }
                         None => {
-                            server
-                                .diagnostics
-                                .insert(diagnostics.uri.clone(), diagnostics);
-                            changed = true;
-                            diagnostics_changed = true;
+                            if update_background_diagnostics(&mut server.diagnostics, diagnostics) {
+                                changed = true;
+                                diagnostics_changed = true;
+                            }
                         }
                     }
                 }
