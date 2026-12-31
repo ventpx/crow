@@ -75,7 +75,7 @@ impl App {
             Setting::TreeIndentGuides => self.config.tree_show_indent_guides != Some(false),
             Setting::ExpandLongNames => !self.long_names_in_tooltip(),
             Setting::AutoReveal => self.auto_reveal(),
-            Setting::ConfirmDragAndDrop => self.config.confirm_drag_and_drop != Some(false),
+            Setting::ConfirmDragAndDrop => self.config.confirm_drag_and_drop == Some(true),
             Setting::PreviewOnClick => self.config.preview_on_click == Some(true),
             Setting::RemoteImages => self.config.markdown_remote_images != Some(false),
             Setting::MarkdownFitTables => self.config.markdown_fit_tables == Some(true),
@@ -98,7 +98,7 @@ impl App {
             Setting::GitModule => self.git_enabled(),
             Setting::ProxyGit => self.config.network_proxy_git != Some(false),
             Setting::ProxyAi => self.config.network_proxy_ai != Some(false),
-            Setting::GitConfirmPush => self.config.git_confirm_push != Some(false),
+            Setting::GitConfirmPush => self.config.git_confirm_push == Some(true),
             Setting::GitRememberCredentials => self.config.git_remember_credentials != Some(false),
             Setting::GitTrustAllRepositories => {
                 self.config.git_trust_all_repositories == Some(true)

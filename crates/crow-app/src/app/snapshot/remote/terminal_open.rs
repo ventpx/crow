@@ -23,7 +23,7 @@ fn opens_from_an_ssh_pane_follow_its_host() {
     app.config.remote_enabled = Some(true);
     app.config.terminal_enabled = Some(true);
     app.config.terminal_shell_integration = Some(false);
-    app.config.open_folder_in_new_window = Some(false);
+    app.config.open_folder_in_new_window = Some(crow_config::WorktreeOpen::CurrentWindow);
     app.open_folder(&root);
     app.terminal.primary.open = true;
     app.attach_recording_helper(&dir);

@@ -8,7 +8,9 @@ impl App {
         // 按下标找文件的目标，状态在绘制以后变过就不处理：下标可能已经指向别的文件。
         let indexed = matches!(
             target,
-            CommitTarget::Check(_)
+            CommitTarget::PushSelected
+                | CommitTarget::FetchSelected
+                | CommitTarget::Check(_)
                 | CommitTarget::File(_)
                 | CommitTarget::OpenFile(_)
                 | CommitTarget::RevertFile(_)
@@ -30,6 +32,62 @@ impl App {
         if indexed && stale {
             self.request_redraw();
             return;
+        }
+        if self.command_held() && self.commit_shows_others() {
+            let clicked = match target {
+                CommitTarget::CurrentRepository => self.git.root.as_ref(),
+                CommitTarget::OtherRepository(i) => self.git.repositories.get(i),
+                _ => None,
+            };
+            if let Some(root) = clicked {
+                if self.git.commit.selected_repositories.is_empty()
+                    && self.commit_other_rows().contains(&OtherRow::Current)
+                    && let Some(current) = &self.git.root
+                {
+                    self.git
+                        .commit
+                        .selected_repositories
+                        .insert(current.clone());
+                }
+                let selected = &mut self.git.commit.selected_repositories;
+                if !selected.remove(root) {
+                    selected.insert(root.clone());
+                }
+                self.git.commit.clear_selection();
+                self.set_focus(Focus::CommitList);
+                self.request_redraw();
+                return;
+            }
+        }
+        if matches!(
+            target,
+            CommitTarget::PushSelected | CommitTarget::FetchSelected
+        ) {
+            let roots = self.commit_repository_selection();
+            self.git.commit.selected_repositories.clear();
+            let push = target == CommitTarget::PushSelected;
+            if let [root] = roots.as_slice() {
+                // 取消多选中的当前仓库后，留下的单个仓库仍是明确的操作目标。
+                let command = if push {
+                    MenuCommand::GitPush
+                } else {
+                    MenuCommand::GitFetch
+                };
+                self.run_repo_sync_command(root.clone(), command);
+            } else {
+                let command = if push {
+                    MenuCommand::GitPushRepositories
+                } else {
+                    MenuCommand::GitFetchRepositories
+                };
+                self.run_selected_repositories(roots, command);
+            }
+            self.request_redraw();
+            return;
+        }
+        if !self.git.commit.selected_repositories.is_empty() {
+            self.git.commit.selected_repositories.clear();
+            self.request_redraw();
         }
         match target {
             CommitTarget::History(target) => self.press_history(target),
@@ -120,10 +178,10 @@ impl App {
                 self.open_branch_picker(GitAnchor::Branch);
             }
             CommitTarget::Sync => self.git_sync(),
+            CommitTarget::ClearRepositories => {}
             CommitTarget::Commit if self.commit_pushes() => self.confirm_commit_and_push(),
             CommitTarget::Commit => self.git_commit(),
-            CommitTarget::Amend if self.git.commit.into.is_some() => self.cancel_commit_into(),
-            CommitTarget::Amend => self.toggle_amend(),
+            CommitTarget::CancelInto => self.cancel_commit_into(),
             CommitTarget::NextStep => self.git_sync(),
             CommitTarget::InitRepository => self.git_init(),
             CommitTarget::CloneRepository => self.open_clone_dialog(),
@@ -143,7 +201,6 @@ impl App {
                     menu_below(button),
                 );
             }
-            CommitTarget::CommitPush => self.confirm_commit_and_push(),
             CommitTarget::Generate => self.generate_commit_message(),
             CommitTarget::CommitMenu => {
                 // 菜单挂在「⌄」那一段下方，右端与按钮右端对齐、向左展开，不从整个按钮的左端弹出，

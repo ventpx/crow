@@ -238,7 +238,7 @@ fn switching_the_commit_scope_keeps_the_chosen_repository() {
 }
 
 #[test]
-fn switching_repositories_keeps_checks_and_the_message() {
+fn switching_repositories_scopes_checks_and_the_message() {
     let Some((mut app, a, b)) = two_repositories("git-commit-switch-keeps", false) else {
         return;
     };
@@ -251,22 +251,22 @@ fn switching_repositories_keeps_checks_and_the_message() {
     let a_state = app.current_check_state();
     assert_eq!(a_state, Some(false));
 
-    // 点 `b` 的标题行：换到 `b`，勾选和提交信息不变。
+    // 切换仓库后，离开的仓库不会自动参与新的提交。
     app.press_commit(CommitTarget::OtherRepository(1));
     assert_eq!(app.git.root.as_ref(), Some(&b));
-    assert_eq!(app.git.commit.message.text(), "一起提交");
+    assert_eq!(app.git.commit.message.text(), "");
     assert_eq!(app.current_check_state(), Some(false));
-    assert_eq!(app.other_group_state(0, None), a_state);
-    assert_eq!(app.other_checked_count(), 1);
+    assert_eq!(app.other_group_state(0, None), None);
+    assert_eq!(app.other_checked_count(), 0);
 
-    // 换回 `a`：仍然。
     app.press_commit(CommitTarget::OtherRepository(0));
     assert_eq!(app.git.root.as_ref(), Some(&a));
     assert_eq!(app.current_check_state(), a_state);
-    assert_eq!(app.other_group_state(1, None), Some(false));
+    assert_eq!(app.other_group_state(1, None), None);
     assert_eq!(app.git.commit.message.text(), "一起提交");
 
-    // 关掉「显示全部仓库」、当前仓库一个都不勾：只剩看不到的勾选时提交按钮不可用。
+    // 关闭「显示全部仓库」即退出跨仓库提交，重新打开也不恢复。
+    app.press_commit(CommitTarget::OtherCheck(1, 0));
     // 部分勾选时先全部勾上，再点一次全部取消。
     app.press_commit(CommitTarget::CurrentCheck);
     app.press_commit(CommitTarget::CurrentCheck);
@@ -277,6 +277,8 @@ fn switching_repositories_keeps_checks_and_the_message() {
     assert!(app.commit_blocker(&status).is_some());
     app.run_commit_more_command(MenuCommand::CommitAllRepositories);
 
+    assert_eq!(app.other_checked_count(), 0);
+    app.press_commit(CommitTarget::OtherCheck(1, 0));
     // 修改上一次提交：只改当前仓库，`b` 勾上的文件不提交，勾选留着。
     app.press_commit(CommitTarget::CurrentCheck);
     app.git.commit.amend = true;

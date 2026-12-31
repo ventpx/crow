@@ -72,10 +72,10 @@ fn draw_dialog(app: &mut App, frame: &mut Frame<'_>) {
     ui_text_small(frame, app, end + 10.0, header, &count, count_color, card);
     draw_stop(app, frame, parts.stop, Hover::SearchDialog, card);
     draw_scopes(app, frame, &parts);
-    draw_export_buttons(
+    draw_result_actions(
         app,
         frame,
-        (parts.copy_all, parts.open_in_editor),
+        (parts.replace, parts.copy_all, parts.open_in_editor),
         Hover::SearchDialog,
         card,
     );
@@ -312,6 +312,12 @@ pub(in crate::view) fn tooltip(app: &App, frame: &mut Frame<'_>) -> Option<(Rect
                 t!("workspace-search-tool-stop").to_owned(),
             ));
         }
+        Hover::SearchDock(DialogPart::Replace) => {
+            return Some((
+                app.docked_parts()?.replace,
+                t!("cmd-replace-in-files").to_owned(),
+            ));
+        }
         Hover::SearchDock(DialogPart::CopyAll) => {
             return Some((
                 app.docked_parts()?.copy_all,
@@ -349,6 +355,7 @@ pub(in crate::view) fn tooltip(app: &App, frame: &mut Frame<'_>) -> Option<(Rect
         )),
         DialogPart::Dock => Some((parts.dock, dock_tip(app))),
         DialogPart::Stop => Some((parts.stop, t!("workspace-search-tool-stop").to_owned())),
+        DialogPart::Replace => Some((parts.replace, t!("cmd-replace-in-files").to_owned())),
         DialogPart::CopyAll => Some((
             parts.copy_all,
             t!("workspace-search-tool-copy-all").to_owned(),
@@ -490,10 +497,10 @@ fn draw_dock_query(app: &mut App, frame: &mut Frame<'_>, dock: &DockParts) {
 
 /// 绘制底部面板结果标签右端的「复制全部匹配行」和「在编辑器中打开结果」按钮。
 fn draw_dock_actions(app: &App, frame: &mut Frame<'_>, dock: &DockParts, clip: Rect) {
-    draw_export_buttons(
+    draw_result_actions(
         app,
         frame,
-        (dock.copy_all, dock.open_in_editor),
+        (dock.replace, dock.copy_all, dock.open_in_editor),
         Hover::SearchDock,
         clip,
     );
@@ -517,14 +524,25 @@ fn draw_stop(
 }
 
 /// 绘制「复制全部匹配行」和「在编辑器中打开结果」两个按钮，供浮动对话框与底部结果标签共用。
-fn draw_export_buttons(
+fn draw_result_actions(
     app: &App,
     frame: &mut Frame<'_>,
-    (copy_all, open_in_editor): (Rect, Rect),
+    (replace, copy_all, open_in_editor): (Rect, Rect, Rect),
     hover_for: fn(DialogPart) -> Hover,
     clip: Rect,
 ) {
     let p = &*app.palette;
+    if replace.w > 0.0 {
+        draw_button(
+            frame,
+            p,
+            replace,
+            clip,
+            app.pointer.hover == hover_for(DialogPart::Replace),
+            false,
+        );
+        icons::replace_one(frame, center(replace), p.text_muted, clip);
+    }
     let enabled = app.docked_has_results();
     let hovered = |part| enabled && app.pointer.hover == hover_for(part);
     let color = if enabled { p.text_muted } else { p.text_dim };

@@ -660,7 +660,7 @@ impl App {
             match self.log_selected_text() {
                 Some(text) => {
                     self.set_clipboard(text, false);
-                    self.flash(t!("editor-selection-copied"));
+                    self.routine_status(t!("editor-selection-copied"));
                 }
                 None => self.press_log(crate::app::git::log::LogTarget::CopyOid),
             }
@@ -675,7 +675,7 @@ impl App {
         if self.markdown_focused() {
             if let Some(text) = self.markdown_selected_text() {
                 self.set_clipboard(text, false);
-                self.flash(t!("editor-selection-copied"));
+                self.routine_status(t!("editor-selection-copied"));
             }
             return;
         }

@@ -55,7 +55,7 @@ impl App {
     /// 打开目录 `path`（「打开」面板、最近列表、拖进窗口）。
     ///
     /// 窗口里已经开着另一个目录时，按 `editor.openFolderInNewWindow` 在新窗口或此窗口打开；
-    /// 没有设置时弹出提示框询问。其余情况同 [`Self::switch_folder`]。
+    /// 默认使用新窗口，显式选择询问时才弹出提示框。其余情况同 [`Self::switch_folder`]。
     /// `path` 可以是项目文件（见 [`super::project`]），按其第一个目录判断；该目录位于未连接的
     /// 远端主机时先连接，再打开项目。
     pub(in crate::app) fn open_folder(&mut self, path: &Path) {
@@ -100,10 +100,11 @@ impl App {
             self.switch_folder(&target);
             return;
         }
-        match self.config.open_folder_in_new_window {
-            Some(true) => self.new_window(Some(target)),
-            Some(false) => self.switch_folder(&target),
-            None => self.ask_open_folder(target),
+        use crow_config::WorktreeOpen;
+        match self.config.open_folder_location() {
+            WorktreeOpen::NewWindow => self.new_window(Some(target)),
+            WorktreeOpen::CurrentWindow => self.switch_folder(&target),
+            WorktreeOpen::Ask => self.ask_open_folder(target),
         }
     }
 
@@ -164,7 +165,11 @@ impl App {
         never_ask: bool,
     ) {
         if never_ask {
-            self.config.open_folder_in_new_window = Some(new_window);
+            self.config.open_folder_in_new_window = Some(if new_window {
+                crow_config::WorktreeOpen::NewWindow
+            } else {
+                crow_config::WorktreeOpen::CurrentWindow
+            });
             self.save_config();
         }
         if new_window {
@@ -201,10 +206,7 @@ impl App {
             }
             // 终端随原目录一起关掉（标签记入原目录的现场），有程序在运行时先确认。
             Some(_) => {
-                let request = CloseRequest::Switch(target);
-                if !self.confirm_terminal_quit(request.clone()) {
-                    self.request_close(request);
-                }
+                self.request_close(CloseRequest::Switch(target));
             }
             // 没有打开目录时，窗口里带内容的未命名文档要问过才移入该目录。
             None if self.window.handle.is_some() && self.has_unsaved_untitled() => {
@@ -524,6 +526,7 @@ impl App {
         self.bars.goto_input = None;
         self.panels.tree.drag = None;
         self.panels.global.engine.clear();
+        self.panels.global.directory = None;
         self.panels.global.collapsed.clear();
         self.panels.global.selected = None;
         self.panels.global.due = None;

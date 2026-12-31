@@ -400,7 +400,7 @@ pub enum MenuCommand {
     /// 设置页「日志位置」菜单中的第几项（`crow_config::LogPlacement::ALL` 的下标）。
     LogPlacement(usize),
     /// 设置中「打开目录」菜单的一项，参数为
-    /// [`OPEN_FOLDER_CHOICES`](crow_layout::OPEN_FOLDER_CHOICES) 中的序号（从 0 起）。
+    /// [`crow_config::WorktreeOpen::ALL`] 中的序号（从 0 起）。
     OpenFolderIn(usize),
     /// 设置中「拖入目录」菜单的一项，参数为
     /// [`FolderDrop::ALL`](crow_config::FolderDrop::ALL) 中的序号（从 0 起）。
@@ -534,6 +534,10 @@ pub enum MenuCommand {
     DetectLanguage,
     /// Git：获取所有远程。
     GitFetch,
+    /// 获取选中仓库的远程更新。
+    GitFetchRepositories,
+    /// 仅推送已选中的仓库。
+    GitPushRepositories,
     /// Git：拉取。
     GitPull,
     /// 拉取并把本地提交变基到上游（`pull --rebase`）。

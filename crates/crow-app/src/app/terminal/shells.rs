@@ -453,8 +453,7 @@ impl App {
     /// 那台主机上，从正在看的终端的当前目录启动。
     pub(in crate::app) fn new_terminal_with_shell(&mut self, index: usize) {
         if let Some(shell) = self.terminal_menu_shells().into_iter().nth(index) {
-            let cwd = self.foreign_terminal_cwd().map(<[u8]>::to_vec);
-            self.new_terminal_tab_with(cwd.unwrap_or_default(), Some(shell.command));
+            self.new_terminal_here(Some(shell.command));
         }
     }
 }

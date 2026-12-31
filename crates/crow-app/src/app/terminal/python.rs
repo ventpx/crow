@@ -54,6 +54,22 @@ impl App {
         let Some(key) = self.session_key() else {
             return;
         };
+        // 重新选回自动发现时，只重置这个项目下明确跳过的候选。
+        if python.is_none() {
+            let dirs: Vec<_> = self
+                .editor
+                .workspace
+                .iter()
+                .flat_map(|ws| ws.folders())
+                .flat_map(|p| [p.join(".venv"), p.join("venv")])
+                .collect();
+            self.terminal.python_declined.retain(|p| !dirs.contains(p));
+            self.update_state(move |state| {
+                for dir in dirs {
+                    state.skip_python(&dir, false);
+                }
+            });
+        }
         self.update_state(
             move |state| match state.sessions.iter_mut().find(|s| s.folder == key) {
                 Some(session) => session.python = python,
@@ -142,7 +158,7 @@ impl App {
                 continue;
             };
             // 只有同意被长期记录（记为 1）；拒绝只在本次运行中有效，不会永久关闭这个环境的加载。
-            if self.terminal.python_declined.contains(&venv) {
+            if self.terminal.python_declined.contains(&venv) || self.state.skips_python(&venv) {
                 choices.push(TermPython::Off);
             } else if self.state.trusted_repo(&venv) == Some(1) || self.window.handle.is_none() {
                 choices.push(TermPython::Found);
@@ -163,10 +179,15 @@ impl App {
         let buttons = vec![
             AlertButton::new(crow_i18n::t!("terminal-python-confirm-action")),
             AlertButton::cancel(crow_i18n::t!("terminal-python-confirm-decline")),
+            AlertButton::new(crow_i18n::t!("terminal-python-skip")),
         ];
         let asked = venv.clone();
         let shown = self.show_alert(message, &detail, buttons, None, move |index, _| {
-            Some(UserEvent::PythonEnvironment(asked.clone(), index == 0))
+            Some(UserEvent::PythonEnvironment(
+                asked.clone(),
+                index == 0,
+                index == 2,
+            ))
         });
         // 提示框暂时无法弹出（已有别的提示框）时不记录，下一次排版再问。
         if shown {
@@ -177,12 +198,17 @@ impl App {
     /// 提示框中回答了是否加载 Python 环境 `venv`，然后建等着的标签。
     ///
     /// 同意长期记录，同一个环境不再询问；拒绝只记到本次运行结束。
-    pub(crate) fn answered_python_environment(&mut self, venv: PathBuf, load: bool) {
+    pub(crate) fn answered_python_environment(&mut self, venv: PathBuf, load: bool, skip: bool) {
         if load {
             self.terminal
                 .python_declined
                 .retain(|declined| *declined != venv);
-            self.update_state(move |state| state.trust_repo(&venv, 1));
+            self.update_state(move |state| {
+                state.skip_python(&venv, false);
+                state.trust_repo(&venv, 1);
+            });
+        } else if skip {
+            self.update_state(move |state| state.skip_python(&venv, true));
         } else if !self.terminal.python_declined.contains(&venv) {
             self.terminal.python_declined.push(venv);
         }

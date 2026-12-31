@@ -361,7 +361,9 @@ fn gitlab_push_reports_the_updated_branch_once() {
     let git = git.with_push_reports(tx);
     let push = || git.push_to(&work, ("HEAD", "origin", "feat/test"), false, false, None);
     push().unwrap();
-    let pushed = rx.try_recv().unwrap();
+    let crate::git::PushReport::Updated(pushed) = rx.try_recv().unwrap() else {
+        panic!("expected a successful push");
+    };
     assert_eq!(pushed.root, work);
     assert_eq!(pushed.branch, "feat/test");
     sh(&work, &["remote", "set-head", "origin", "main"]);

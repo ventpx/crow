@@ -21,6 +21,7 @@ mod editor;
 mod git;
 mod git_layout;
 mod input;
+mod interaction;
 #[cfg(unix)]
 mod lsp;
 mod preview;
@@ -365,6 +366,7 @@ fn finish_search(app: &mut App) {
 fn settings_point(app: &App, part: SettingsPart) -> (f32, f32) {
     let layout = app.settings_layout();
     let rect = match part {
+        SettingsPart::Advanced => layout.advanced.unwrap(),
         SettingsPart::Close => layout.close,
         SettingsPart::SearchField => layout.search,
         SettingsPart::Page(page) => layout.pages.iter().find(|(p, _)| *p == page).unwrap().1,

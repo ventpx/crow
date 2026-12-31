@@ -76,13 +76,8 @@ impl App {
 
     /// [`Self::on_key`] 中按键本身的处理。
     fn key_pressed(&mut self, event: &KeyEvent) {
-        if event.state == ElementState::Released
-            && matches!(
-                event.logical_key,
-                Key::Named(NamedKey::Tab | NamedKey::Shift)
-            )
-        {
-            self.finish_terminal_resize();
+        if event.state == ElementState::Released {
+            self.release_terminal_resize_key(&event.logical_key);
         }
         let base = self.key_base(event);
         if self.shortcut_hint_key(&base, &event.logical_key, event.state, event.repeat) {

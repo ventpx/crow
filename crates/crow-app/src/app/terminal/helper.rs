@@ -65,11 +65,7 @@ impl App {
         let Some(split) = self.terminal.tab().and_then(|tab| tab.split.as_ref()) else {
             return card;
         };
-        let geometry = split.layout.geometry(
-            card,
-            self.terminal_group_right(),
-            self.terminal.pane_resize(),
-        );
+        let geometry = split.layout.geometry(card, self.terminal_group_right());
         self.split_content(geometry.bodies[split.at])
     }
 
@@ -1098,7 +1094,7 @@ impl App {
                             });
                             if let Some(text) = text {
                                 self.set_clipboard(text, false);
-                                self.flash(crow_i18n::t!("terminal-selection-copied"));
+                                self.routine_status(crow_i18n::t!("terminal-selection-copied"));
                             }
                         }
                     }

@@ -481,7 +481,7 @@ impl App {
             sheet.copy_text(area)
         };
         self.set_clipboard(text, false);
-        self.flash(crow_i18n::t!("editor-selection-copied"));
+        self.routine_status(crow_i18n::t!("editor-selection-copied"));
     }
 }
 

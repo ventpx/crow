@@ -169,11 +169,8 @@ pub struct Config {
     pub drop_folder: Option<FolderDrop>,
     /// 「在文件中查找」打开在哪里；没写时按键位方案：`idea` 为对话框，否则为侧栏。
     pub find_in_files: Option<SearchStyle>,
-    /// 已经打开了目录的窗口里再打开另一个目录时，`true` 在新窗口打开，`false` 在此窗口打开
-    /// （替换当前目录）；没写时每次询问。
-    ///
-    /// 提示框上勾选「不再询问」后写入当时的选择，可在设置中修改或恢复为每次询问。
-    pub open_folder_in_new_window: Option<bool>,
+    /// 已有项目时默认在新窗口打开其他目录。兼容原来的布尔值，显式询问写作 "ask"。
+    pub open_folder_in_new_window: Option<WorktreeOpen>,
     /// 从窗口外（系统、命令行、「打开」面板）打开不在任何窗口目录中的文件时，是否不加入当前
     /// 窗口，改在没有打开目录的窗口或新窗口中打开，默认为否。在某个窗口目录中的文件总是在该窗口
     /// 打开。
@@ -330,9 +327,7 @@ pub struct Config {
     ///
     /// 关闭后仍可从菜单「检查更新…」手动检查。
     pub update_auto_check: Option<bool>,
-    /// 在文件树里拖动文件或目录时是否先确认，默认为是。
-    ///
-    /// 提示框上勾选「不再询问」后写成 `false`，可在设置中重新打开。
+    /// 是否始终确认拖动移动。默认仅确认批量或不可撤销的移动。
     pub confirm_drag_and_drop: Option<bool>,
     /// 文件树、Git 改动列表和历史提交的文件列表是否把连续的单子目录合并显示为一行；未设置时合并。
     pub compact_folders: Option<bool>,
@@ -486,7 +481,7 @@ pub struct Config {
     pub shortcuts: BTreeMap<String, Vec<String>>,
     /// 是否启用 Git 模块（文件状态、分支、变更视图），默认为否。
     pub git_enabled: Option<bool>,
-    /// 发布、推送或同步分支前是否先确认目标远程仓库，默认为是。
+    /// 发布、推送或同步当前分支前是否先确认目标远程仓库，默认为否。
     ///
     /// 提示框上勾选「不再询问」后写成 `false`，可在设置中重新打开。
     pub git_confirm_push: Option<bool>,
@@ -985,6 +980,14 @@ pub enum WorktreeOpen {
     NewWindow,
     /// 在当前窗口中打开，替换当前打开的目录。
     CurrentWindow,
+}
+
+impl Config {
+    /// 已有项目时，打开另一个项目采用的窗口策略。
+    pub fn open_folder_location(&self) -> WorktreeOpen {
+        self.open_folder_in_new_window
+            .unwrap_or(WorktreeOpen::NewWindow)
+    }
 }
 
 impl WorktreeOpen {

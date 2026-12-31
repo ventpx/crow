@@ -121,7 +121,9 @@ impl App {
                 prefs.checked_untracked.retain(|p| !p.starts_with(&dir));
                 let path = root.join(&dir);
                 commit.other_checked.retain(|p| !p.starts_with(&path));
-                commit.other_skipped.retain(|p, _| !p.starts_with(&path));
+                if let Some(kept) = &mut commit.other_kept {
+                    kept.retain(|p| !p.starts_with(&path));
+                }
                 if self.git.root.as_ref() == Some(&root) {
                     commit.picks.clear_directory(&path);
                 }

@@ -409,9 +409,8 @@ impl App {
             self.panes.motion = None;
         }
 
-        settle(&mut self.terminal.key_resize, |m| m.clock);
-        if let Some(motion) = &mut self.terminal.key_resize {
-            motion.current = motion.clock.between(motion.from, motion.to);
+        if self.terminal.key_resize.is_some() {
+            self.advance_terminal_resize(Instant::now());
         }
         if let Some(swap) = &mut self.terminal.swap {
             if swap.landing.is_some_and(|clock| clock.done()) {
@@ -652,7 +651,10 @@ impl App {
                 .swap
                 .as_ref()
                 .is_some_and(|s| s.lift.is_some() || s.hover.is_some() || s.landing.is_some())
-            || self.terminal.key_resize.is_some()
+            || self
+                .terminal
+                .key_resize
+                .is_some_and(|held| held.last >= held.begin)
             || self.terminal.strip.animating()
             || self.terminal.primary.motion.is_some()
             || self.terminal.primary.grow.is_some()

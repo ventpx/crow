@@ -291,6 +291,8 @@ pub struct State {
     ///
     /// 仓库的配置变了（指纹不同）要重新确认。
     trusted_repos: Vec<(PathBuf, u64)>,
+    /// 明确选择不加载的 Python 环境，不属于受信任的仓库。
+    skipped_python: Vec<PathBuf>,
     /// 用户为远端主机指定的密钥文件：（连接目标的文字，密钥文件的路径），按目标排序。
     ///
     /// 只记路径，不读取也不保存密钥的内容；路径原样交给 `ssh`。
@@ -602,6 +604,16 @@ impl State {
             retained,
 
             trusted_repos,
+            skipped_python: root
+                .get("skippedPython")
+                .and_then(Json::as_array)
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .take(MAX_TOOL_CHOICES)
+                .map(PathBuf::from)
+                .collect(),
             remote_keys,
             vim_marks,
             vim_commands,
@@ -1075,6 +1087,12 @@ impl State {
             });
             fields.push(("approvedCommands", Json::Array(commands.collect())));
         }
+        if !self.skipped_python.is_empty() {
+            fields.push((
+                "skippedPython",
+                Json::Array(self.skipped_python.iter().map(|p| path(p)).collect()),
+            ));
+        }
         if !self.trusted_repos.is_empty() {
             let repos = self.trusted_repos.iter().map(|(folder, fingerprint)| {
                 Json::object(vec![
@@ -1255,6 +1273,20 @@ impl State {
             .iter()
             .find(|(p, _)| p == root)
             .map(|&(_, fingerprint)| fingerprint)
+    }
+
+    /// 仅在该环境明确选择过跳过时生效。
+    pub fn skips_python(&self, venv: &Path) -> bool {
+        self.skipped_python.iter().any(|p| p == venv)
+    }
+
+    /// 记录或清除一个环境的跳过决定，不授予运行权限。
+    pub fn skip_python(&mut self, venv: &Path, skip: bool) {
+        self.skipped_python.retain(|p| p != venv);
+        if skip {
+            self.skipped_python.insert(0, venv.to_owned());
+            self.skipped_python.truncate(MAX_TOOL_CHOICES);
+        }
     }
 
     /// 返回所有已信任的 Git 仓库（路径与配置指纹），最近信任的在前。

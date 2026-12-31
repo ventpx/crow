@@ -235,6 +235,29 @@ impl super::Git {
     }
 }
 
+/// 根据 git push --porcelain 的结果提供后续操作，每条结果都绑定实际执行的仓库。
+#[derive(Debug, Clone)]
+pub enum PushReport {
+    /// 已更新分支，可继续创建或查看评审。
+    Updated(PushedBranch),
+    /// 远端有本地未包含的提交，记录被拒绝的仓库。
+    NeedsFetch(std::path::PathBuf),
+}
+
+/// 只识别分支的非快进拒绝，不把标签冲突、服务端钩子或远端打印的文本当作落后。
+pub(super) fn needs_fetch(stdout: &[u8]) -> bool {
+    String::from_utf8_lossy(stdout).lines().any(|line| {
+        let Some((refs, reason)) = line.strip_prefix("!\t").and_then(|s| s.split_once('\t')) else {
+            return false;
+        };
+        refs.contains(":refs/heads/")
+            && matches!(
+                reason,
+                "[rejected] (fetch first)" | "[rejected] (non-fast-forward)"
+            )
+    })
+}
+
 /// 推送实际更新的远程分支。只保留去掉凭据的项目地址。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PushedBranch {
@@ -272,7 +295,7 @@ pub(super) fn report_push(
     root: &std::path::Path,
     stdout: &[u8],
     stderr: &[u8],
-    reports: &std::sync::mpsc::Sender<PushedBranch>,
+    reports: &std::sync::mpsc::Sender<PushReport>,
 ) -> Option<String> {
     let output = String::from_utf8_lossy(stdout);
     let mut repo = None;
@@ -317,7 +340,7 @@ pub(super) fn report_push(
             .find_map(|word| word.strip_prefix(&prefix)?.parse::<u64>().ok());
     }
     for push in branches {
-        let _ = reports.send(push);
+        let _ = reports.send(PushReport::Updated(push));
     }
     summary
 }
@@ -348,7 +371,28 @@ mod tests {
             remote.as_bytes(),
             &tx,
         );
-        rx.try_iter().collect()
+        rx.try_iter()
+            .map(|report| match report {
+                PushReport::Updated(push) => push,
+                _ => panic!("expected a successful push"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn only_branch_divergence_offers_fetch() {
+        assert!(needs_fetch(
+            b"!\tHEAD:refs/heads/topic\t[rejected] (fetch first)\n"
+        ));
+        assert!(needs_fetch(
+            b"!\trefs/heads/a:refs/heads/a\t[rejected] (non-fast-forward)\r\n"
+        ));
+        assert!(!needs_fetch(
+            b"!\tHEAD:refs/tags/v1\t[rejected] (fetch first)\n"
+        ));
+        assert!(!needs_fetch(
+            b"!\tHEAD:refs/heads/a\t[remote rejected] (pre-receive hook declined)\n"
+        ));
     }
 
     #[test]

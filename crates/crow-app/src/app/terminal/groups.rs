@@ -66,6 +66,11 @@ pub(crate) enum GroupDrop {
 /// 按份额 `shares` 把面板 `card` 分给各栏；`column` 为真时上下排。每一栏都是完整的一块，
 /// 有自己的标签栏。
 pub(crate) fn group_cards(card: Rect, shares: &[f32], column: bool) -> Vec<Rect> {
+    group_cards_with_scale(card, shares, column).0
+}
+
+/// 同时返回每份所占的逻辑像素，微调分隔线时不必再遍历一遍。
+pub(super) fn group_cards_with_scale(card: Rect, shares: &[f32], column: bool) -> (Vec<Rect>, f32) {
     let n = shares.len().max(1);
     let (start, length) = match column {
         false => (card.x, card.w),
@@ -73,13 +78,15 @@ pub(crate) fn group_cards(card: Rect, shares: &[f32], column: bool) -> Vec<Rect>
     };
     let room = (length - DIVIDER * (n - 1) as f32).max(0.0);
     let total: f32 = shares.iter().sum();
+    let scale = if total > 0.0 { room / total } else { 0.0 };
     let mut at = start;
-    (0..n)
+    let cards = (0..n)
         .map(|i| {
             let size = if i + 1 == n {
                 (start + length - at).max(0.0)
             } else if total > 0.0 {
-                (room * shares[i] / total).floor()
+                // 份额换算的浮点误差不应让整数像素少一格。
+                (scale * shares[i] + 0.001).floor()
             } else {
                 (room / n as f32).floor()
             };
@@ -90,7 +97,8 @@ pub(crate) fn group_cards(card: Rect, shares: &[f32], column: bool) -> Vec<Rect>
             at += size + DIVIDER;
             rect
         })
-        .collect()
+        .collect();
+    (cards, scale)
 }
 
 impl TerminalPanel {
@@ -160,20 +168,11 @@ impl TerminalPanel {
 
     /// 返回第 `at` 栏占所属面板的份额，省略分栏记录时为 1。
     fn group_share(&self, at: usize) -> f32 {
-        if let Some(motion) = self.key_resize
-            && let ResizeDivider::Groups(a, b) = motion.divider
-            && (at == a || at == b)
-            && let (Some(left), Some(right)) = (self.groups.get(a), self.groups.get(b))
-        {
-            let total = left.share + right.share;
-            let first = total * motion.current;
-            return if at == a { first } else { total - first };
-        }
         self.groups.get(at).map_or(1.0, |group| group.share)
     }
 
     /// 停靠栏的份额，按指定面板上的排列顺序，不包含编辑器终端。
-    fn dock_shares(&self, dock: Dock) -> Vec<f32> {
+    pub(super) fn dock_shares(&self, dock: Dock) -> Vec<f32> {
         self.dock_groups(dock)
             .map(|at| self.group_share(at))
             .collect()

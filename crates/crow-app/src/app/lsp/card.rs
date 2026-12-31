@@ -309,6 +309,26 @@ impl App {
                 })
     }
 
+    /// 只给已解析、仅编辑当前文件的唯一修复提供直接执行入口。
+    pub(crate) fn direct_fix(
+        &self,
+        doc: DocumentId,
+        revision: u64,
+        at: usize,
+    ) -> Option<(&str, u64)> {
+        let active = self.editor.active()?;
+        if active.id != doc
+            || active.revision != revision
+            || active.is_locked()
+            || self.config_fix_at(doc, at).is_some()
+        {
+            return None;
+        }
+        let found = self.card_actions(doc, revision, at)?;
+        let (title, uri, stamp) = single_fix(found, revision)?;
+        (self.lsp_uri_path(uri)?.as_path() == active.path.as_deref()?).then_some((title, stamp))
+    }
+
     /// 返回位置 `at` 上已经查询到的代码操作。
     fn card_actions(
         &self,
@@ -376,13 +396,21 @@ impl App {
     }
 
     /// 打开诊断卡片位置上的代码操作菜单：光标移到该位置，已有查询结果时直接打开，否则查询后打开。
-    pub(in crate::app) fn open_lsp_quick_fix(&mut self, doc: DocumentId, at: usize) {
+    pub(in crate::app) fn open_lsp_quick_fix(&mut self, card: crate::app::hits::DiagnosticCardHit) {
+        let (doc, at) = (card.doc, card.at);
         let Some(revision) = (self.editor.active())
             .filter(|active| active.id == doc)
             .map(|active| active.revision)
         else {
             return;
         };
+        if card.revision != revision
+            || card.direct.is_some_and(|stamp| {
+                self.direct_fix(doc, revision, at).map(|(_, key)| key) != Some(stamp)
+            })
+        {
+            return;
+        }
         let found = self.card_actions(doc, revision, at).cloned();
         self.dismiss_hover_card();
         self.dismiss_lsp_hover();
@@ -396,7 +424,7 @@ impl App {
             return;
         }
         match found {
-            Some(found) => self.show_found_actions(found),
+            Some(found) => self.show_found_actions(found, card.direct.is_some()),
             None => self.show_lsp_actions(),
         }
     }
@@ -409,4 +437,71 @@ impl App {
         self.request_redraw();
         self.close_lsp_problems();
     }
+}
+
+fn single_fix(found: &super::actions::Found, revision: u64) -> Option<(&str, &str, u64)> {
+    use std::hash::{Hash, Hasher};
+    let [(wake, action)] = found.as_slice() else {
+        return None;
+    };
+    let edit = action.edit.as_ref()?;
+    let [document] = edit.documents.as_slice() else {
+        return None;
+    };
+    let title = action.title.trim();
+    if *wake == 0
+        || action.disabled.is_some()
+        || action.command.is_some()
+        || ActionGroup::of(action) != ActionGroup::QuickFix
+        || title.is_empty()
+        || title.chars().any(char::is_control)
+        || edit.resource_operations
+        || document.edits.is_empty()
+    {
+        return None;
+    }
+    // 标题相同的异步回复也可能有不同的编辑内容。只接受实际绘制过的版本。
+    let mut stamp = std::hash::DefaultHasher::new();
+    (wake, revision, title, &document.uri, document.version).hash(&mut stamp);
+    for edit in &document.edits {
+        let (a, b) = (edit.range.start, edit.range.end);
+        (a.line, a.character, b.line, b.character, &edit.new_text).hash(&mut stamp);
+    }
+    Some((title, &document.uri, stamp.finish()))
+}
+
+#[test]
+fn interaction_direct_fix_is_local_named_and_stable() {
+    use crow_lsp::{CodeAction, DocumentEdit, Position, TextEdit, WorkspaceEdit};
+    let mut action = CodeAction::default();
+    action.title = "Add import".into();
+    action.kind = Some("quickfix".into());
+    let p = Position {
+        line: 0,
+        character: 0,
+    };
+    let edit = DocumentEdit {
+        uri: "file:///test.rs".into(),
+        version: Some(1),
+        edits: vec![TextEdit {
+            range: crow_lsp::Range { start: p, end: p },
+            new_text: "use foo;".into(),
+        }],
+    };
+    action.edit = Some(WorkspaceEdit {
+        documents: vec![edit.clone()],
+        resource_operations: false,
+    });
+    let mut found = vec![(1, action.clone())];
+    let key = single_fix(&found, 1).unwrap().2;
+    assert_ne!(single_fix(&found, 2).unwrap().2, key);
+    found.push((1, action));
+    assert!(single_fix(&found, 1).is_none());
+    found.pop();
+    found[0].1.edit.as_mut().unwrap().resource_operations = true;
+    assert!(single_fix(&found, 1).is_none());
+    let change = found[0].1.edit.as_mut().unwrap();
+    change.resource_operations = false;
+    change.documents.push(edit);
+    assert!(single_fix(&found, 1).is_none());
 }

@@ -42,6 +42,36 @@ impl ReplaceTally {
     }
 }
 
+impl GlobalSearch {
+    pub(in crate::app) fn replace_preview_detail(&self) -> String {
+        use crate::app::lifecycle::alert::preview_line;
+        let mut lines = vec![t!("workspace-replace-all-warning").to_owned()];
+        let files = &self.engine.results;
+        if let Some(q) = self.engine.query()
+            && let Some(m) = files.first().and_then(|f| f.matches.first())
+        {
+            let result =
+                ReplacePreview::new(q, self.replace.text()).apply(&m.preview, m.highlight.clone());
+            lines.push(format!(
+                "「{}」 → 「{}」",
+                preview_line(&m.preview[m.highlight.clone()], 28),
+                preview_line(&result, 28)
+            ));
+        }
+        for file in files.iter().take(4) {
+            lines.push(format!(
+                "{}  ·  {}",
+                preview_line(&file.relative, 54),
+                file.matches.len()
+            ));
+        }
+        if files.len() > 4 {
+            lines.push(t!("workspace-close-more-files", count = files.len() - 4));
+        }
+        lines.join("\n")
+    }
+}
+
 impl App {
     /// 弹出确认框，用户确认后执行全部替换。
     ///
@@ -79,10 +109,11 @@ impl App {
     /// 「替换」为默认按钮（`↩`），「取消」对应 `Esc`。
     fn confirm_replace_all(&mut self) {
         let total = self.panels.global.engine.total();
+        let version = self.panels.global.engine.version();
+        let replacement = self.panels.global.replace.text().to_owned();
         if self.window.handle.is_some() {
             use crate::app::AlertButton;
             let files = self.panels.global.engine.results.len();
-            let replacement = self.panels.global.replace.text();
             let message = if replacement.is_empty() {
                 t!(
                     "workspace-replace-all-confirm-delete",
@@ -95,35 +126,47 @@ impl App {
                     "workspace-replace-all-confirm",
                     files = files,
                     total = total,
-                    replacement = replacement
+                    replacement = crate::app::lifecycle::alert::preview_line(&replacement, 48)
                 )
             };
             let buttons = vec![
                 AlertButton::new(t!("workspace-replace-all-button")),
                 AlertButton::cancel(t!("common-cancel")),
             ];
-            let warning = t!("workspace-replace-all-warning");
-            self.show_alert(&message, warning, buttons, None, move |index, _| {
-                (index == 0).then_some(UserEvent::ReplaceAllConfirmed(total))
+            let warning = self.panels.global.replace_preview_detail();
+            self.show_alert(&message, &warning, buttons, None, move |index, _| {
+                (index == 0)
+                    .then(|| UserEvent::ReplaceAllConfirmed(total, version, replacement.clone()))
             });
             return;
         }
 
         // 没有窗口（测试中）时直接替换。
-        self.replace_all_confirmed(total);
+        self.replace_all_confirmed(total, version, &replacement);
     }
 
     /// 处理确认框上的全部替换确认。
     ///
     /// 仅当结果与弹出确认框时相同（期间没有重新搜索、总处数不变）时替换；
     /// 否则在状态栏说明原因，不替换用户未确认的结果。
-    pub(in crate::app) fn replace_all_confirmed(&mut self, total: usize) {
+    pub(in crate::app) fn replace_all_confirmed(
+        &mut self,
+        total: usize,
+        version: u64,
+        replacement: &str,
+    ) {
         let g = &self.panels.global;
         if g.replacing.is_some() || !g.row_replacing.is_empty() {
             self.flash(t!("workspace-replace-all-busy"));
             return;
         }
-        if g.due.is_some() || g.engine.is_running() || g.engine.total() != total {
+        if g.due.is_some()
+            || g.engine.is_running()
+            || g.engine.total() != total
+            || g.engine.version() != version
+            || g.replace.text() != replacement
+            || g.engine.query() != Some(&g.current_query())
+        {
             self.flash(t!("workspace-replace-all-changed"));
             return;
         }

@@ -279,6 +279,7 @@ fn renaming_a_repository_invalidates_stale_menu_caches_and_log_follow() {
 #[test]
 fn multi_repo_push_only_pushes_checked_repositories() {
     use crate::app::git::form::FormKind;
+    use crate::app::input::context_menu::MenuTarget;
     use crow_layout::DialogPart;
 
     let dir = search_folder("git-multi-repo-push");
@@ -339,13 +340,23 @@ fn multi_repo_push_only_pushes_checked_repositories() {
         app.git.status.is_some() && !app.git.branches.is_empty() && !app.git.remotes.is_empty()
     });
 
-    // 打开推送对话框，取消勾选 backend，仅推送 frontend；未勾选的仓库绝不能被误推。
-    app.push_to();
+    // 主动开启推送预览时，可取消其中一个仓库。
+    app.config.git_confirm_push = Some(true);
+    let selection = [frontend.clone(), backend.clone()];
+    app.editor
+        .workspace
+        .as_mut()
+        .unwrap()
+        .select_paths(&selection);
+    app.open_context_menu(MenuTarget::Tree(Some(frontend.clone())), (20.0, 20.0));
+    app.run_menu_command(MenuCommand::GitPushRepositories);
     settle(&mut app, |app| app.overlays.form_dialog.is_some());
     let backend_idx = {
         let FormKind::Transfer(form) = &app.overlays.form_dialog.as_ref().unwrap().kind else {
             panic!("expected transfer form");
         };
+        assert_eq!(form.checked_repo_count(), 2);
+        assert!(form.repos.iter().any(|r| r.root == frontend && r.checked));
         form.repos.iter().position(|r| r.name == "backend").unwrap()
     };
     let layout = app.dialog_layout();

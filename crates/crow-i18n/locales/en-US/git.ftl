@@ -57,6 +57,7 @@ git-open-in-browser = Open in Browser
 git-copy-web-link = Copy Web Link
 git-dir-fold-default = Collapse by default
 git-dir-exclude-default = Exclude from commits by default
+git-repository-branch-pushed = Pushed { $branch } in { $repo }
 git-branch-pushed = Pushed { $branch }
 git-create-merge-request = Create Merge Request
 git-view-merge-request = View Merge Request
@@ -429,10 +430,7 @@ git-commit-done = Committed { $oid }: { $subject }
 git-commit-failed = Couldn’t commit: { $error }
 git-commit-done-in = Committed { $oid } in “{ $name }”
 git-commit-failed-in = Couldn’t commit in “{ $name }”: { $error }
-git-commit-push-others = { $count ->
-    [one] Also pushes 1 repository: { $names }
-   *[other] Also pushes { $count } repositories: { $names }
-}
+git-commit-repositories = Commit to { $names }
 git-push-others-failed = Pushed the current repository; other repositories failed: { $failed }
 git-commit-not-pushed = Committed but not pushed: another Git operation was running
 git-commit-not-pushed-in = Committed in “{ $name }” but not pushed: the repository was switched during the commit
@@ -509,7 +507,17 @@ git-push-confirm-sync-detail = Pulls { $behind } and pushes { $ahead } commits w
 git-push-confirm-sync-detail-to = Pulls { $behind } commits from { $target } and pushes { $ahead } to { $destination }.
 git-push-confirm-sync-button = Sync
 git-push-form-title = Push { $branch }
-git-push-multi-title = Push Commits
+git-push-multi-title = Push Selected Repositories
+git-push-selected-count =
+    { $count ->
+        [one] Push 1 Repo
+       *[other] Push { $count } Repos
+    }
+git-clear-repository-selection = Clear Repository Selection
+git-push-preview-changed = The commit or destination for { $name } changed. Nothing was pushed. Preview again.
+git-push-needs-fetch = The remote branch contains commits missing locally. Fetch to review them.
+git-push-unavailable-repo = Cannot determine where to push { $name }. Check its current branch and remote configuration.
+git-push-multi-failed = Failed to push these repositories: { $failed }
 git-push-form-title-upto = Push { $branch } up to { $commit }
 git-push-form-remote = Remote
 git-push-form-branch = Branch
@@ -521,11 +529,6 @@ git-push-form-repo-commits = { $count ->
 git-push-form-repo-publish = publish
 git-push-form-repo-up-to-date = up to date
 git-push-form-push-count = Push ({ $count })
-git-force-push-multi-confirm = Force push { $count ->
-    [one] 1 selected repository
-   *[other] { $count } selected repositories
-}?
-git-force-push-multi-confirm-detail = Each selected repository’s remote branch will be overwritten using --force-with-lease, failing safely if the remote has new commits.
 git-fetch-others-failed = Fetch failed in some repositories: { $failed }
 git-push-form-tags = Push tags
 git-push-form-tags-hint = All local tags
@@ -696,6 +699,8 @@ git-tip-other-worktrees = { $count ->
    *[other] { $count } other worktrees have uncommitted changes
 }
 git-tip-fetch = Fetch from remotes
+git-tip-select-repositories = { $key }-click repository names to select more, then right-click to fetch or push
+git-tip-include-staged = Include staged changes from this repository in the commit
 git-tip-in-sync = Fetch from remotes (in sync with { $upstream })
 git-tip-push = { $count ->
     [one] Push 1 commit
@@ -735,8 +740,7 @@ git-commit-button-files = { $count ->
    *[other] Commit { $count } Files
 }
 git-commit-button-all = Commit All
-git-commit-push-button = Commit and Push…
-git-commit-amend = Amend Last Commit
+git-commit-push-button = Commit and Push
 git-commit-into-fixup = Fixup into { $commit }
 git-commit-into-squash = Squash into { $commit }
 git-commit-into-pushed = Needs force push

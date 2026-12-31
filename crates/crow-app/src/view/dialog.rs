@@ -622,30 +622,7 @@ fn draw_branch_list(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout)
                     ui_text_small(frame, app, sub.x, line(shown), &more, p.text_dim, list);
                 }
             }
-            continue;
         }
-        let (text, on, hint) = match part {
-            DialogPart::Copy => (
-                t!("git-push-form-tags"),
-                copy,
-                t!("git-push-form-tags-hint"),
-            ),
-            DialogPart::Track => (
-                t!("git-push-form-force"),
-                track,
-                t!("git-push-form-force-hint"),
-            ),
-            _ => continue,
-        };
-        let end = draw_check_option(app, frame, row, text, on);
-        let hint_x = end + 8.0;
-        let hint = ellipsize(
-            frame,
-            hint,
-            app.fonts.ui_small,
-            (row.right() - hint_x).max(0.0),
-        );
-        ui_text_small(frame, app, hint_x, row, &hint, p.text_dim, row);
     }
 
     draw_action(

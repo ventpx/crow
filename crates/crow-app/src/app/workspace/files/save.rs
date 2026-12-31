@@ -253,8 +253,10 @@ impl App {
 
         match result {
             Ok(()) => {
-                if !quiet {
+                if !quiet && saved_as {
                     self.flash(t!("workspace-saved", name = name));
+                } else if !quiet {
+                    self.routine_status(t!("workspace-saved", name = name));
                 }
                 self.document_written(id, saved_as, other.map(|(id, _)| id));
                 true

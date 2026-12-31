@@ -86,6 +86,8 @@ pub struct GlobalSearch {
     pub include_ignored: bool,
     /// 是否只在打开的文件（包括未命名的文档）中搜索，见 `App::open_search_documents`。
     pub open_only: bool,
+    /// 从目录查找转入替换时的精确根目录，独立于文件掩码。
+    pub directory: Option<PathBuf>,
     /// 「包含」里的文件掩码是否暂不应用：输入框里的文字保留，再打开即恢复。
     pub mask_off: bool,
     /// 查找、替换输入框的文字折成的行数。
@@ -177,6 +179,7 @@ impl Default for GlobalSearch {
             regex: false,
             include_ignored: false,
             open_only: false,
+            directory: None,
             mask_off: false,
             field_lines: (0, 0),
             field_motion: None,
@@ -401,8 +404,9 @@ impl App {
     pub(crate) fn panel_parts(&self) -> PanelParts {
         let g = &self.panels.global;
         // 搜完了没有结果时不写统计行，结果列表里居中写「没有找到结果」（`draw_empty_state`）。
-        let summary =
-            (!g.query.text().is_empty() && !self.no_search_results()) || g.engine.error().is_some();
+        let summary = g.directory.is_some()
+            || (!g.query.text().is_empty() && !self.no_search_results())
+            || g.engine.error().is_some();
         let (replace, details) = (g.replace_share(), g.details_share());
         PanelParts::new(
             self.panel_rect(),
@@ -594,12 +598,17 @@ impl App {
             }
         };
 
-        (self.panels.global.engine).set_extra_folders(self.extra_folders());
-        if self.searches_open_only() {
+        if let Some(dir) = self.panels.global.directory.clone() {
+            let engine = &mut self.panels.global.engine;
+            engine.set_extra_folders(Vec::new());
+            engine.start(&dir, &query, dirty, wake);
+        } else if self.searches_open_only() {
+            (self.panels.global.engine).set_extra_folders(self.extra_folders());
             let (files, untitled) = self.open_search_documents();
             let engine = &mut self.panels.global.engine;
             engine.start_in_open(root.as_deref(), &query, files, untitled, wake);
         } else if let Some(root) = root {
+            (self.panels.global.engine).set_extra_folders(self.extra_folders());
             self.panels.global.engine.start(&root, &query, dirty, wake);
         }
         self.panels.global.scroll = 0.0;
@@ -625,6 +634,11 @@ impl App {
         let selected = self.panels.global.selected_row();
         if self.panels.global.engine.poll() {
             self.engine_results_changed(selected);
+            if selected.is_none()
+                && let Some(index) = self.panels.global.selected_row()
+            {
+                self.scroll_result_into_view(index);
+            }
         }
     }
 
@@ -722,6 +736,7 @@ impl App {
             PanelButton::Tool(PanelTool::Refresh) => self.run_global_search(),
             PanelButton::Tool(PanelTool::Clear) => {
                 g.engine.clear();
+                g.directory = None;
                 g.query.remember();
                 g.query.set_text("");
                 g.rebuild_rows();
@@ -761,6 +776,7 @@ impl App {
                 self.global_changed(true);
             }
             PanelButton::OpenOnly => {
+                g.directory = None;
                 g.open_only = !g.open_only;
                 self.global_changed(true);
             }

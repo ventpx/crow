@@ -17,6 +17,14 @@ fn directory_options() -> Vec<MenuEntry> {
 }
 
 impl App {
+    fn repository_selection_menu(&self) -> Vec<MenuEntry> {
+        let idle = self.git.branch.running.is_none();
+        vec![
+            MenuEntry::Item(MenuCommand::GitFetchRepositories, idle),
+            MenuEntry::Item(MenuCommand::GitPushRepositories, idle),
+        ]
+    }
+
     /// 处理右键点击（macOS 上也包括 `⌃` 单击）：点在标签上弹出标签菜单，点在文件树里弹出
     /// 文件树菜单，点在编辑区里弹出编辑区菜单。
     ///
@@ -263,7 +271,7 @@ impl App {
             MenuTarget::SearchStyle => (0..crow_config::SearchStyle::ALL.len())
                 .map(|i| MenuEntry::Item(MenuCommand::SearchStyle(i), true))
                 .collect(),
-            MenuTarget::OpenFolderIn => (0..crow_layout::OPEN_FOLDER_CHOICES.len())
+            MenuTarget::OpenFolderIn => (0..crow_config::WorktreeOpen::ALL.len())
                 .map(|i| MenuEntry::Item(MenuCommand::OpenFolderIn(i), true))
                 .collect(),
             MenuTarget::DropFolder => (0..crow_config::FolderDrop::ALL.len())
@@ -386,7 +394,12 @@ impl App {
                 let targets = self.tree_targets();
                 let remote =
                     !targets.is_empty() && targets.iter().all(|p| crow_backend::is_remote(p));
-                tree_selection_menu(self.tree_selected_files().len(), remote)
+                let mut entries = tree_selection_menu(self.tree_selected_files().len(), remote);
+                if !self.selected_tree_repositories().is_empty() {
+                    entries.push(MenuEntry::Separator);
+                    entries.extend(self.repository_selection_menu());
+                }
+                entries
             }
             MenuTarget::Tree(path) => {
                 // 目录自己的一行和空白处一样：不能改名、剪切、删除。
@@ -714,43 +727,14 @@ impl App {
                     self.terminal_group_right(),
                     self.terminal_movable_to_group(),
                 );
-                let mut menu =
-                    terminal_menu(tab.selection_range().is_some(), running, block, group);
-                if self.terminal.editor_at(self.terminal.group_at).is_some() {
-                    menu.retain(|entry| {
-                        !matches!(
-                            entry,
-                            MenuEntry::Item(
-                                MenuCommand::TerminalMaximize | MenuCommand::TerminalDock,
-                                _
-                            )
-                        )
-                    });
-                    menu.dedup_by(|a, b| {
-                        matches!((a, b), (MenuEntry::Separator, MenuEntry::Separator))
-                    });
-                    for entry in &mut menu {
-                        if let MenuEntry::Item(MenuCommand::MoveTerminalToEditor, _) = entry {
-                            *entry = MenuEntry::Item(MenuCommand::MoveTerminalToPanel, true);
-                        }
-                    }
-                } else {
-                    // 两侧面板都在用时只移动单个终端，不再提供整个面板换位置。
-                    if self.terminal.other_dock_in_use() {
-                        menu.retain(|entry| {
-                            !matches!(entry, MenuEntry::Item(MenuCommand::TerminalDock, _))
-                        });
-                    }
-                    if let Some(at) = menu.iter().position(|entry| {
-                        matches!(entry, MenuEntry::Item(MenuCommand::MoveTerminalToEditor, _))
-                    }) {
-                        menu.insert(
-                            at,
-                            MenuEntry::Item(MenuCommand::MoveTerminalToDock(!group.0), true),
-                        );
-                    }
-                }
-                menu
+                terminal_menu(
+                    tab.selection_range().is_some(),
+                    running,
+                    block,
+                    group,
+                    self.terminal.editor_at(self.terminal.group_at).is_some(),
+                    self.terminal.other_dock_in_use(),
+                )
             }
             &MenuTarget::Diff(id, right) => {
                 if self.editor.active().map(|d| d.id) != Some(id) {
@@ -994,7 +978,14 @@ impl App {
                 }
                 menu
             }
-            MenuTarget::Repository(root) => repository_menu(self.relative_path(root).is_some()),
+            MenuTarget::Repository(root) => {
+                if self.selected_commit_repositories(root).is_empty() {
+                    self.git.commit.selected_repositories.clear();
+                    repository_menu(self.relative_path(root).is_some())
+                } else {
+                    self.repository_selection_menu()
+                }
+            }
             MenuTarget::SearchResult(path, m) => {
                 let g = &self.panels.global;
                 let dir = m.is_none() && !g.engine.results.iter().any(|f| &f.path == path);

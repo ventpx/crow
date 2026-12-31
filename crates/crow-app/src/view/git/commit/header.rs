@@ -171,6 +171,11 @@ pub(super) fn draw_branch_row(
     if app.git.root.is_none() {
         return;
     }
+    let count = app.git.commit.selected_repositories.len();
+    if count > 0 && app.commit_shows_others() && app.git.branch.running.is_none() {
+        draw_selected_repositories(app, frame, row, count, hits);
+        return;
+    }
     let p = &*app.palette;
     let mut right = row.right();
     if sync_shown(app) {
@@ -226,6 +231,51 @@ fn head_label(app: &App) -> String {
         Head::Branch(name) => name.clone(),
         Head::Detached(oid) => format!("({oid})"),
     })
+}
+
+/// 多选后在原来的上下文行展示作用范围，避免继续触发当前仓库的同步。
+fn draw_selected_repositories(
+    app: &App,
+    frame: &mut Frame<'_>,
+    row: Rect,
+    count: usize,
+    hits: &mut Vec<(Rect, CommitTarget)>,
+) {
+    let hover = |target| app.pointer.hover == Hover::Commit(target);
+    let clear = Rect::new(row.x, row.y, row.h, row.h);
+    Button::new(clear, hover(CommitTarget::ClearRepositories)).tool(frame, &app.palette, row);
+    icons::close(frame, center(clear), 7.0, app.palette.text_muted, row);
+    hits.push((clear, CommitTarget::ClearRepositories));
+
+    let font = Font::ui(app.fonts.ui);
+    let fetch = t!("menu-git-fetch");
+    let mut push = t!("git-push-selected-count", count = count);
+    let fetch_w = frame.measure(font, fetch) + 16.0;
+    let room = (row.right() - clear.right() - 2.0 * BUTTON_GAP - fetch_w).max(0.0);
+    if frame.measure(font, &push) > room {
+        push = format!("{} ({count})", t!("menu-git-push"));
+    }
+    let push_w = (frame.measure(font, &push) + 16.0).min(room);
+    let mut right = row.right();
+    for (target, label, width, role) in [
+        (
+            CommitTarget::PushSelected,
+            push.as_str(),
+            push_w,
+            ButtonRole::Primary,
+        ),
+        (
+            CommitTarget::FetchSelected,
+            fetch,
+            fetch_w,
+            ButtonRole::Normal,
+        ),
+    ] {
+        let rect = Rect::new(right - width, row.y, width, row.h);
+        Button::new(rect, hover(target)).action(app, frame, label, role);
+        hits.push((rect, target));
+        right = rect.x - BUTTON_GAP;
+    }
 }
 
 /// 有没有同步控件：没有远程时没有东西可同步，但操作的进度和结果仍然显示在这里。

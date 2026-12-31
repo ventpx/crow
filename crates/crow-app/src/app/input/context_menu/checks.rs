@@ -272,8 +272,7 @@ impl App {
                 crow_config::SearchStyle::ALL.get(i) == Some(&self.search_style())
             }
             MenuCommand::OpenFolderIn(i) => {
-                crow_layout::OPEN_FOLDER_CHOICES.get(i)
-                    == Some(&self.config.open_folder_in_new_window)
+                crow_config::WorktreeOpen::ALL.get(i) == Some(&self.config.open_folder_location())
             }
             MenuCommand::DropFolder(i) => {
                 crow_config::FolderDrop::ALL.get(i)

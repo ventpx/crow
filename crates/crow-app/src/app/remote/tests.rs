@@ -271,3 +271,27 @@ fn over_ssh() {
     }
     remote::disconnect(&target);
 }
+
+#[test]
+fn interaction_remote_failure_offers_explicit_retry_and_details() {
+    let mut app = crate::app::snapshot::blank_app(true);
+    let target = Target::new("example-host").unwrap();
+    app.config.remote_enabled = Some(true);
+    app.remote.connecting = Some(target.clone());
+    app.remote.connecting_folder = "/tmp/original".into();
+    app.remote.after = After::Browse;
+    *app.remote.outcome.lock().unwrap() = Some(Err("test failure".into()));
+    app.poll_remote();
+    assert!(app.remote.connecting.is_none());
+    let action = app.notices.top().unwrap().action.clone().unwrap();
+    assert!(action.secondary_label().is_some());
+    let NoticeAction::RetryConnection(ref retry) = action else {
+        panic!("missing retry");
+    };
+    assert_eq!(retry.target, target);
+    assert_eq!(retry.folder, "/tmp/original");
+    assert_eq!(retry.after, After::Browse);
+    app.config.remote_enabled = Some(false);
+    app.perform_notice_action(action);
+    assert!(app.remote.connecting.is_none());
+}

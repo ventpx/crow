@@ -95,10 +95,7 @@ impl App {
     /// 关闭第 `index` 个标签；有未保存的修改时先询问。
     pub(in crate::app) fn close_tab(&mut self, index: usize) {
         if let Some(doc) = self.editor.documents.get(index) {
-            let ids = [doc.id];
-            if !self.confirm_editor_terminal_tabs(&ids) {
-                self.request_close(CloseRequest::Tabs(self.editor.panes.focused, ids.to_vec()));
-            }
+            self.request_close(CloseRequest::Tabs(self.editor.panes.focused, vec![doc.id]));
         }
     }
 
@@ -107,9 +104,7 @@ impl App {
         if ids.is_empty() {
             return;
         }
-        if !self.confirm_editor_terminal_tabs(&ids) {
-            self.request_close(CloseRequest::Tabs(self.editor.panes.focused, ids));
-        }
+        self.request_close(CloseRequest::Tabs(self.editor.panes.focused, ids));
     }
 
     pub(crate) fn asks_before_quit(&self) -> bool {
@@ -122,9 +117,7 @@ impl App {
     ///
     /// 下次启动时恢复会话（设置中关掉了「恢复上次的会话」时除外）。
     pub(crate) fn request_quit(&mut self) {
-        if !self.confirm_terminal_quit(CloseRequest::Quit) {
-            self.request_close(CloseRequest::Quit);
-        }
+        self.request_close(CloseRequest::Quit);
     }
 
     /// 重新启动 Crow：要求退出后再次启动（见 [`crate::relaunch`]），之后与退出相同，未保存的
@@ -173,7 +166,11 @@ impl App {
         if self.closing.confirming.is_some() {
             return true;
         }
-        if self.config.confirm_close != Some(true) || self.window.hidden {
+        if self.config.confirm_close != Some(true)
+            || self.window.hidden
+            || self.terminal_busy()
+            || !self.unsaved_on_quit().is_empty()
+        {
             return false;
         }
         let quits =
@@ -220,9 +217,7 @@ impl App {
     /// 询问。窗口关闭后其中的终端随之结束，有程序在运行时先确认。
     fn close_window_confirmed(&mut self) {
         if self.link.shared.others() || !self.last_window_quits() {
-            if !self.confirm_terminal_quit(CloseRequest::CloseWindow) {
-                self.request_close(CloseRequest::CloseWindow);
-            }
+            self.request_close(CloseRequest::CloseWindow);
         } else {
             self.request_quit();
         }
@@ -279,9 +274,7 @@ impl App {
             return;
         }
         self.remember_session();
-        if !self.confirm_terminal_quit(CloseRequest::CloseFolder) {
-            self.request_close(CloseRequest::CloseFolder);
-        }
+        self.request_close(CloseRequest::CloseFolder);
     }
 
     /// 处理关闭请求 `request`：没有修改的标签直接关闭，有未保存修改的先询问。
@@ -289,7 +282,11 @@ impl App {
     /// 退出、关闭目录窗口或切换目录时先备份未保存的内容，已备份的文档不再询问。只关闭标签且
     /// 开了 `editor.closeWithoutSaving` 时不询问，与在提示框中选择「不保存」相同。
     pub(in crate::app) fn request_close(&mut self, request: CloseRequest) {
+        if self.closing.confirming.is_some() {
+            return;
+        }
         if !self.close_dialog_pending() {
+            self.closing.tasks = None;
             self.closing.keep.clear();
         }
         self.close_checked(request, Vec::new());
@@ -553,9 +550,23 @@ impl App {
                     .is_ok_and(|at| discarded[at].1 == *revision)
             });
 
-        // 没有修改的标签先关闭，只有剩下的才需要询问。
+        // 在移除任何终端标签前，把受影响的程序并入同一次保存决定。
+        let tasks = self.terminal_tasks(&request);
+        let approved = self
+            .closing
+            .tasks
+            .as_ref()
+            .is_some_and(|(previous, shown)| {
+                previous == &request && tasks.iter().all(|task| shown.contains(task))
+            });
+        if !tasks.is_empty() && !approved {
+            self.closing.tasks = Some((request.clone(), tasks.clone()));
+            if dirty.is_empty() && self.confirm_terminal_quit(request.clone(), &tasks, &confirmed) {
+                return;
+            }
+        }
         let request = match request {
-            CloseRequest::Tabs(pane, ids) if !owns_dirty_sources => {
+            CloseRequest::Tabs(pane, ids) if !owns_dirty_sources && tasks.is_empty() => {
                 let clean: Vec<_> = ids
                     .iter()
                     .copied()
@@ -630,16 +641,32 @@ impl App {
         if self.window.handle.is_none() {
             return;
         }
+        let tasks = self
+            .closing
+            .tasks
+            .as_ref()
+            .filter(|(r, _)| Some(r) == prompt.request.as_ref());
+        let (save, discard) = if tasks.is_some() {
+            (
+                t!("workspace-close-save-and-close"),
+                t!("workspace-close-discard-and-close"),
+            )
+        } else {
+            (save, t!("workspace-close-dont-save"))
+        };
         let mut buttons = vec![
             AlertButton::new(save).mnemonic('s'),
             AlertButton::cancel(t!("common-cancel")),
             AlertButton {
                 key: Some(AlertKey::Command('d')),
-                ..AlertButton::new(t!("workspace-close-dont-save"))
+                ..AlertButton::new(discard)
             }
             .mnemonic('n'),
         ];
         let mut detail = detail;
+        if let Some((_, tasks)) = tasks {
+            detail = format!("{}\n\n{detail}", Self::terminal_task_summary(tasks));
+        }
         if keeps {
             buttons.push(AlertButton::new(t!("workspace-close-keep-untitled")).mnemonic('k'));
             detail = format!("{detail}\n\n{}", t!("workspace-close-keep-detail"));
@@ -669,6 +696,7 @@ impl App {
 
         match choice {
             SaveChoice::Cancel => {
+                self.closing.tasks = None;
                 if prompt.request == Some(CloseRequest::Quit) {
                     quit_abandoned();
                 }
@@ -791,6 +819,7 @@ impl App {
 
     /// 在所有未保存的修改都已保存或放弃之后，执行 `request` 对应的关闭。
     fn finish_close(&mut self, request: CloseRequest) {
+        self.closing.tasks = None;
         if !matches!(request, CloseRequest::Tabs(..)) {
             self.closing.saved.clear();
             self.closing.discarded.clear();
@@ -1080,6 +1109,8 @@ struct Waiting {
 /// 关闭与退出流程的状态，包括进行中的确认和退出条件。
 #[derive(Default)]
 pub struct Closing {
+    /// 本次确认中已列出的终端及其任务。关闭前有新任务时再次确认。
+    pub(in crate::app) tasks: Option<(CloseRequest, Vec<(u16, String)>)>,
     /// 页面保存已结束，但还需等待其他对话结束才能继续的关闭请求。
     saved: std::collections::VecDeque<SavePrompt>,
     discarded: std::collections::VecDeque<Waiting>,

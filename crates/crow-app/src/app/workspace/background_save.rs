@@ -129,7 +129,7 @@ impl App {
         match doc.finish_save(saved) {
             Ok(()) => {
                 if !quiet {
-                    self.flash(crow_i18n::t!("workspace-saved", name = name));
+                    self.routine_status(crow_i18n::t!("workspace-saved", name = name));
                 }
                 self.blame_saved(id);
                 self.git_document_saved(id);

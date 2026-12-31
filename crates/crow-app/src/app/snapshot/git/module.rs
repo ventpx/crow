@@ -248,9 +248,11 @@ fn drafts_stay_with_their_location() {
     assert_eq!(app.git.commit.message.text(), "a 的草稿");
     app.git_switch_repository(1);
     assert_eq!(app.git.commit.message.text(), "b 的草稿");
-    // 显示全部仓库时各仓库一起提交，共用一条提交信息：换仓库时仍然留着。
+    // 显示全部仓库后，草稿依旧跟随当前仓库。
     app.toggle_all_repositories();
     app.git_switch_repository(0);
+    assert_eq!(app.git.commit.message.text(), "a 的草稿");
+    app.git_switch_repository(1);
     assert_eq!(app.git.commit.message.text(), "b 的草稿");
     std::fs::remove_dir_all(&dir).unwrap();
 }

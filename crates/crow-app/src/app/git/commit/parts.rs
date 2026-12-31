@@ -2,9 +2,8 @@
 
 use super::*;
 
-/// 提交卡片底行的按钮：提交、下拉箭头、并排的「提交并推送…」和「生成提交信息」（后两项没有时
-/// 为 `None`）。
-type CardButtons = (Rect, Rect, Option<Rect>, Option<Rect>);
+/// 提交卡片底行的主操作、下拉箭头和可选的生成按钮。
+type CardButtons = (Rect, Rect, Option<Rect>);
 
 impl App {
     /// 计算提交视图的布局。
@@ -54,7 +53,7 @@ impl App {
             (bar, undo, more)
         });
         let card_share = self.commit_card_share();
-        let (card, message, message_settled, amend, buttons) = if card_share > 0.0 {
+        let (card, message, message_settled, into, buttons) = if card_share > 0.0 {
             // 卡片的下沿与「上一次提交」一栏的上沿重合：栏内文字上方已留 4。
             // 没有该栏时卡片离视图底部一个 `MARGIN`。
             let bottom = undo.map_or(panel.bottom(), |(bar, ..)| bar.y + MARGIN * undo_share);
@@ -63,7 +62,7 @@ impl App {
         } else {
             Default::default()
         };
-        let (commit, commit_menu, push, generate) = buttons;
+        let (commit, commit_menu, generate) = buttons;
         let top = banner.map_or(branch.bottom(), |(rect, _)| rect.bottom());
         let list_y = top + SIDEBAR_LIST_GAP;
         let above = match (card, undo) {
@@ -116,10 +115,9 @@ impl App {
             card,
             message,
             message_settled,
-            amend,
+            into,
             commit,
             commit_menu,
-            push,
             generate,
             undo,
             stashes,
@@ -129,12 +127,9 @@ impl App {
         }
     }
 
-    /// 提交卡片的各部分：卡片、提交信息（当前的和过渡结束后的）、「修改上次提交」，以及各个按钮。
+    /// 提交卡片的各部分：卡片、提交信息（当前的和过渡结束后的）、并入目标行和各个按钮。
     ///
-    /// 卡片贴着视图底部，信息变长时往上长。自上而下是「修改上次提交」一行、提交信息、按钮一行（见
-    /// [`App::classic_card_buttons`]）；进行中的合并、变基不能修改上一次提交，没有那一行。`share`
-    /// 是卡片露出的比例（见 [`App::commit_card_share`]）：不到 1 时整张卡片往下移，没露出的部分在视
-    /// 图底部下面。
+    /// 卡片贴着视图底部，信息变长时往上长。`share` 是卡片露出的比例（见 [`App::commit_card_share`]）。
     fn commit_card_parts(
         &self,
         panel: Rect,
@@ -148,9 +143,8 @@ impl App {
             .commit
             .message_motion
             .map_or(settled_h, |(from, clock)| clock.between(from, settled_h));
-        // 「修改上次提交」（修正、压缩到历史提交时是那一项）单独占提交信息上方的一行，始终可见。
-        let amendable = self.commit_amendable() || self.git.commit.into.is_some();
-        let top_row = if amendable { AMEND_TOP + AMEND_H } else { 0.0 };
+        let has_target = self.git.commit.into.is_some();
+        let top_row = if has_target { INTO_TOP + INTO_H } else { 0.0 };
         let card_h = top_row + message_h + FOOTER_GAP + FOOTER_H + CARD_INSET;
         let sunk = (1.0 - share) * (card_h + MARGIN);
         let card = Rect::new(
@@ -167,53 +161,24 @@ impl App {
             (card.w - 2.0 * CARD_INSET).max(0.0),
             FOOTER_H,
         );
-        let labels = self.git.commit.labels;
         let buttons = self.classic_card_buttons(footer);
-        // 「修改上次提交」的勾选框在这一段里离左边留 1，整段左移 1：勾选框的左边与按钮、信息文字
-        // 的左边对齐。
-        let amend_x = footer.x - 1.0;
-        let amend =
-            amendable.then(|| Rect::new(amend_x, card.y + AMEND_TOP, labels.amend, AMEND_H));
-        (Some(card), message, message_settled, amend, buttons)
+        // 勾选框左边留 1，整行左移 1 与按钮和信息文字对齐。
+        let into =
+            has_target.then(|| Rect::new(footer.x - 1.0, card.y + INTO_TOP, footer.w, INTO_H));
+        (Some(card), message, message_settled, into, buttons)
     }
 
-    /// 勾选式下提交卡片底行 `footer` 的各个按钮：「提交」「提交并推送…」靠左并排，下拉箭头在
-    /// 最右，开启「AI 生成提交信息」时生成按钮在箭头左侧。空间不足时先将「提交」移入下拉
-    /// 菜单，仍然不足时不显示生成按钮。
+    /// 主按钮与下拉箭头始终相连。剩余空间足够时在最右端显示生成按钮。
     fn classic_card_buttons(&self, footer: Rect) -> CardButtons {
-        let labels = self.git.commit.labels;
         let menu_w = BUTTON_MENU_W.min(footer.w);
-        let commit_menu = Rect::new(footer.right() - menu_w, footer.y, menu_w, FOOTER_H);
-        let room = (commit_menu.x - PUSH_GAP - footer.x).max(0.0);
-        let natural = labels.button + 2.0 * BUTTON_PAD;
+        let natural = self.git.commit.labels.button + 2.0 * BUTTON_PAD;
         let width = (self.git.commit.button_motion)
             .map_or(natural, |(from, clock)| clock.between(from, natural));
-        let generate_x = commit_menu.x - PUSH_GAP - BUTTON_MENU_W;
-        let push_w = labels.push + 2.0 * BUTTON_PAD;
-        let generation = self.commit_generation_on();
-        let end = if generation {
-            generate_x
-        } else {
-            commit_menu.x
-        };
-        let fits = footer.x + width.max(natural) + PUSH_GAP + push_w + PUSH_GAP <= end;
-        let available = self.commit_push_available();
-        let width = if available && !fits { push_w } else { width };
-        let commit = Rect::new(footer.x, footer.y, width.min(room), FOOTER_H);
-        let generate = (generation && commit.right() + PUSH_GAP <= generate_x)
+        let commit = Rect::new(footer.x, footer.y, width.min(footer.w - menu_w), FOOTER_H);
+        let menu = Rect::new(commit.right(), footer.y, menu_w, FOOTER_H);
+        let generate_x = footer.right() - BUTTON_MENU_W;
+        let generate = (self.commit_generation_on() && menu.right() + BUTTON_GAP <= generate_x)
             .then(|| Rect::new(generate_x, footer.y, BUTTON_MENU_W, FOOTER_H));
-        let push = (available && fits)
-            .then(|| Rect::new(commit.right() + PUSH_GAP, footer.y, push_w, FOOTER_H));
-        (commit, commit_menu, push, generate)
-    }
-
-    /// 保留提交中、已提交和历史修改等状态的专用按钮。
-    pub(super) fn commit_push_available(&self) -> bool {
-        self.git.commit.labels.push > 0.0
-            && !self.git.commit.busy
-            && self.git.commit.committed.is_none()
-            && !self.git.commit.amend
-            && self.git.commit.into.is_none()
-            && (self.git.status.as_ref()).is_some_and(|s| s.operation.is_none())
+        (commit, menu, generate)
     }
 }

@@ -80,12 +80,14 @@ fn replace_aside(temp: &Path, path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// 原子发布尚不存在的新文件：目标已存在时保留原文件并返回 [`std::io::ErrorKind::AlreadyExists`]。
+/// 在本机同一卷内独占改名，目标已存在或平台不支持时停止。
 ///
-/// 优先使用不覆盖目标的原子改名（Windows `MoveFileExW`、macOS `renamex_np(RENAME_EXCL)`、
-/// Linux `renameat2(RENAME_NOREPLACE)`），避免在 exFAT/FAT32/SMB 等不支持硬链接的卷上失败；
-/// 原子独占改名不可用时回退到硬链接，仍不支持硬链接时核对目标不存在后改名。
-pub(crate) fn publish_new_file(temp: &Path, path: &Path) -> std::io::Result<()> {
+/// # Errors
+///
+/// 返回系统的改名错误，不降级为可能覆盖的普通改名。
+pub fn rename_exclusive(temp: &Path, path: &Path) -> std::io::Result<()> {
+    crate::ensure_local(temp)?;
+    crate::ensure_local(path)?;
     #[cfg(windows)]
     {
         use std::os::windows::ffi::OsStrExt;
@@ -117,7 +119,21 @@ pub(crate) fn publish_new_file(temp: &Path, path: &Path) -> std::io::Result<()> 
             .map_err(|_| std::io::ErrorKind::InvalidInput)?;
         let to = CString::new(path.as_os_str().as_bytes())
             .map_err(|_| std::io::ErrorKind::InvalidInput)?;
-        match publish_new_at(libc::AT_FDCWD, &from, &to) {
+        publish_new_at(libc::AT_FDCWD, &from, &to)
+    }
+}
+
+/// 原子发布尚不存在的新文件：目标已存在时保留原文件并返回 [`std::io::ErrorKind::AlreadyExists`]。
+///
+/// 优先使用不覆盖目标的原子改名（Windows `MoveFileExW`、macOS `renamex_np(RENAME_EXCL)`、
+/// Linux `renameat2(RENAME_NOREPLACE)`），避免在 exFAT/FAT32/SMB 等不支持硬链接的卷上失败；
+/// 原子独占改名不可用时回退到硬链接，仍不支持硬链接时核对目标不存在后改名。
+pub(crate) fn publish_new_file(temp: &Path, path: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    return rename_exclusive(temp, path);
+    #[cfg(unix)]
+    {
+        match rename_exclusive(temp, path) {
             Ok(()) => Ok(()),
             Err(error) if is_no_exclusive_rename(&error) => match std::fs::hard_link(temp, path) {
                 Ok(()) => {

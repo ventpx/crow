@@ -519,7 +519,12 @@ impl Setting {
             Setting::LspCommand(id, _) => crow_lsp::servers_for(id).any(|server| has(server.name)),
             _ => false,
         };
-        server || has(self.label()) || self.description().is_some_and(|text| has(&text))
+        server
+            || has(self.label())
+            || self.key().is_some_and(|key| {
+                key.eq_ignore_ascii_case(query) || query.contains('.') && has(key)
+            })
+            || self.description().is_some_and(|text| has(&text))
     }
 
     /// 返回搜索 `query` 时列出的设置项，顺序与搜索结果中从上到下的顺序相同（见
@@ -642,6 +647,8 @@ pub struct SettingsLayout {
     pub groups: Vec<Rect>,
     /// 组上方的标题：标题所在行的位置和标题文字。
     pub headings: Vec<(Rect, Cow<'static, str>)>,
+    /// 高级分组的展开按钮。搜索时所有匹配项直接可见。
+    pub advanced: Option<Rect>,
     /// 组内行与行之间的细线。
     pub separators: Vec<Rect>,
     /// 各设置行。
@@ -752,13 +759,23 @@ impl SettingsLayout {
         } else {
             page.sections(listed)
         };
+        let mut advanced = None;
         let mut placed = false;
         for section in sections {
             if std::mem::replace(&mut placed, true) {
                 y += SETTINGS_GROUP_GAP;
             }
+            if !searching && section.items.first().is_some_and(|s| s.advanced()) {
+                advanced = Some(Rect::new(x, y, group_w, SETTINGS_ROW));
+                y += SETTINGS_ROW;
+                if listed.advanced != Some(page) {
+                    continue;
+                }
+            }
             let items = section.items.into_iter().peekable();
-            if let Some(title) = section.title {
+            if advanced.is_none()
+                && let Some(title) = section.title
+            {
                 // 与组的底色左对齐。
                 let line = Rect::new(x, y, group_w, SETTINGS_TITLE);
 
@@ -834,6 +851,7 @@ impl SettingsLayout {
             body,
             groups,
             headings,
+            advanced,
             separators,
             rows,
 

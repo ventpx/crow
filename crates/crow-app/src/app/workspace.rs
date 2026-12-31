@@ -17,6 +17,7 @@ pub(crate) mod aux_tabs;
 pub(super) mod copying;
 pub(super) mod exclude;
 pub(super) mod file_drop;
+pub(super) mod file_undo;
 pub(super) mod file_work;
 pub(super) mod files;
 pub(super) mod folders;

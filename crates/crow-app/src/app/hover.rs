@@ -243,6 +243,7 @@ impl Hover {
                         | workspace::search_dialog::DialogPart::Ignored
                         | workspace::search_dialog::DialogPart::Dock
                         | workspace::search_dialog::DialogPart::Stop
+                        | workspace::search_dialog::DialogPart::Replace
                         | workspace::search_dialog::DialogPart::CopyAll
                         | workspace::search_dialog::DialogPart::OpenInEditor
                         | workspace::search_dialog::DialogPart::Close
@@ -251,6 +252,7 @@ impl Hover {
                 | Hover::SearchDock(
                     workspace::search_dialog::DialogPart::Option(_)
                         | workspace::search_dialog::DialogPart::Stop
+                        | workspace::search_dialog::DialogPart::Replace
                         | workspace::search_dialog::DialogPart::CopyAll
                         | workspace::search_dialog::DialogPart::OpenInEditor
                 )
@@ -305,6 +307,9 @@ impl Hover {
                     CommitTarget::Log
                         | CommitTarget::History(HistoryTarget::Log | HistoryTarget::Commit(_))
                         | CommitTarget::Sync
+                        | CommitTarget::FetchSelected
+                        | CommitTarget::PushSelected
+                        | CommitTarget::ClearRepositories
                         | CommitTarget::Location
                         | CommitTarget::StashDropAll
                         | CommitTarget::WorktreeNew

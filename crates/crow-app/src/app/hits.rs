@@ -48,6 +48,8 @@ pub(crate) struct DiagnosticCardHit {
     pub(crate) zone: Rect,
     /// 「快速修复」的点击区域；该处没有快速修复时为 `None`。
     pub(crate) fix: Option<Rect>,
+    pub(crate) revision: u64,
+    pub(crate) direct: Option<u64>,
     /// 右上角复制按钮的点击区域；指针不在卡片上时不显示，为 `None`。
     pub(crate) copy: Option<Rect>,
     /// 卡片所用的诊断排版缓存（见 `App::lsp_entry_layout`）。

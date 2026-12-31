@@ -111,7 +111,7 @@ impl App {
         let status = self.git.status.as_ref();
         let ready = status.is_some_and(|s| self.commit_blocker(s).is_none());
         let mut commits = vec![MenuEntry::Item(MenuCommand::CommitRun, ready && !busy)];
-        // 这里是完整的命令列表：卡片里有并排的推送按钮时也列出「提交并推送」。
+        // 更多菜单保留完整的提交命令。
         commits.extend(self.commit_menu_items(true));
         let amend = MenuEntry::Item(MenuCommand::CommitAmend, self.commit_amendable());
         if !commits
@@ -191,7 +191,7 @@ impl App {
         entries
     }
 
-    /// 下拉菜单补上卡片里放不下的提交操作。
+    /// 下拉菜单补上主按钮以外的提交操作。
     pub(in crate::app) fn commit_button_menu(
         &self,
     ) -> Vec<crate::app::input::context_menu::MenuEntry> {
@@ -206,7 +206,7 @@ impl App {
             items.insert(0, MenuEntry::Item(MenuCommand::CommitRun, ready));
             return items;
         }
-        self.commit_menu_items(self.commit_parts().push.is_none())
+        self.commit_menu_items(true)
     }
 
     /// 提交按钮菜单的各项；`push` 为假时不列「提交并推送」。
@@ -218,22 +218,18 @@ impl App {
         let mut entries = Vec::new();
         let enabled = idle && (!clean || self.git.commit.amend);
         // 并入历史提交时提交以后要变基，不再推送、同步。
-        let pushes = enabled && self.git.commit.into.is_none();
-        if push {
-            entries.push(MenuEntry::Item(MenuCommand::CommitPush, pushes));
+        if !self.git.remotes.is_empty() {
+            let pushes = enabled && self.git.commit.into.is_none();
+            if push {
+                entries.push(MenuEntry::Item(MenuCommand::CommitPush, pushes));
+            }
+            entries.extend([
+                MenuEntry::Item(MenuCommand::CommitReview, pushes),
+                MenuEntry::Item(MenuCommand::OpenReview, idle),
+                MenuEntry::Item(MenuCommand::CommitSync, pushes),
+                MenuEntry::Separator,
+            ]);
         }
-        entries.extend([
-            MenuEntry::Item(
-                MenuCommand::CommitReview,
-                pushes && !self.git.remotes.is_empty(),
-            ),
-            MenuEntry::Item(
-                MenuCommand::OpenReview,
-                idle && !self.git.remotes.is_empty(),
-            ),
-            MenuEntry::Item(MenuCommand::CommitSync, pushes),
-            MenuEntry::Separator,
-        ]);
         entries.extend([
             MenuEntry::Item(MenuCommand::CommitSignOff, true),
             MenuEntry::Item(MenuCommand::CommitNoVerify, idle),

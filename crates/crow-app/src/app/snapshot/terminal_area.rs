@@ -144,31 +144,35 @@ fn terminal_resize_animation_retargets_without_jumping() {
     app.terminal.tabs[0].insert_pane(TermTab::new(3, size), Some(Axis::Column));
     paint(&mut app);
     app.pointer.modifiers = ModifiersState::SHIFT;
-    app.terminal.frozen = Some(Duration::from_millis(20));
     let width = app.terminal_content_card().w;
     assert!(app.terminal_resize_key(&Key::Named(Tab), false));
     assert!(app.terminal_resize_key(&Key::Named(ArrowLeft), false));
-    app.settle_animations();
-    let mid = app.terminal_content_card().w;
-    assert!(mid > width && mid < width + 16.0);
-    assert!(app.terminal_resize_key(&Key::Named(ArrowLeft), true));
-    assert_eq!(app.terminal_content_card().w, mid);
-    let tick = |app: &mut App, ms| {
-        app.terminal.key_resize.as_mut().unwrap().clock = crate::app::animation::Clock::stopped(
-            Duration::from_millis(90),
-            Duration::from_millis(ms),
-        );
-        app.settle_animations();
-    };
-    tick(&mut app, 30);
+    let start = app.terminal.key_resize.as_ref().unwrap().last;
+    for _ in 0..10 {
+        assert!(app.terminal_resize_key(&Key::Named(ArrowLeft), true));
+    }
+    app.advance_terminal_resize(start + Duration::from_millis(120));
+    assert_eq!(app.terminal_content_card().w, width + 1.0);
+    for ms in (130..=640).step_by(10) {
+        app.advance_terminal_resize(start + Duration::from_millis(ms));
+    }
     let continued = app.terminal_content_card().w;
-    assert!(continued > width + 16.0 && continued < width + 32.0);
+    assert_eq!(continued, width + 57.0);
     shoot_if_asked(&mut app, "terminal-resize-repeat");
     assert!(app.terminal_resize_key(&Key::Named(ArrowRight), false));
-    assert_eq!(app.terminal_content_card().w, continued);
-    tick(&mut app, 90);
+    assert_eq!(app.terminal_content_card().w, continued - 1.0);
+    app.release_terminal_resize_key(&Key::Named(ArrowRight));
+    app.advance_terminal_resize(start + Duration::from_secs(2));
     assert!(app.terminal.key_resize.is_none());
-    assert!((app.terminal_content_card().w - width - 16.0).abs() <= 2.0);
+    assert_eq!(app.terminal_content_card().w, continued - 1.0);
+    assert!(app.terminal_resize_key(&Key::Named(ArrowLeft), false));
+    let start = app.terminal.key_resize.unwrap().last;
+    for ms in (16..=640).step_by(16) {
+        app.advance_terminal_resize(start + Duration::from_millis(ms));
+    }
+    assert_eq!(app.terminal_content_card().w, continued + 56.0);
+    app.advance_terminal_resize(start + Duration::from_secs(2));
+    assert_eq!(app.terminal_content_card().w, continued + 61.0);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -196,12 +200,15 @@ fn shift_tab_arrows_resize_the_active_nested_terminal() {
         assert!(app.terminal_resize_key(&Key::Named(key), repeat));
     }
     let after = app.terminal_content_card();
-    assert!((after.w - before.w - 32.0).abs() <= 2.0);
-    assert!((after.h - before.h - 16.0).abs() <= 1.0);
+    assert_eq!(after.w, before.w + 1.0);
+    assert_eq!(after.h, before.h + 1.0);
     assert_eq!(app.terminal.tab().unwrap().id, 3);
-    for _ in 0..40 {
-        assert!(app.terminal_resize_key(&Key::Named(ArrowDown), true));
+    assert!(app.terminal_resize_key(&Key::Named(ArrowDown), false));
+    let start = app.terminal.key_resize.as_ref().unwrap().last;
+    for frame in 1..=200 {
+        app.advance_terminal_resize(start + std::time::Duration::from_millis(frame * 16));
     }
+    assert!(app.terminal.key_resize.is_none());
     assert!((app.terminal_pane_geometry().bodies[1].h - 80.0).abs() <= 1.0);
     app.finish_terminal_resize();
     #[cfg(unix)]
@@ -213,6 +220,33 @@ fn shift_tab_arrows_resize_the_active_nested_terminal() {
     app.finish_terminal_resize();
     #[cfg(unix)]
     assert_eq!(app.input_sent_to(&log, 3), b"\x1b[Z");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn shift_tab_arrows_move_one_pixel_across_three_panes() {
+    use winit::keyboard::{Key, ModifiersState, NamedKey::*};
+
+    let (mut app, dir, _) = terminal_app("terminal-resize-pixels");
+    let size = app.terminal_size();
+    for id in [2, 3] {
+        app.terminal.tabs[0].insert_pane(TermTab::new(id, size), Some(Axis::Row));
+    }
+    app.focus_terminal_pane(0);
+    app.relayout();
+    app.pointer.modifiers = ModifiersState::SHIFT;
+    assert!(app.terminal_resize_key(&Key::Named(Tab), false));
+    let before = app.terminal_pane_geometry().bodies;
+    for (key, sign) in [(ArrowRight, 1.0), (ArrowLeft, -1.0)] {
+        for _ in 0..60 {
+            let old = app.terminal_pane_geometry().bodies;
+            assert!(app.terminal_resize_key(&Key::Named(key), false));
+            let new = app.terminal_pane_geometry().bodies;
+            assert_eq!(new[0].w, old[0].w + sign);
+            assert_eq!(new[2].x, before[2].x);
+        }
+    }
+    assert_eq!(app.terminal_pane_geometry().bodies[0].w, before[0].w);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -229,17 +263,10 @@ fn shift_tab_arrows_resize_terminal_groups() {
     paint(&mut app);
     let width = app.terminal_content_card().w;
     assert!(app.terminal_resize_key(&Key::Named(Tab), false));
-    app.terminal.frozen = Some(std::time::Duration::from_millis(20));
     assert!(app.terminal_resize_key(&Key::Named(ArrowLeft), false));
-    app.settle_animations();
-    let mid = app.terminal_content_card().w;
-    assert!(mid > width && mid < width + 16.0);
-    app.terminal.key_resize.as_mut().unwrap().clock = crate::app::animation::Clock::stopped(
-        std::time::Duration::from_millis(90),
-        std::time::Duration::from_millis(90),
-    );
-    app.settle_animations();
-    assert!((app.terminal_content_card().w - width - 16.0).abs() <= 1.0);
+    assert_eq!(app.terminal_content_card().w, width + 1.0);
+    assert!(app.terminal_resize_key(&Key::Named(ArrowRight), false));
+    assert_eq!(app.terminal_content_card().w, width);
     app.set_focus(Focus::Editor);
     assert!(app.input.terminal_resize.is_none());
     std::fs::remove_dir_all(dir).unwrap();

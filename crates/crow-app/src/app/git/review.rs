@@ -73,6 +73,21 @@ impl Review {
             && !(project.eq_ignore_ascii_case(&self.project) && branch == self.push.branch)
     }
 
+    fn into_action(self) -> NoticeAction {
+        if !self.api
+            && self.push.repo.forge == Forge::GitLab
+            && self.target == self.project
+            && (self.branch.is_empty() || self.valid_target(&self.target, &self.branch))
+        {
+            NoticeAction::MergeRequest {
+                url: self.browser(),
+                existing: false,
+            }
+        } else {
+            NoticeAction::Review(Box::new(self))
+        }
+    }
+
     pub(super) fn view(&self) -> QuestionView {
         let value = |label, text| QuestionValue {
             label,
@@ -411,13 +426,21 @@ impl App {
                         && self.git.root.as_ref() == Some(&r.push.root)
                         && self.overlays.form_dialog.is_none() =>
                 {
-                    self.show_review(r)
+                    self.perform_notice_action(r.into_action())
                 }
-                Reply::Offer(r, _) => self.notify_with(
-                    NoticeKind::Done,
-                    t!("git-branch-pushed", branch = r.push.branch.as_str()),
-                    NoticeAction::Review(Box::new(r)),
-                ),
+                Reply::Offer(r, _) => {
+                    let branch = r.push.branch.as_str();
+                    let message = if self.git.repositories.len() > 1 {
+                        t!(
+                            "git-repository-branch-pushed",
+                            repo = r.project.as_str(),
+                            branch = branch
+                        )
+                    } else {
+                        t!("git-branch-pushed", branch = branch)
+                    };
+                    self.notify_with(NoticeKind::Done, message, r.into_action());
+                }
                 Reply::Browser(id, url) if current(self, id) => {
                     self.close_form_dialog();
                     self.open_web_link(url, false);

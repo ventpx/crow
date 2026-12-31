@@ -555,3 +555,23 @@ fn mnemonic_letter_presses_its_button_when_allowed() {
         None
     );
 }
+
+/// 确认框只显示有界的可读文本。执行时仍使用原始内容。
+pub(in crate::app) fn preview_line(text: &str, limit: usize) -> String {
+    let mut chars = text.chars();
+    let mut line: String = chars
+        .by_ref()
+        .take(limit)
+        .map(|c| match c {
+            '\n' | '\r' => '↵',
+            '\t' => '⇥',
+            '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => '�',
+            c if c.is_control() => '�',
+            c => c,
+        })
+        .collect();
+    if chars.next().is_some() {
+        line.push('…');
+    }
+    line
+}

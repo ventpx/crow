@@ -5,6 +5,8 @@ use super::*;
 /// 设置页中随状态列出的行：格式化页的各语言，Vim 分组下与快捷键冲突的键。
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Listed {
+    /// 本次查看设置时展开的高级分组，不写入偏好。
+    pub advanced: Option<SettingsPage>,
     /// 「格式化工具」一组列出的语言 id。
     pub format: Vec<&'static str>,
     /// Some 表示有待导入的主题，值表示已有同名用户主题。

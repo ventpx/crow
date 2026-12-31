@@ -167,7 +167,7 @@ impl App {
                 MenuCommand::CopyMarkdown => {
                     if let Some(source) = self.markdown_selected_source() {
                         self.set_clipboard(source, false);
-                        self.flash(crow_i18n::t!("editor-selection-copied"));
+                        self.routine_status(crow_i18n::t!("editor-selection-copied"));
                     }
                 }
                 MenuCommand::Paste => self.paste(),
@@ -386,9 +386,9 @@ impl App {
             }
             MenuTarget::OpenFolderIn => {
                 if let MenuCommand::OpenFolderIn(i) = command
-                    && let Some(&choice) = crow_layout::OPEN_FOLDER_CHOICES.get(i)
+                    && let Some(&choice) = crow_config::WorktreeOpen::ALL.get(i)
                 {
-                    self.config.open_folder_in_new_window = choice;
+                    self.config.open_folder_in_new_window = Some(choice);
                     self.save_config();
                     self.request_redraw();
                 }
@@ -826,6 +826,28 @@ impl App {
         self.repo_of(target).map(|(root, _)| root)
     }
 
+    /// 只接受选中的仓库根目录。文件、普通目录或混合选区都不能扩大成整个仓库。
+    pub(super) fn selected_tree_repositories(&self) -> Vec<PathBuf> {
+        let Some(ws) = self
+            .editor
+            .workspace
+            .as_ref()
+            .filter(|w| w.multi_selected() && self.git_enabled())
+        else {
+            return Vec::new();
+        };
+        let mut roots = Vec::new();
+        for path in ws.selection() {
+            let Some(root) = self.git_root_at(&path) else {
+                return Vec::new();
+            };
+            if !roots.contains(&root) {
+                roots.push(root);
+            }
+        }
+        if roots.len() >= 2 { roots } else { Vec::new() }
+    }
+
     /// 执行文件树菜单中的命令 `command`；`path` 为右键点中的项，`None` 表示根目录。
     pub(in crate::app) fn run_tree_command(&mut self, command: MenuCommand, path: Option<PathBuf>) {
         let Some(root) = self.editor.root().map(Path::to_path_buf) else {
@@ -844,6 +866,9 @@ impl App {
             let selection = self.editor.workspace.as_ref().map(|w| w.selection());
             let selection = selection.unwrap_or_default();
             match command {
+                MenuCommand::GitPushRepositories | MenuCommand::GitFetchRepositories => {
+                    self.run_selected_repositories(self.selected_tree_repositories(), command);
+                }
                 MenuCommand::OpenFiles => self.open_tree_selection(),
                 MenuCommand::CompareFiles => {
                     if let [left, right] = &self.tree_selected_files()[..] {
@@ -971,7 +996,7 @@ impl App {
             MenuCommand::TerminalClear => self.clear_terminal(),
             MenuCommand::TerminalMaximize => self.toggle_terminal_maximized(),
             MenuCommand::TerminalDock => self.toggle_terminal_position(),
-            MenuCommand::NewTerminal => self.new_terminal_tab(),
+            MenuCommand::NewTerminal => self.new_terminal_here(None),
             MenuCommand::SplitTerminal(axis) => self.split_terminal(axis),
             MenuCommand::MoveTerminalRight | MenuCommand::MoveTerminalDown => {
                 self.move_terminal_to_new_group();
@@ -1047,6 +1072,10 @@ impl App {
     /// 执行提交视图中仓库标题行的菜单命令，都作用于该仓库的根目录 `root`。
     fn run_repository_command(&mut self, command: MenuCommand, root: &Path) {
         match command {
+            MenuCommand::GitPushRepositories | MenuCommand::GitFetchRepositories => {
+                self.run_selected_repositories(self.selected_commit_repositories(root), command);
+                self.git.commit.selected_repositories.clear();
+            }
             MenuCommand::GitFetch
             | MenuCommand::GitPull
             | MenuCommand::GitPullRebase

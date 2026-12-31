@@ -526,13 +526,15 @@ impl App {
         self.request_redraw();
     }
 
-    /// 确认后把 `paths` 里的各项移入 `dir`。
-    ///
-    /// 先弹出提示框，用户确认后才移动。移动没有撤销，确认可以避免误拖。
-    /// 配置项 `tree.confirmDragAndDrop` 为 `false`（提示框上勾选过「不再询问」）时不询问，
-    /// 直接移动。
+    /// 单项且能安全撤销时直接移动。保留主动开启的确认和高风险操作的保护。
     fn ask_move(&mut self, paths: Vec<PathBuf>, dir: PathBuf) {
-        if self.config.confirm_drag_and_drop != Some(false) && self.window.handle.is_some() {
+        if self.config.confirm_drag_and_drop != Some(true)
+            && let [path] = paths.as_slice()
+            && self.move_with_undo(path, &dir)
+        {
+            return;
+        }
+        if self.window.handle.is_some() {
             use crate::app::AlertButton;
 
             let to = crow_editor::display_name(&dir);
@@ -552,26 +554,14 @@ impl App {
                 AlertButton::new(t!("workspace-tree-move")),
                 AlertButton::cancel(t!("common-cancel")),
             ];
-            let asked = Some((t!("workspace-tree-dont-ask"), false));
-            self.show_alert(&message, "", buttons, asked, move |index, never| {
-                (index == 0).then(|| UserEvent::Move(paths.clone(), dir.clone(), never))
+            self.show_alert(&message, "", buttons, None, move |index, _| {
+                (index == 0).then(|| UserEvent::Move(paths.clone(), dir.clone()))
             });
             return;
         }
 
         // 不需要询问、没有窗口（测试中）时直接移动。
         self.move_entries(&paths, &dir);
-    }
-
-    /// 处理提示框上的「移动」按钮。
-    ///
-    /// `never_ask` 为 `true`（勾选了「不再询问」）时写入配置，之后拖动不再询问。
-    pub(in crate::app) fn confirm_move(&mut self, paths: &[PathBuf], dir: &Path, never_ask: bool) {
-        if never_ask {
-            self.config.confirm_drag_and_drop = Some(false);
-            self.save_config();
-        }
-        self.move_entries(paths, dir);
     }
 
     /// 把 `paths` 里的各项移入目录 `dir`，并同步更新文件树和已打开文档的路径；移动后选中移过去
@@ -607,7 +597,7 @@ impl App {
 
     /// 移动完成：更新文件树和已打开文档的路径，选中移过去的各项；`results` 是 `paths` 中各项
     /// 的结果。
-    fn entries_moved(
+    pub(super) fn entries_moved(
         &mut self,
         paths: &[PathBuf],
         results: Vec<std::io::Result<crow_backend::fs::Destination>>,

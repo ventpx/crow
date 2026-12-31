@@ -176,6 +176,7 @@ fn pushing_another_branch_pushes_that_branch() {
     let Some((mut app, root)) = git_app("git-push-other-branch", false) else {
         return;
     };
+    app.config.git_confirm_push = Some(true);
     git_in(&root, &["add", "-A"]);
     git_in(&root, &["commit", "-q", "-m", "base"]);
     let remote = root.with_extension("remote.git");

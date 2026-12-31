@@ -257,9 +257,12 @@ fn draw_current_row(
         app.pointer.hover,
         Hover::Commit(CommitTarget::CurrentFold | CommitTarget::CurrentCheck)
     );
-    if !quiet {
-        draw_header_band(app, frame, (list, band), hovered);
-    }
+    let selected = app
+        .git
+        .root
+        .as_ref()
+        .is_some_and(|r| app.git.commit.selected_repositories.contains(r));
+    draw_header_band(app, frame, (list, band), hovered, selected);
     let cy = band.y + COMMIT_ROW / 2.0;
     let (arrow, check, icon, name_x) = header_columns(app, band, quiet);
     if !quiet {
@@ -287,10 +290,17 @@ fn draw_current_row(
     let count_w = frame.measure(Font::ui(app.fonts.ui_small), &count) + 2.0 * END_CENTER;
     let clip = Rect::new(list.x, band.y, band.right() - count_w - list.x, COMMIT_ROW);
     let clip = clip.intersect(list);
-    icons::folder_small(frame, (icon + 6.0, cy), p.accent, clip);
+    let highlighted = selected || app.git.commit.selected_repositories.is_empty();
+    let folder = if highlighted { p.accent } else { p.text_muted };
+    icons::folder_small(frame, (icon + 6.0, cy), folder, clip);
     // 仓库名用正文字号，比下面小号淡色的组名高一级。
     let name = app.git_current_repository_name();
-    let end = ui_text(frame, app, name_x, band, &name, p.text, clip);
+    let ink = if quiet && !highlighted {
+        p.text_muted
+    } else {
+        p.text
+    };
+    let end = ui_text(frame, app, name_x, band, &name, ink, clip);
     let state = (app.git.root.as_deref()).map(|root| app.place_state(root));
     let state = state.unwrap_or_default();
     let branch = CommitTarget::CurrentBranch;
@@ -298,9 +308,7 @@ fn draw_current_row(
     if !quiet {
         draw_count_pill(app, frame, band, &count, list);
     }
-    if !quiet {
-        hits.push((band.intersect(list), target));
-    }
+    hits.push((band.intersect(list), target));
 }
 
 /// 绘制多仓库时当前仓库一节的底色：一张圆角卡片，覆盖它的标题行和改动列表，先于各行绘制。
@@ -327,15 +335,30 @@ pub(super) fn draw_sections(app: &App, frame: &mut Frame<'_>, list: Rect, block:
 
 /// 当前仓库一节卡片的底色。
 pub(super) fn current_fill(app: &App) -> Color {
-    app.palette.accent.alpha(0.08)
+    let alpha = if app.git.commit.selected_repositories.is_empty() {
+        0.08
+    } else {
+        0.0
+    };
+    app.palette.accent.alpha(alpha)
 }
 
-/// 有更改的仓库的标题行悬停时铺悬停的底色。
-fn draw_header_band(app: &App, frame: &mut Frame<'_>, (list, band): (Rect, Rect), hovered: bool) {
-    if hovered {
-        let shade = Rect::new(band.x, band.y + 1.0, band.w, band.h - 2.0);
-        frame.rect_clipped(shade, RADIUS_ROW, app.palette.hover, list);
-    }
+/// 多选时仅高亮选中的仓库标题。
+fn draw_header_band(
+    app: &App,
+    frame: &mut Frame<'_>,
+    (list, band): (Rect, Rect),
+    hovered: bool,
+    selected: bool,
+) {
+    let fill = if selected {
+        app.palette.accent.alpha(0.19)
+    } else if hovered {
+        app.palette.hover
+    } else {
+        return;
+    };
+    frame.rect_clipped(band.inset(0.0, 1.0), RADIUS_ROW, fill, list);
 }
 
 /// 鼠标停在 `target` 上时给这一行铺悬停的底色。
@@ -371,11 +394,12 @@ fn draw_repository_row(
     let p = &*app.palette;
     let target = CommitTarget::OtherRepository(repo);
     let hovered = app.pointer.hover == Hover::Commit(target);
-    if quiet {
-        shade_hovered(app, frame, (list, band), target);
-    } else {
-        draw_header_band(app, frame, (list, band), hovered);
-    }
+    let selected = app
+        .git
+        .repositories
+        .get(repo)
+        .is_some_and(|r| app.git.commit.selected_repositories.contains(r));
+    draw_header_band(app, frame, (list, band), hovered, selected);
     let cy = band.y + COMMIT_ROW / 2.0;
     let state = (app.git.repositories.get(repo)).map(|root| app.place_state(root));
     let state = state.unwrap_or_default();
@@ -406,8 +430,13 @@ fn draw_repository_row(
             hits.push((hit.intersect(list), CommitTarget::OtherGroupCheck(repo)));
         }
     }
-    let ink = if quiet { p.text_muted } else { p.text };
-    icons::folder_small(frame, (icon + 6.0, cy), p.text_muted, clip);
+    let ink = if quiet && !selected {
+        p.text_muted
+    } else {
+        p.text
+    };
+    let folder = if selected { p.accent } else { p.text_muted };
+    icons::folder_small(frame, (icon + 6.0, cy), folder, clip);
     // 仓库名用正文字号，比下面小号淡色的组名高一级。
     let name = app.git_repository_name(repo);
     let end = ui_text(frame, app, name_x, band, &name, ink, clip);
@@ -530,8 +559,9 @@ fn draw_other_group(
     let header = OtherRow::Group(repo, group);
     let turn = app.other_fold_turn(header, open) * std::f32::consts::FRAC_PI_2;
     icons::chevron_turned(frame, (arrow, cy), 6.0, turn, p.text_dim, list);
-    let check = arrow + check_gap(app);
-    if check_gap(app) > 0.0 {
+    let selectable = !staging || group == OtherGroup::Staged;
+    let check = if selectable { arrow + CHECK } else { arrow };
+    if selectable {
         let state = app.other_group_state(repo, Some(group));
         controls::list_checkbox(frame, &app.palette, (check, cy), state, list);
         let hit = Rect::new(check - 8.0, band.y + 4.0, 16.0, 16.0);
@@ -636,7 +666,7 @@ fn draw_other_file(
     let check = band.x + ARROW + (depth + 1) as f32 * INDENT + check_gap(app);
     if check_gap(app) > 0.0 {
         let state = app.other_status(repo, |_, status| {
-            (status.entries.get(entry)).and_then(|e| app.other_pick_state(e))
+            (status.entries.get(entry)).and_then(|e| app.other_checked(&e.path).then_some(true))
         });
         let state = state.flatten();
         controls::list_checkbox(frame, &app.palette, (check, cy), state, list);

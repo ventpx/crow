@@ -179,7 +179,7 @@ impl App {
     }
 
     /// 以已经查询到的操作作为光标处的结果，并打开代码操作菜单。
-    pub(super) fn show_found_actions(&mut self, found: Found) {
+    pub(super) fn show_found_actions(&mut self, found: Found, direct: bool) {
         self.cancel_lsp(Lane::Actions);
         self.lsp.actions = Actions {
             anchor: self.actions_anchor(),
@@ -188,7 +188,11 @@ impl App {
             found: Some(found),
             diagnosed: self.caret_diagnosed(),
         };
-        self.open_action_menu();
+        if direct {
+            self.accept_lsp_action(0);
+        } else {
+            self.open_action_menu();
+        }
     }
 
     /// 保留当前查询的操作，按菜单的分组和顺序排列。

@@ -58,7 +58,7 @@ impl Checks {
     }
 
     /// 同 [`Checks::skips`]，连同记录时改名前的路径，没有时为 `None`。
-    pub(in crate::app::git) fn file_skips(&self, path: &Path) -> Option<&FileSkips> {
+    pub(in crate::app::git::commit) fn file_skips(&self, path: &Path) -> Option<&FileSkips> {
         self.skipped.get(path).filter(|s| !s.is_empty())
     }
 
@@ -111,28 +111,6 @@ impl Checks {
         }
     }
 
-    /// 按别处记下的勾选恢复文件 `path`（`untracked` 是否未跟踪）：`on` 是否勾上，`skips` 是其中
-    /// 取消勾选的各处改动。
-    pub(in crate::app::git) fn restore(
-        &mut self,
-        path: &Path,
-        (untracked, on): (bool, bool),
-        skips: Option<FileSkips>,
-    ) {
-        self.version += 1;
-        self.included.remove(path);
-        self.excluded.remove(path);
-        match (on, untracked || self.excluded_by_dir(path)) {
-            (true, true) => _ = self.included.insert(path.to_path_buf()),
-            (false, false) => _ = self.excluded.insert(path.to_path_buf()),
-            _ => {}
-        }
-        match skips.filter(|s| on && !s.is_empty()) {
-            Some(skips) => _ = self.skipped.insert(path.to_path_buf(), skips),
-            None => _ = self.skipped.remove(path),
-        }
-    }
-
     /// 记下文件 `entry` 取消勾选的各处改动 `changes`。
     pub(in crate::app::git) fn set_skips(&mut self, entry: &Entry, changes: Vec<Skip>) {
         self.version += 1;
@@ -141,12 +119,6 @@ impl Checks {
         }
         let from = entry.from.clone();
         (self.skipped).insert(entry.path.clone(), FileSkips { from, changes });
-    }
-
-    /// 取出文件 `path` 取消勾选的各处改动（换仓库时带到其他仓库的记录里）。
-    pub(in crate::app::git) fn take_skips(&mut self, path: &Path) -> Option<FileSkips> {
-        self.version += 1;
-        self.skipped.remove(path)
     }
 
     /// 取消勾选的各处改动全部作废（`HEAD` 变了，记下的行不再对应）。

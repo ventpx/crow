@@ -625,6 +625,22 @@ fn aliases(resolved: &Path, current: Option<&std::fs::Metadata>, other: &Path) -
     }
 }
 
+/// 返回本机文件或目录的卷号和文件编号，供短期操作核对路径是否已被替换。
+pub fn local_file_id(path: &Path) -> Option<(u64, u64)> {
+    crate::ensure_local(path).ok()?;
+    #[cfg(windows)]
+    {
+        let (volume, high, low) = windows_file_id(path)?;
+        Some((volume.into(), (u64::from(high) << 32) | u64::from(low)))
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let m = std::fs::metadata(path).ok()?;
+        Some((m.dev(), m.ino()))
+    }
+}
+
 #[cfg(windows)]
 #[allow(unsafe_code)]
 fn windows_file_id(path: &Path) -> Option<(u32, u32, u32)> {

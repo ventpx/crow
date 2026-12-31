@@ -153,6 +153,8 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::LocationPrune => t!("git-location-prune"),
         MenuCommand::LocationForget => t!("git-location-forget"),
         MenuCommand::GitFetch => t!("menu-git-fetch"),
+        MenuCommand::GitFetchRepositories => t!("menu-git-fetch-repositories"),
+        MenuCommand::GitPushRepositories => t!("menu-git-push-repositories"),
         MenuCommand::GitPull => t!("menu-git-pull"),
         MenuCommand::GitPush => t!("menu-git-push"),
         MenuCommand::GitPullRebase => t!("menu-git-pull-rebase"),
@@ -219,7 +221,7 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::ToggleBlame => t!("menu-git-blame"),
         MenuCommand::MergeBlame(_) => t!("menu-git-blame"),
         MenuCommand::GitStash => t!("menu-git-stash"),
-        MenuCommand::CommitRun => t!("git-commit-button"),
+        MenuCommand::CommitRun => t!("menu-commit-only"),
         MenuCommand::CommitDiscardAll => t!("menu-commit-discard-all"),
         MenuCommand::CommitDiscardChecked => t!("menu-commit-discard-checked"),
         MenuCommand::CommitFoldByDefault => t!("git-dir-fold-default"),
@@ -343,9 +345,9 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::SearchStyle(i) => crow_config::SearchStyle::ALL
             .get(i)
             .map_or("", |&choice| crow_layout::search_style_label(choice)),
-        MenuCommand::OpenFolderIn(i) => crow_layout::OPEN_FOLDER_CHOICES
+        MenuCommand::OpenFolderIn(i) => crow_config::WorktreeOpen::ALL
             .get(i)
-            .map_or("", |&choice| crow_layout::open_folder_label(choice)),
+            .map_or("", |&choice| crow_layout::open_worktree_label(choice)),
         MenuCommand::DropFolder(i) => crow_config::FolderDrop::ALL
             .get(i)
             .map_or("", |&choice| crow_layout::drop_folder_label(choice)),

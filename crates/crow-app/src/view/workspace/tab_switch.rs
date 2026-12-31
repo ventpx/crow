@@ -11,7 +11,12 @@ use crate::app::{PICKER_ICON_X, PICKER_MAX_ROWS, PICKER_PAD, PICKER_ROW, PICKER_
 ///
 /// 位置和宽度与快速打开卡片相同；行数超过一屏时，列表滚动到选中行可见。
 pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>) {
-    let Some(list) = &app.tab_switch.list else {
+    let Some(list) = app
+        .tab_switch
+        .list
+        .as_ref()
+        .filter(|list| list.reveal_at.is_none())
+    else {
         return;
     };
     let (window, editor) = (app.layout.window, app.layout.editor);

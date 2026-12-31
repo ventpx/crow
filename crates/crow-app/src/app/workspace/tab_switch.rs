@@ -31,9 +31,21 @@ pub(crate) struct SwitchList {
     pub(crate) selected: usize,
     /// 打开时按住的修饰键（不含 `Shift`）：全部松开时切换；没有时按回车切换。
     held: ModifiersState,
+    pub(crate) reveal_at: Option<Instant>,
 }
 
-impl TabSwitch {}
+impl App {
+    pub(in crate::app) fn tab_switch_tick(&mut self, now: Instant) -> Option<Instant> {
+        let list = self.tab_switch.list.as_mut()?;
+        let deadline = list.reveal_at?;
+        if now < deadline {
+            return Some(deadline);
+        }
+        list.reveal_at = None;
+        self.request_redraw();
+        None
+    }
+}
 
 impl App {
     /// 记下当前标签页为最近使用的；列表打开期间不记录，选择过程不改变顺序。
@@ -98,6 +110,7 @@ impl App {
     /// 即切换到上一个标签页。
     pub(in crate::app) fn switch_tab(&mut self, forward: bool) {
         if let Some(list) = &mut self.tab_switch.list {
+            list.reveal_at = None;
             let n = list.rows.len();
             list.selected = if forward {
                 (list.selected + 1) % n
@@ -114,19 +127,16 @@ impl App {
         // 稳定排序：没有记录的标签页保持标签栏中的顺序。
         rows.sort_by_key(rank);
         let n = rows.len();
-        if n == 0 {
+        if n < 2 {
             return;
         }
-        let selected = match (forward, n) {
-            (_, 1) => 0,
-            (true, _) => 1,
-            (false, _) => n - 1,
-        };
+        let selected = if forward { 1 } else { n - 1 };
         let held = self.pointer.modifiers - ModifiersState::SHIFT;
         self.tab_switch.list = Some(SwitchList {
             rows,
             selected,
             held,
+            reveal_at: (!held.is_empty()).then(|| Instant::now() + Duration::from_millis(200)),
         });
         self.request_redraw();
     }

@@ -237,7 +237,7 @@ fn global_search_finds_opens_and_replaces() {
     app.panels.global.replace_open = true;
     app.panels.global.replace.set_text("settings");
     let total = app.panels.global.engine.total();
-    app.replace_all_confirmed(total + 1);
+    app.replace_all_confirmed(total + 1, app.panels.global.engine.version(), "settings");
     assert_eq!(app.panels.global.engine.total(), total);
     assert!(
         std::fs::read_to_string(dir.join("src/main.rs"))

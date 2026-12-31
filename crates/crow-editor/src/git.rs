@@ -37,7 +37,7 @@ pub use pending::{FilePatch, PatchLimits, PendingPatch};
 pub use rebase::{RebaseAction, RebaseCommit, RebasePlan, RebaseStep, rebase_todo};
 pub use remote::{CloneProgress, Remote, TagTarget, repository_dir_name, valid_dir_name};
 pub use sync::{Carried, MINIMUM_VERSION, Outgoing, SyncSettings, Synced, TransferPreview};
-pub use web::{Forge, PushedBranch, WebRepo, forge_api};
+pub use web::{Forge, PushReport, PushedBranch, WebRepo, forge_api};
 mod discover;
 pub use discover::{
     are_repositories, find_repositories, find_root, is_repository, nested_repositories,
@@ -712,8 +712,8 @@ pub struct Git {
     trust: Arc<Mutex<Trust>>,
     /// 处理输入请求的 askpass 程序，见 [`Git::with_askpass`]。
     askpass: Option<Askpass>,
-    /// 只对当前界面操作收集实际推到的分支，包括一并推送的其他仓库。
-    push_reports: Option<std::sync::mpsc::Sender<PushedBranch>>,
+    /// 只对当前界面操作收集推送结果，包括一并推送的其他仓库。
+    push_reports: Option<std::sync::mpsc::Sender<PushReport>>,
 
     /// 远端的仓库没有提交者身份时是否借用本机的，见 [`Git::borrow_identity`]。各个副本共用。
     identity: Arc<std::sync::atomic::AtomicBool>,
@@ -1130,6 +1130,11 @@ impl Git {
                         }
                     }
                     Ok(summary(&text))
+                } else if let Some(report) = report
+                    && web::needs_fetch(&output.stdout)
+                {
+                    let _ = report.send(PushReport::NeedsFetch(root.to_path_buf()));
+                    Err(crow_i18n::t!("git-push-needs-fetch").to_owned())
                 } else {
                     Err(failure(&text))
                 }
@@ -1142,9 +1147,9 @@ impl Git {
         }
     }
 
-    /// 将成功更新的远程分支报告给发起这次操作的窗口。
+    /// 将更新的远程分支和非快进拒绝报告给发起这次操作的窗口。
     #[must_use]
-    pub fn with_push_reports(mut self, reports: std::sync::mpsc::Sender<PushedBranch>) -> Self {
+    pub fn with_push_reports(mut self, reports: std::sync::mpsc::Sender<PushReport>) -> Self {
         self.push_reports = Some(reports);
         self
     }

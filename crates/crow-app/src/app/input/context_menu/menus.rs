@@ -304,13 +304,13 @@ pub fn tree_menu(
     // 空白处的菜单针对整棵树。
     if kind.is_none() {
         menu.push(Item(TreeFilter, true));
+        menu.push(MenuEntry::Submenu(
+            t!("menu-tree-sort-order").to_owned(),
+            (0..crow_config::TreeSortOrder::ALL.len())
+                .map(|i| Item(TreeSortOrder(i), true))
+                .collect(),
+        ));
     }
-    menu.push(MenuEntry::Submenu(
-        t!("menu-tree-sort-order").to_owned(),
-        (0..crow_config::TreeSortOrder::ALL.len())
-            .map(|i| Item(TreeSortOrder(i), true))
-            .collect(),
-    ));
     menu.push(Separator);
     if kind.is_some() {
         menu.extend([Item(Cut, true), Item(Copy, true)]);
@@ -325,8 +325,7 @@ pub fn tree_menu(
     menu.push(Separator);
     menu.push(Item(CopyPath, true));
     if kind.is_some() {
-        menu.extend([Item(CopyRelativePath, true), Item(CopyFileName, true)]);
-        menu.push(Item(CopyAsPrompt, true));
+        menu.push(copy_variants(true, true, true));
         menu.extend([Separator, Item(Rename, true), Item(Delete, true)]);
     }
     menu
@@ -379,12 +378,20 @@ pub fn tree_selection_menu(files: usize, remote: bool) -> Vec<MenuEntry> {
     menu.extend([
         Separator,
         Item(CopyPath, true),
-        Item(CopyRelativePath, true),
-        Item(CopyFileName, true),
+        copy_variants(true, true, true),
     ]);
-    menu.push(Item(CopyAsPrompt, true));
     menu.extend([Separator, Item(Delete, true)]);
     menu
+}
+
+fn copy_variants(relative: bool, name: bool, prompt: bool) -> MenuEntry {
+    use MenuCommand::*;
+    use MenuEntry::Item;
+    let mut entries = vec![Item(CopyRelativePath, relative), Item(CopyFileName, name)];
+    if prompt {
+        entries.push(Item(CopyAsPrompt, true));
+    }
+    MenuEntry::Submenu(t!("menu-copy-more").to_owned(), entries)
 }
 
 /// 标签栏菜单中与文件有关的各项是否可用。
@@ -448,10 +455,15 @@ pub(super) fn tab_menu(
     vec![
         Item(Close, true),
         close(CloseOthers),
-        close(CloseLeft),
-        close(CloseRight),
-        close(CloseSaved),
-        close(CloseAll),
+        MenuEntry::Submenu(
+            t!("menu-close-more").to_owned(),
+            vec![
+                close(CloseLeft),
+                close(CloseRight),
+                close(CloseSaved),
+                close(CloseAll),
+            ],
+        ),
         Separator,
         Item(PinTab(!pinned), true),
         Item(Rename, file.rename),
@@ -461,14 +473,18 @@ pub(super) fn tab_menu(
         Separator,
         Item(SplitRight, true),
         Item(SplitDown, true),
-        Item(MoveToSplitRight, docs.len() > 1),
-        Item(MoveToSplitDown, docs.len() > 1),
-        Item(MoveToNewWindow, movable),
-        Item(MoveToOtherWindow, movable && other_window),
+        MenuEntry::Submenu(
+            t!("menu-move-tab").to_owned(),
+            vec![
+                Item(MoveToSplitRight, docs.len() > 1),
+                Item(MoveToSplitDown, docs.len() > 1),
+                Item(MoveToNewWindow, movable),
+                Item(MoveToOtherWindow, movable && other_window),
+            ],
+        ),
         Separator,
         Item(CopyPath, file.copy),
-        Item(CopyRelativePath, file.relative),
-        Item(CopyFileName, file.copy),
+        copy_variants(file.relative, file.copy, false),
         Separator,
         Item(OpenWithDefaultApp, file.opened),
         Item(Reveal, file.reveal),
@@ -909,10 +925,27 @@ pub fn terminal_menu(
     running: bool,
     block: Option<(bool, bool)>,
     group: (bool, bool),
+    in_editor: bool,
+    other_dock: bool,
 ) -> Vec<MenuEntry> {
     use MenuCommand::*;
     use MenuEntry::{Item, Separator};
 
+    let mut layout = vec![
+        Item(SplitTerminal(Some(Axis::Row)), running),
+        Item(SplitTerminal(Some(Axis::Column)), running),
+        Separator,
+        Item(move_group_command(group.0), group.1),
+    ];
+    if in_editor {
+        layout.push(Item(MoveTerminalToPanel, true));
+    } else {
+        layout.push(Item(MoveTerminalToDock(!group.0), true));
+        layout.push(Item(MoveTerminalToEditor, true));
+        if !other_dock {
+            layout.push(Item(TerminalDock, true));
+        }
+    }
     let mut menu = match block {
         Some((text, rerun)) => vec![
             Item(CopyCommand, text),
@@ -929,16 +962,15 @@ pub fn terminal_menu(
         Separator,
         Item(TerminalFind, true),
         Item(TerminalClear, running),
-        Separator,
-        Item(TerminalMaximize, true),
-        Item(TerminalDock, true),
+    ]);
+    if !in_editor {
+        menu.push(Item(TerminalMaximize, true));
+    }
+    menu.extend([
         Separator,
         Item(NewTerminal, true),
         Item(SplitTerminal(None), running),
-        Item(SplitTerminal(Some(Axis::Row)), running),
-        Item(SplitTerminal(Some(Axis::Column)), running),
-        Item(move_group_command(group.0), group.1),
-        Item(MoveTerminalToEditor, true),
+        MenuEntry::Submenu(t!("menu-terminal-layout").to_owned(), layout),
         Item(CloseTerminal, true),
     ]);
     menu
@@ -1467,5 +1499,34 @@ impl MenuEntry {
             MenuEntry::Grid(commands) => commands.contains(&command),
             MenuEntry::Separator => false,
         })
+    }
+}
+
+#[test]
+fn interaction_menus_keep_common_actions_and_group_variants() {
+    use MenuCommand::*;
+    let top = |menu: &[MenuEntry], cmd| {
+        menu.iter()
+            .any(|item| matches!(item,MenuEntry::Item(c,true) if *c==cmd))
+    };
+    let nested = |menu: &[MenuEntry], cmd| {
+        menu.iter()
+            .any(|item| matches!(item,MenuEntry::Submenu(_,list) if top(list,cmd)))
+    };
+    let tree = tree_menu(Some(EntryKind::File), true, false, false);
+    assert!(top(&tree, CopyPath) && nested(&tree, CopyAsPrompt));
+    assert!(nested(
+        &tree_menu(None, false, false, false),
+        TreeSortOrder(0)
+    ));
+    let tabs = tab_menu(&[], &[0], TabFileActions::default(), true, true, false);
+    assert!(top(&tabs, Close) && nested(&tabs, MoveToNewWindow));
+    for editor in [true, false] {
+        let term = terminal_menu(true, true, None, (true, true), editor, false);
+        assert!(top(&term, SplitTerminal(None)));
+        assert!(nested(&term, SplitTerminal(Some(Axis::Row))));
+        assert_eq!(nested(&term, MoveTerminalToPanel), editor);
+        assert_eq!(nested(&term, TerminalDock), !editor);
+        assert_eq!(nested(&term, MoveTerminalToEditor), !editor);
     }
 }

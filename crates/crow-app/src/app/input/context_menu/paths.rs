@@ -87,7 +87,7 @@ impl App {
         }
 
         self.set_clipboard(lines.join("\n"), false);
-        self.flash(notice);
+        self.routine_status(notice);
     }
 
     /// 复制代码引用：路径加行号，如 `src/app.rs:12`；选了几行时是 `src/app.rs:12-18`，选区停在
@@ -119,7 +119,7 @@ impl App {
         } else {
             format!("{path}:{}", first + 1)
         };
-        self.flash(t!("menu-copied-reference", reference = reference.as_str()));
+        self.routine_status(t!("menu-copied-reference", reference = reference.as_str()));
         self.set_clipboard(reference, false);
     }
 
@@ -171,6 +171,8 @@ impl App {
             })
             .unwrap_or_default();
 
+        self.panels.global.directory = None;
+        self.panels.global.open_only = false;
         if include != self.panels.global.include.text() {
             self.panels.global.include.set_text(&include);
         }
@@ -315,9 +317,27 @@ impl App {
         }
 
         // 远端主机上和 WSL 发行版中的文件同样不经过废纸篓。
-        let permanent = permanent || crate::system::has_no_trash(&paths[0], cfg!(windows));
+        let permanent = permanent
+            || paths
+                .iter()
+                .all(|p| crate::system::has_no_trash(p, cfg!(windows)));
+        if !permanent
+            && let [path] = paths.as_slice()
+            && self.reversible_path(path, None)
+            && std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
+        {
+            return self.trash_with_undo(path.clone());
+        }
+        self.confirm_delete_paths(paths, permanent);
+    }
+
+    pub(in crate::app) fn confirm_delete_paths(&mut self, paths: Vec<PathBuf>, permanent: bool) {
         if self.window.handle.is_some() {
-            let (message, detail, button) = self.delete_prompt(&paths, permanent);
+            let irreversible = permanent
+                || paths
+                    .iter()
+                    .any(|p| crate::system::has_no_trash(p, cfg!(windows)));
+            let (message, detail, button) = self.delete_prompt(&paths, irreversible);
             self.show_confirm(&message, &detail, &button, move |ok| {
                 ok.then(|| UserEvent::Delete(paths.clone(), permanent))
             });
@@ -384,7 +404,7 @@ impl App {
             crate::system::remove_many(paths).into_iter().unzip()
         };
         self.file_work_in_background(changes, delete, move |app, (paths, results)| {
-            app.entries_deleted(paths, results, permanent);
+            app.entries_deleted(paths, results, permanent, None);
         });
     }
 
@@ -413,11 +433,12 @@ impl App {
 
     /// 删除完成：关闭对应的标签，更新文件树并提示；`results` 是 `paths` 中各项的结果，
     /// `permanent` 表示没有经过废纸篓。
-    fn entries_deleted(
+    pub(in crate::app) fn entries_deleted(
         &mut self,
         paths: Vec<PathBuf>,
         results: Vec<std::io::Result<()>>,
         permanent: bool,
+        undo: Option<NoticeAction>,
     ) {
         let (mut deleted, mut failed) = (Vec::new(), Vec::new());
         for (path, result) in paths.into_iter().zip(results) {
@@ -486,7 +507,11 @@ impl App {
         self.forget_recent(&deleted);
         self.picker_touched(deleted);
         self.files_changed_under_results();
-        self.flash(message);
+        if let Some(action) = undo {
+            self.notify_with(NoticeKind::Done, message, action);
+        } else {
+            self.flash(message);
+        }
         self.relayout();
         self.request_redraw();
     }

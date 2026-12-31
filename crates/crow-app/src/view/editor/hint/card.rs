@@ -85,8 +85,11 @@ pub(super) fn draw_diagnostic_card(
     if let Some(layout) = &layout {
         width = width.max(layout.width);
     }
-    let label = t!("lsp-quick-fix");
-    let key = fix
+    let direct = app
+        .direct_fix(card.doc, card.revision, card.at)
+        .filter(|(title, _)| frame.measure(font, title) <= max_w - 2.0 * PAD_X);
+    let label = direct.map_or(t!("lsp-quick-fix"), |(title, _)| title);
+    let key = (fix && direct.is_none())
         .then(|| crow_keymap::shortcut(Action::LspCodeActions))
         .flatten();
     if fix {
@@ -185,6 +188,8 @@ pub(super) fn draw_diagnostic_card(
     let card_hit = DiagnosticCardHit {
         zone,
         fix: fix.then_some(fix_rect),
+        revision: card.revision,
+        direct: direct.map(|(_, stamp)| stamp),
         copy,
         slot,
         doc: card.doc,

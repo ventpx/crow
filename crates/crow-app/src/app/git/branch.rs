@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-use crow_editor::git::{Branch, BranchDeleted, Carried, Git, Operation, Remote, Stash};
+use crow_editor::git::{Branch, BranchDeleted, Carried, Git, Operation, PushReport, Remote, Stash};
 use crow_i18n::t;
 
 use super::commit::{COMMITTED_SHOWN, PushIntent};
@@ -223,12 +223,14 @@ pub(super) enum Then {
 struct Done {
     /// 第几个操作（[`BranchState::started`]）：换目录以后又起了新操作时，认得出这是之前的。
     id: u64,
-    /// 在哪个仓库里做的；操作开始时当前目录不是仓库时为 `None`。
+    /// 操作开始时界面上的当前仓库，用于判断结果是否过期。
     root: Option<PathBuf>,
+    /// 实际被信任检查拦截的仓库，可能不是当前仓库。
+    untrusted: Option<PathBuf>,
     /// 做的是什么（「推送」「签出「dev」」），用在提示里。
     what: String,
     result: Result<(String, Then), String>,
-    pushed: Vec<crow_editor::git::PushedBranch>,
+    pushes: Vec<PushReport>,
 }
 
 /// 输入请求从后台线程到界面线程的通道，每项是所属操作的编号和请求。
@@ -539,10 +541,7 @@ impl App {
     /// 若 `root` 为当前仓库则直接复用 [`Self::run_branch_command`]（含推送预览确认）；
     /// 若为子仓或其他仓库则在后台直接针对该目录执行，不强制切换当前仓库。
     pub(in crate::app) fn run_repo_sync_command(&mut self, root: PathBuf, command: MenuCommand) {
-        // 多仓库工作区下，对单个仓库右键「获取」仅获取该仓库；全局「获取」则批量获取全部仓库。
-        if self.git.root.as_deref() == Some(root.as_path())
-            && !(command == MenuCommand::GitFetch && self.git.repositories.len() >= 2)
-        {
+        if self.git.root.as_deref() == Some(root.as_path()) {
             self.run_branch_command(command);
             return;
         }
@@ -562,6 +561,9 @@ impl App {
                     keep_changes(git, root, what, |git| git.pull(root, rebase))
                 });
             }
+            GitPush if self.config.git_confirm_push == Some(true) => {
+                self.push_selected_repositories(vec![root]);
+            }
             GitPush => self.git_operate_in(root, t!("git-op-push").into(), |git, root| {
                 git.push(root, super::repo_has_upstream(git, root))
                     .map(|summary| (summary, Then::Nothing))
@@ -570,24 +572,36 @@ impl App {
         }
     }
 
-    /// 执行提交视图「⋯」里的 Git 操作 `command`。
-    pub(in crate::app) fn run_branch_command(&mut self, command: MenuCommand) {
-        use MenuCommand::*;
+    /// 从拒绝推送的通知获取更新。不要切换分支、合并或重试写入。
+    pub(in crate::app) fn fetch_after_rejection(&mut self, root: PathBuf) {
+        if !self.git.repositories.contains(&root) {
+            self.show_git_output();
+            return;
+        }
+        self.git_operate_in(root, t!("git-op-fetch").into(), |git, root| {
+            if !crow_editor::git::is_repository(root) {
+                return Err(t!("git-not-a-repository").to_owned());
+            }
+            git.operate(root, &["fetch", "--all"])
+                .map(|summary| (summary, Then::Nothing))
+        });
+    }
+
+    /// 只有明确多选的仓库根目录才允许批量操作，不补入当前仓库。
+    pub(in crate::app) fn run_selected_repositories(
+        &mut self,
+        roots: Vec<PathBuf>,
+        command: MenuCommand,
+    ) {
+        if roots.len() < 2 || self.git.branch.running.is_some() {
+            return;
+        }
         match command {
-            GitFetch if self.git.repositories.len() >= 2 => {
-                let mut roots = Vec::with_capacity(self.git.repositories.len() + 1);
-                if let Some(active) = self.git.root.clone() {
-                    roots.push(active);
-                }
-                for repo in &self.git.repositories {
-                    if !roots.contains(repo) {
-                        roots.push(repo.clone());
-                    }
-                }
-                self.git_operate(t!("git-op-fetch").into(), move |git, _| {
-                    let unique = super::fetch::deduplicate_fetch_roots(roots);
+            MenuCommand::GitPushRepositories => self.push_selected_repositories(roots),
+            MenuCommand::GitFetchRepositories => {
+                self.git_operate_scoped(roots, t!("git-op-fetch").into(), |git, roots, _| {
                     let mut failed = Vec::new();
-                    for repo in &unique {
+                    for repo in roots {
                         if let Err(error) = git.operate(repo, &["fetch", "--all", "--prune"]) {
                             failed.push(format!("{}: {error}", crow_editor::display_name(repo)));
                         }
@@ -596,9 +610,17 @@ impl App {
                         let failed = failed.join(t!("common-list-separator"));
                         return Err(t!("git-fetch-others-failed", failed = failed));
                     }
-                    Ok(String::new())
+                    Ok((String::new(), Then::Nothing))
                 });
             }
+            _ => {}
+        }
+    }
+
+    /// 执行提交视图「⋯」里的 Git 操作 `command`。
+    pub(in crate::app) fn run_branch_command(&mut self, command: MenuCommand) {
+        use MenuCommand::*;
+        match command {
             GitFetch => self.git_operate(t!("git-op-fetch").into(), |git, root| {
                 git.operate(root, &["fetch", "--all", "--prune"])
             }),
@@ -1169,6 +1191,20 @@ impl App {
         what: String,
         work: impl FnOnce(&Git, &Path, &AtomicBool) -> Result<(String, Then), String> + Send + 'static,
     ) {
+        self.git_operate_scoped(vec![dir], what, move |git, roots, declined| {
+            work(git, &roots[0], declined)
+        });
+    }
+
+    /// 记录实际操作的目标，失败时只对这些仓库提供信任入口。
+    fn git_operate_scoped(
+        &mut self,
+        roots: Vec<PathBuf>,
+        what: String,
+        work: impl FnOnce(&Git, &[PathBuf], &AtomicBool) -> Result<(String, Then), String>
+        + Send
+        + 'static,
+    ) {
         if self.git.branch.running.is_some() {
             self.flash(t!("git-op-busy"));
             return;
@@ -1187,20 +1223,28 @@ impl App {
         let questions = self.git.branch.questions.0.clone();
         // 凭据只为本机运行的 `git` 保存：远端主机和发行版中的 `git` 访问不到本机的凭据存储。
         let remember = self.config.git_remember_credentials != Some(false)
-            && crow_editor::git::runs_here(&dir);
+            && roots.iter().all(|dir| crow_editor::git::runs_here(dir));
         self.spawn_git(UserEvent::GitOperated, move |tool| {
             let (reports, pushes) = channel();
+            let mut untrusted = None;
             let result = match tool {
                 Ok(git) => {
+                    let roots = if roots.len() > 1 {
+                        super::fetch::deduplicate_fetch_roots(roots)
+                    } else {
+                        roots
+                    };
                     // 端点只在操作期间存在，`listener` 在本分支结束时被丢弃。
                     let listener =
                         wake.and_then(|proxy| question::listen(proxy, questions, id, remember));
                     let askpass = listener.as_ref().and_then(Listener::askpass);
-                    let result = work(
-                        &git.with_askpass(askpass).with_push_reports(reports),
-                        &dir,
-                        &declined,
-                    );
+                    let git = git.with_askpass(askpass).with_push_reports(reports);
+                    let result = work(&git, &roots, &declined);
+                    if result.is_err() {
+                        untrusted = roots
+                            .into_iter()
+                            .find(|root| git.known_untrusted(root).is_some());
+                    }
                     if let Some(listener) = &listener {
                         // 部分失败以提醒返回，其中带有失败原因，按失败处理。
                         listener.finish(match &result {
@@ -1219,9 +1263,10 @@ impl App {
             let _ = sender.send(Done {
                 id,
                 root,
+                untrusted,
                 what,
                 result,
-                pushed: pushes.try_iter().collect(),
+                pushes: pushes.try_iter().collect(),
             });
         });
         self.request_redraw();
@@ -1244,7 +1289,16 @@ impl App {
             if review {
                 self.git.branch.review_push = None;
             }
-            for push in done.pushed {
+            // 只为明确拒绝的单个仓库提供获取入口，不能根据当前焦点猜测目标。
+            let pushed = !done.pushes.is_empty();
+            let fetch = match done.pushes.as_slice() {
+                [PushReport::NeedsFetch(root)] => Some(root.clone()),
+                _ => None,
+            };
+            for report in done.pushes {
+                let PushReport::Updated(push) = report else {
+                    continue;
+                };
                 let open = review
                     && done.root.as_ref() == Some(&push.root)
                     && self.git.branch.started == done.id;
@@ -1291,7 +1345,13 @@ impl App {
                     Err(e) => {
                         let what = done.what;
                         let message = t!("git-op-failed-in", name = name, what = &what, error = e);
-                        self.report_git_failure(done.id, Some(&root), &what, message);
+                        self.report_git_failure(
+                            done.id,
+                            done.untrusted.as_deref(),
+                            &what,
+                            message,
+                            None,
+                        );
                     }
                 }
                 continue;
@@ -1317,11 +1377,18 @@ impl App {
                     self.confirm_force_delete_branch(name, also_remote)
                 }
                 Ok((summary, then)) => {
-                    if summary.is_empty() {
-                        self.flash(t!("git-op-done", what = done.what));
-                    } else {
+                    // 侧栏的对勾已经反馈成功。保留非推送操作的具体摘要和侧栏外的结果。
+                    let inline = self.commit_shown()
+                        && self.git.status.is_some()
+                        && self.git.commit.selected_repositories.is_empty()
+                        && matches!(then, Then::Nothing);
+                    if !inline || (!pushed && !summary.is_empty()) {
                         let what = done.what;
-                        self.flash(t!("git-op-done-summary", what = what, summary = summary));
+                        if summary.is_empty() {
+                            self.flash(t!("git-op-done", what = what));
+                        } else {
+                            self.flash(t!("git-op-done-summary", what = what, summary = summary));
+                        }
                     }
                     if let Then::RenamedBranch(old, new) = &then {
                         self.rename_favorite_branch(old, new);
@@ -1334,7 +1401,13 @@ impl App {
                 Err(e) => {
                     let what = done.what;
                     let message = t!("git-op-failed", what = &what, error = e);
-                    self.report_git_failure(done.id, done.root.as_deref(), &what, message);
+                    self.report_git_failure(
+                        done.id,
+                        done.untrusted.as_deref(),
+                        &what,
+                        message,
+                        fetch.as_deref(),
+                    );
                 }
             }
             // 切换分支、拉取、合并都会改工作区里的文件。

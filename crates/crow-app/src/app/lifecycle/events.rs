@@ -624,6 +624,7 @@ impl App {
     pub(in crate::app) fn settle_focus(&mut self) {
         if self.focus != Focus::Terminal {
             self.input.terminal_resize = None;
+            self.terminal.key_resize = None;
         }
         if self.panels.name_input.is_some() && !self.name_input_holds_focus() {
             self.finish_name_input();
@@ -665,6 +666,7 @@ impl App {
         // 离开窗口时停止录制按键，菜单项的快捷键随之恢复，不影响别的窗口和应用。
         if !focused {
             self.input.terminal_resize = None;
+            self.terminal.key_resize = None;
             self.dismiss_shortcut_hints();
             self.cancel_touch();
             self.set_recording(false);
@@ -817,11 +819,14 @@ impl App {
                 self.git_commit_and_sync();
             }
             UserEvent::GitUndoCommit => self.undo_last_commit(),
-            UserEvent::ReplaceAllConfirmed(total) => self.replace_all_confirmed(total),
+            UserEvent::ReplaceAllConfirmed(total, version, text) => {
+                self.replace_all_confirmed(total, version, &text)
+            }
+            UserEvent::TerminalCloseMany(panes) => self.close_terminal_panes(&panes),
             UserEvent::TerminalClose(id, whole) => self.confirmed_terminal_close(id, whole),
             UserEvent::TerminalRestart(id) => self.confirmed_terminal_restart(id),
-            UserEvent::PythonEnvironment(venv, load) => {
-                self.answered_python_environment(venv, load)
+            UserEvent::PythonEnvironment(venv, load, skip) => {
+                self.answered_python_environment(venv, load, skip)
             }
             UserEvent::ShellCommandDone(done) => self.shell_command_done(done),
             UserEvent::TerminalShells(shells) => {
@@ -834,11 +839,16 @@ impl App {
             UserEvent::TerminalImageCaptured(id, attachment, pixels) => {
                 self.terminal_image_captured(id, attachment, pixels)
             }
-            UserEvent::TerminalQuit(ok) => match self.closing.confirming.take() {
-                Some(request) if ok => self.request_close(request),
-                Some(CloseRequest::Quit) => super::closing::quit_abandoned(),
-                _ => {}
-            },
+            UserEvent::TerminalQuit(ok, discarded) => {
+                if !ok {
+                    self.closing.tasks = None;
+                }
+                match self.closing.confirming.take() {
+                    Some(request) if ok => self.resume_close_after_discard(request, discarded),
+                    Some(CloseRequest::Quit) => super::closing::quit_abandoned(),
+                    _ => {}
+                }
+            }
             UserEvent::CloseConfirmed(ok) => self.close_confirmed(ok),
             UserEvent::ClearRecent => self.clear_recent(),
             UserEvent::StateStored(request, state, lsp_ticket) => {
@@ -902,7 +912,7 @@ impl App {
             | UserEvent::WindowControlsChanged(_)
             | UserEvent::ThemesLoaded(..) => {}
 
-            UserEvent::Move(paths, dir, never_ask) => self.confirm_move(&paths, &dir, never_ask),
+            UserEvent::Move(paths, dir) => self.move_entries(&paths, &dir),
             UserEvent::OpenFolderIn(path, new_window, never_ask) => {
                 self.open_folder_in(&path, new_window, never_ask);
             }
@@ -1050,6 +1060,7 @@ impl App {
         let mut wake = [
             self.status.until,
             notice_due,
+            self.tab_switch_tick(now),
             committed,
             self.hint_tick(now),
             self.touch_tick(now),
@@ -1061,6 +1072,16 @@ impl App {
         .flatten()
         .min();
 
+        // 点按时只画一次，进入长按后再启动连续绘制。
+        if let Some(held) = self.terminal.key_resize
+            && held.last < held.begin
+        {
+            if now >= held.begin {
+                self.request_redraw();
+            } else {
+                earliest(&mut wake, Some(held.begin));
+            }
+        }
         let resize = self.terminal_resize_tick(now);
         earliest(&mut wake, resize);
         let find = self.terminal_find_wake(now);

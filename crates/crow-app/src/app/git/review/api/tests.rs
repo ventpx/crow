@@ -1,4 +1,5 @@
 use super::*;
+use crate::app::NoticeAction;
 use crate::app::snapshot::blank_app;
 use crow_editor::git::{PushedBranch, WebRepo};
 use std::cell::RefCell;
@@ -206,6 +207,62 @@ fn target_validation_cancel_and_web_fallback() {
             .browser()
             .contains("source_branch%5D=fix%2Fa%2Bb")
     );
+}
+
+#[test]
+fn gitlab_web_push_offers_a_direct_link_to_the_same_project() {
+    let mut app = blank_app(true);
+    let mut push = fixture(false).push;
+    push.repo = WebRepo::of("git@gitlab.example.com:team/app.git", |_| None).unwrap();
+    push.branch = "fix/放假".into();
+    app.state
+        .review_targets
+        .insert(push.repo.base.clone(), "team/app:main".into());
+    app.offer_merge_request(push, false);
+
+    assert!(app.overlays.form_dialog.is_none());
+    assert_eq!(
+        app.notices.top().unwrap().action,
+        Some(NoticeAction::MergeRequest {
+            url: concat!(
+                "https://gitlab.example.com/team/app/-/merge_requests/new",
+                "?merge_request%5Bsource_branch%5D=fix%2F%E6%94%BE%E5%81%87",
+                "&merge_request%5Btarget_branch%5D=main",
+            )
+            .into(),
+            existing: false,
+        })
+    );
+}
+
+#[test]
+fn only_same_project_gitlab_web_reviews_skip_target_selection() {
+    let mut r = fixture(false);
+    r.api = false;
+    assert!(matches!(r.clone().into_action(), NoticeAction::Review(_)));
+    r.target = r.project.clone();
+    r.api = true;
+    assert!(matches!(r.clone().into_action(), NoticeAction::Review(_)));
+    r.api = false;
+    r.branch = r.push.branch.clone();
+    assert!(matches!(r.clone().into_action(), NoticeAction::Review(_)));
+    r.branch.clear();
+    assert_eq!(
+        r.into_action(),
+        NoticeAction::MergeRequest {
+            url: concat!(
+                "https://gitlab.com/me/app/-/merge_requests/new",
+                "?merge_request%5Bsource_branch%5D=fix%2Fa%2Bb",
+            )
+            .into(),
+            existing: false,
+        }
+    );
+
+    let mut github = fixture(true);
+    github.api = false;
+    github.target = github.project.clone();
+    assert!(matches!(github.into_action(), NoticeAction::Review(_)));
 }
 
 #[test]

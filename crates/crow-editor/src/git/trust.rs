@@ -508,6 +508,13 @@ impl Git {
         ]))
     }
 
+    /// 同步用户保存的授权。只恢复路径和指纹，不把磁盘上的当前配置标为已检查。
+    pub fn restore_trust(&self, trusted: &[(PathBuf, u64)], all: bool) {
+        let mut trust = self.lock();
+        trust.trusted = trusted.iter().rev().cloned().collect();
+        trust.all = all;
+    }
+
     /// 设置是否信任所有仓库的配置：开启时各仓库的配置照常使用，不再要求用户确认。
     pub fn trust_all(&self, on: bool) {
         self.lock().all = on;
@@ -577,13 +584,18 @@ impl Git {
     ///
     /// 仓库的配置不可信时返回要求用户确认的说明，其中列出会运行命令的设置项和 hooks。
     pub(super) fn require_trust(&self, root: &Path) -> Result<(), String> {
-        match self.untrusted(root) {
-            None => Ok(()),
-            Some(risks) => {
-                let commands = risks.items.join(crow_i18n::t!("git-list-separator"));
-                Err(crow_i18n::t!("git-trust-required", commands = commands))
-            }
+        if self.lock().all {
+            return Ok(());
         }
+        // 非当前仓库可能一直没有刷新状态。执行操作前重新读取配置和 hooks，
+        // 不复用只读查询的远端检查结果，也不在读取失败时退回旧指纹。
+        self.invalidate_inspection(root);
+        let risks = self.inspect(root)?;
+        if risks.is_empty() || self.lock().trusted.get(root) == Some(&risks.fingerprint) {
+            return Ok(());
+        }
+        let commands = risks.items.join(crow_i18n::t!("git-list-separator"));
+        Err(crow_i18n::t!("git-trust-required", commands = commands))
     }
 
     /// 取锁；持锁的线程 panic 以后锁仍然可用，取回内层数据继续。

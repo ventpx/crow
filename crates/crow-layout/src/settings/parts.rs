@@ -5,6 +5,8 @@ use super::*;
 /// 设置浮层中可以单独悬停和点击的部件。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsPart {
+    /// 展开或收起本页的高级分组。
+    Advanced,
     /// 右上角的关闭按钮。
     Close,
     /// 分类栏顶部的搜索框。
@@ -81,6 +83,9 @@ impl SettingsLayout {
             return None;
         }
 
+        if self.advanced.is_some_and(|r| r.contains(x, y)) {
+            return Some(SettingsPart::Advanced);
+        }
         let row = self.rows.iter().find(|r| r.control.contains(x, y))?;
 
         match row.setting.control() {

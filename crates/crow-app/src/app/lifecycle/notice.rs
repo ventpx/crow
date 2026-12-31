@@ -30,6 +30,8 @@ pub enum NoticeButton {
 /// 点击提示条按钮后执行的操作。
 #[derive(Debug, Clone, PartialEq)]
 pub enum NoticeAction {
+    /// 仅在通知显示期间保留的文件撤销操作。
+    UndoFile(std::sync::Arc<crate::app::workspace::file_undo::FileUndo>),
     /// 打开配置文件并定位到问题所在的行列。
     OpenConfig(PathBuf, usize, usize, Option<String>),
     /// 查看服务器日志或重新启动该服务器。
@@ -58,6 +60,8 @@ pub enum NoticeAction {
     FormatSettings,
     /// 「查看输出」：在只读标签中打开 Git 操作的输出。
     GitOutput,
+    /// 非快进推送被拒绝时，仅获取原仓库的远程更新。
+    GitFetch(PathBuf),
     /// 在浏览器中创建或查看本次推送的 GitLab 合并请求。
     Review(Box<crate::app::git::review::Review>),
     MergeRequest {
@@ -72,8 +76,8 @@ pub enum NoticeAction {
     CancelCommitGraph,
     /// 「重新连接」：重新连接远端主机并回到其上的目录。
     Reconnect(PathBuf),
-    /// 查看连接失败时收到的诊断。
-    ConnectionError(String),
+    /// 用户重试连接或查看失败诊断。
+    RetryConnection(Box<crate::app::remote::RetryConnection>),
     /// 「手动导入…」：选择手动下载好的远端服务程序（参数为目标系统，如 `Linux-x86_64`）。
     ImportRemoteServer(String),
     /// 「取消」：取消正在进行的到远端主机的连接。
@@ -128,6 +132,8 @@ impl NoticeAction {
     pub(crate) fn secondary_label(&self) -> Option<&'static str> {
         match self {
             Self::LspFailure { .. } => Some(t!("lsp-retry")),
+            Self::GitFetch(_) => Some(t!("workspace-notice-show-output")),
+            Self::RetryConnection(_) => Some(t!("common-dialog-error-details")),
             Self::OpenConfig(..) => Some(t!("config-details")),
             _ => None,
         }
@@ -143,6 +149,7 @@ impl NoticeAction {
             NoticeAction::ShowOutput(_) | NoticeAction::GitOutput => {
                 t!("workspace-notice-show-output")
             }
+            NoticeAction::GitFetch(_) => t!("git-tip-fetch"),
             NoticeAction::Review(_) => t!("git-review-open"),
             NoticeAction::MergeRequest { existing: true, .. } => t!("git-view-merge-request"),
             NoticeAction::MergeRequest {
@@ -157,8 +164,9 @@ impl NoticeAction {
             | NoticeAction::ShowSetting(_) => {
                 t!("workspace-notice-open-settings")
             }
+            NoticeAction::UndoFile(_) => t!("cmd-undo"),
             NoticeAction::Reconnect(_) => t!("workspace-notice-reconnect"),
-            NoticeAction::ConnectionError(_) => t!("common-dialog-error-details"),
+            NoticeAction::RetryConnection(_) => t!("workspace-remote-retry"),
             NoticeAction::ImportRemoteServer(_) => t!("workspace-remote-import-action"),
             NoticeAction::CancelConnect
             | NoticeAction::CancelCopy
@@ -209,6 +217,14 @@ impl App {
                 action: None,
                 life: Some(NOTICE_DURATION),
             });
+            return;
+        }
+        self.routine_status(message);
+    }
+
+    /// 常规成功只占用状态栏，隐藏状态栏时不升级为浮动通知。
+    pub(crate) fn routine_status(&mut self, message: impl Into<String>) {
+        if !self.status_bar_shown() {
             return;
         }
         let message = message.into();
@@ -428,6 +444,10 @@ impl App {
                 self.lsp_failure_action(&key, wake, true);
             }
             Some(NoticeAction::OpenConfig(..)) => self.show_config_problems(),
+            Some(NoticeAction::GitFetch(_)) => self.show_git_output(),
+            Some(NoticeAction::RetryConnection(retry)) => {
+                self.show_connection_error(retry.error.clone())
+            }
             _ => {}
         }
         self.request_redraw();
@@ -476,13 +496,15 @@ impl App {
                 self.settings_show_page(SettingsPage::Format);
             }
             NoticeAction::GitOutput => self.show_git_output(),
+            NoticeAction::GitFetch(root) => self.fetch_after_rejection(root),
             NoticeAction::TrustGitRepository(root) => self.review_git_trust(&root),
             NoticeAction::WriteCommitGraph(root) => self.build_git_commit_graph(root),
             NoticeAction::CancelCommitGraph => self.cancel_git_commit_graph(),
+            NoticeAction::UndoFile(undo) => self.undo_file(undo),
             NoticeAction::Reconnect(folder) => {
                 self.reopen_remote(&folder);
             }
-            NoticeAction::ConnectionError(error) => self.show_connection_error(error),
+            NoticeAction::RetryConnection(retry) => self.retry_connection(*retry),
             NoticeAction::ImportRemoteServer(system) => {
                 self.pick(crate::app::Pick::RemoteServer(system));
             }

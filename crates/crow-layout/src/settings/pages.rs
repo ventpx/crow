@@ -121,7 +121,7 @@ impl SettingsPage {
             title: Some(title),
             items,
         };
-        match self {
+        let mut sections = match self {
             SettingsPage::General => {
                 // 「随最后一个窗口退出」只在 macOS 上列出：其他平台上关闭最后一个窗口总是退出。
                 let mut window = vec![
@@ -629,7 +629,24 @@ impl SettingsPage {
                     .collect(),
                 ),
             ],
+        };
+        // 先排列常用项；折叠只发生在布局阶段，搜索、键盘导航和定位仍可访问每一项。
+        let mut advanced = Vec::new();
+        for section in &mut sections {
+            section.items.retain(|setting| {
+                if setting.advanced() {
+                    advanced.push(*setting);
+                    false
+                } else {
+                    true
+                }
+            });
         }
+        if !advanced.is_empty() {
+            sections.retain(|section| !section.items.is_empty());
+            sections.push(group(t!("settings-group-advanced"), advanced));
+        }
+        sections
     }
 
     /// 返回这一页的第一项；切换到这一页时选中第一项。
@@ -873,4 +890,23 @@ pub fn search_sections(query: &str, listed: &Listed, modules: Modules) -> Vec<Se
         }
     });
     found.filter(|s| !s.items.is_empty()).collect()
+}
+
+impl Setting {
+    /// 不常调整的集成、路径格式和输入行为，收在各页末尾。
+    pub fn advanced(self) -> bool {
+        matches!(
+            self,
+            Self::TerminalApplicationPriority
+                | Self::TerminalGitEditor
+                | Self::TerminalOptionAsMeta
+                | Self::CopyPathSeparator
+                | Self::CopyRelativePathSeparator
+                | Self::HttpResponseBeside
+                | Self::VimYankHighlight
+                | Self::VimRelativeNumber
+                | Self::ProxyAi
+                | Self::ProxyGit
+        )
+    }
 }

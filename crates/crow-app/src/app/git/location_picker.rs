@@ -81,6 +81,8 @@ pub(super) struct KeptRefs {
     pub(super) stashes: Vec<Stash>,
     pub(super) worktrees: Vec<Worktree>,
     pub(super) last: Option<LastCommit>,
+    /// 仅切回这个仓库时恢复，HEAD 发生变化时由 head_is 清除失效的分块选择。
+    pub(super) picks: Option<(Option<String>, super::commit::Checks)>,
 }
 
 impl App {
@@ -99,6 +101,12 @@ impl App {
             self.git.stashes = kept.stashes;
             self.git.worktrees = kept.worktrees;
             self.git.commit.last = kept.last;
+            if !self.git.commit.staging()
+                && let Some((head, picks)) = kept.picks
+            {
+                self.git.commit.head = head;
+                self.git.commit.picks = picks;
+            }
             return;
         }
         if self.git.worktrees.is_empty() {

@@ -184,7 +184,10 @@ impl Notices {
                 id: self.next_logged,
                 kind: posted.kind,
                 text: posted.text.clone(),
-                action: posted.action.clone(),
+                action: posted
+                    .action
+                    .clone()
+                    .filter(|a| !matches!(a, NoticeAction::UndoFile(_))),
                 at: now,
             });
             self.next_logged += 1;

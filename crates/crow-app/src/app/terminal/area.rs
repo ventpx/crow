@@ -436,29 +436,6 @@ impl App {
         self.terminal.release_idle_client();
     }
 
-    /// 关闭指定编辑器终端标签前确认其中正在运行的程序，不影响其他终端。
-    pub(in crate::app) fn confirm_editor_terminal_tabs(
-        &mut self,
-        documents: &[DocumentId],
-    ) -> bool {
-        if self.window.handle.is_none() || self.config.terminal_confirm_close == Some(false) {
-            return false;
-        }
-        let busy = self.terminal.groups.iter().enumerate().any(|(at, group)| {
-            group.editor.is_some_and(|id| documents.contains(&id))
-                && self
-                    .terminal
-                    .group_tabs(at)
-                    .iter()
-                    .flat_map(TermTab::panes)
-                    .any(|tab| tab.busy().is_some())
-        });
-        busy && self.confirm_terminal_quit(CloseRequest::Tabs(
-            self.editor.panes.focused,
-            documents.to_vec(),
-        ))
-    }
-
     /// 面板终端拖入编辑器的目标，与文件标签使用相同的边缘拆分和标签插入位置。
     pub(crate) fn terminal_editor_drop(&self) -> Option<(TabDrop, Rect)> {
         if !self.terminal_tab_dragged_out() {

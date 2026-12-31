@@ -111,6 +111,28 @@ impl Reached {
 /// 一次连接的结果：找到的目录，或失败的原因（已是界面语言的文字）。
 type Outcome = Result<Reached, String>;
 
+/// 手动重试连接所需的原始目标。凭据仍走连接时的正常询问流程。
+#[derive(Clone, Debug, PartialEq)]
+pub struct RetryConnection {
+    target: Target,
+    folder: String,
+    after: After,
+    files: Option<(PathBuf, Vec<crate::cli::Target>)>,
+    pub(in crate::app) error: String,
+}
+
+impl App {
+    pub(in crate::app) fn retry_connection(&mut self, retry: RetryConnection) {
+        if !self.target_allowed(&retry.target) {
+            return self.notify(NoticeKind::Warning, t!("workspace-remote-disabled"));
+        }
+        if self.remote.connecting.is_none() {
+            self.remote.files = retry.files;
+        }
+        self.remote_open(retry.target, retry.folder, retry.after);
+    }
+}
+
 /// 远程模块的状态。
 pub(crate) struct RemoteState {
     /// 正在连接的主机；没有连接在进行时为 `None`。
@@ -1476,7 +1498,13 @@ impl App {
                     self.notify_with(
                         NoticeKind::Error,
                         message,
-                        NoticeAction::ConnectionError(error),
+                        NoticeAction::RetryConnection(Box::new(RetryConnection {
+                            target,
+                            folder: connecting_folder,
+                            after: self.remote.after,
+                            files,
+                            error,
+                        })),
                     );
                 }
             }

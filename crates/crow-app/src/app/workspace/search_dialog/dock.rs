@@ -238,8 +238,13 @@ impl App {
         };
         let open_in_editor = square(summary.right() - 12.0);
         let copy_all = square(open_in_editor.x - BUTTON_GAP);
+        let replace = if self.search_dialog.pinned.is_none() && summary.w >= 360.0 {
+            square(copy_all.x - BUTTON_GAP)
+        } else {
+            Rect::new(copy_all.x, summary.y, 0.0, 0.0)
+        };
         let actions_divider = Rect::new(
-            copy_all.x - 6.0,
+            replace.x - 6.0,
             summary.y + (summary.h - 14.0) / 2.0,
             1.0,
             14.0,
@@ -279,6 +284,7 @@ impl App {
             options: [case, word, regex],
             actions_divider,
             copy_all,
+            replace,
             open_in_editor,
             list,
             preview,
@@ -298,6 +304,9 @@ impl App {
         }
         if dock.open_in_editor.contains(x, y) {
             return Some(DialogPart::OpenInEditor);
+        }
+        if dock.replace.contains(x, y) {
+            return Some(DialogPart::Replace);
         }
         if dock.copy_all.contains(x, y) {
             return Some(DialogPart::CopyAll);
@@ -346,6 +355,7 @@ impl App {
                 self.search_dialog.engine.stop();
                 return self.request_redraw();
             }
+            DialogPart::Replace => return self.replace_from_results(),
             DialogPart::CopyAll => {
                 self.copy_all_docked_results();
                 return;

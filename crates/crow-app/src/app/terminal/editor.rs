@@ -219,7 +219,7 @@ impl App {
             } else {
                 let (bytes, _) = encode(Modes::default());
                 self.terminal.pending_input = Some(bytes);
-                self.new_terminal_tab();
+                self.new_terminal_tab_in(Vec::new());
                 self.set_focus(focus);
                 self.request_redraw();
                 return;
@@ -237,7 +237,7 @@ impl App {
         // shell 已退出、伪终端已断开或辅助进程已中止：重启终端，代码留待辅助进程就绪后写入。
         if self.terminal.tabs.is_empty() {
             self.terminal.pending_input = Some(bytes);
-            self.new_terminal_tab();
+            self.new_terminal_tab_in(Vec::new());
         } else {
             let dock = self.terminal.group_dock(self.terminal.group_at);
             self.reveal_terminal_dock(dock);

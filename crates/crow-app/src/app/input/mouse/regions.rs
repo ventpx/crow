@@ -155,9 +155,12 @@ impl App {
                 CursorIcon::Text
             }
             Some(SettingsPart::KeySearch | SettingsPart::SearchField) => CursorIcon::Text,
-            Some(SettingsPart::Link(_) | SettingsPart::Switch(_) | SettingsPart::Action(_)) => {
-                CursorIcon::Pointer
-            }
+            Some(
+                SettingsPart::Advanced
+                | SettingsPart::Link(_)
+                | SettingsPart::Switch(_)
+                | SettingsPart::Action(_),
+            ) => CursorIcon::Pointer,
             _ => CursorIcon::Default,
         };
         self.set_cursor_icon(icon);
@@ -210,6 +213,18 @@ impl App {
         match part {
             Some(SettingsPart::Close) => self.close_settings(),
             Some(SettingsPart::Page(page)) => self.settings_show_page(page),
+            Some(SettingsPart::Advanced) => {
+                let page = layout.page;
+                let expand = self.settings.listed.advanced != Some(page);
+                self.settings.listed.advanced = expand.then_some(page);
+                if !expand && self.settings.selected.advanced() {
+                    self.settings.selected = page.first();
+                }
+                self.settings.cache = None;
+                self.set_focus(Focus::Settings);
+                self.settings_scroll_by(if expand { -layout.body.h * 0.5 } else { 0.0 });
+                self.request_redraw();
+            }
             Some(SettingsPart::Reset(setting)) => self.settings_reset(setting),
             Some(SettingsPart::Field(setting)) => {
                 self.settings.selected = setting;

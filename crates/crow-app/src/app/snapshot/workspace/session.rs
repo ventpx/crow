@@ -602,7 +602,7 @@ fn switching_folders_recovers_file_edits_and_untitled_drafts() {
     let mut app = app_with(&a, false);
     app.open_path(&file);
     app.backup.root = Some(backup.clone());
-    app.config.open_folder_in_new_window = Some(false);
+    app.config.open_folder_in_new_window = Some(crow_config::WorktreeOpen::CurrentWindow);
     app.run(Command::Insert("// 未保存\n".into()));
     app.new_file();
     app.run(Command::Insert("草稿".into()));

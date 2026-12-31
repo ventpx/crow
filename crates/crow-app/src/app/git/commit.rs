@@ -1,8 +1,8 @@
 //! Git 的提交视图（侧栏）：改动列表、勾选、回滚、储藏、提交信息、提交和修改上一次提交。
 //!
 //! 视图自上而下是标题行、分支行、说明条（合并、变基暂停时才有）、改动列表、储藏（有储藏时）、
-//! 上一次提交（未推送时可撤销），最下面是提交卡片（提交信息 2 至 8 行，「修改上次提交」和「提交
-//! ⌄」）。勾选式（默认）分「冲突」「更改」「未跟踪的文件」三组，提交勾选的文件；暂存区视图分
+//! 上一次提交（未推送时可撤销），最下面是提交卡片（提交信息 2 至 8 行和「提交 ⌄」）。
+//! 勾选式（默认）分「冲突」「更改」「未跟踪的文件」三组，提交勾选的文件；暂存区视图分
 //! 「冲突」「暂存的更改」「更改」三组，提交暂存区的内容。冲突未解决时拒绝提交；选中文件时在预览
 //! 标签中打开差异，未跟踪的文件打开文件本身。
 //! 绘制在 `view/git/commit.rs`，点击区域见 `commit_hits`。
@@ -51,7 +51,7 @@ mod state;
 mod view_state;
 pub(crate) use view_state::ContextRow;
 
-use picks::FileSkips;
+pub(super) use picks::Checks;
 use staging::StageJob;
 use state::*;
 pub(crate) use state::{CommitScope, stages_by_hunk};
@@ -86,11 +86,11 @@ pub(crate) const COMMIT_ROW: f32 = 24.0;
 const TOOL: f32 = 24.0;
 /// 提交卡片底行的高度（逻辑像素）：提交按钮一行，与 `BUTTON_SMALL` 同高。
 const FOOTER_H: f32 = 24.0;
-/// 提交卡片里「修改上次提交」一行的高度（逻辑像素）：边长 12 的勾选框上下各留 3。
-const AMEND_H: f32 = 18.0;
-/// 「修改上次提交」一行离卡片上沿的距离（逻辑像素）：勾选框到上沿、左沿的距离同为 7。
-const AMEND_TOP: f32 = 4.0;
-/// 提交卡片里「修改上次提交」一行、按钮一行与卡片边缘的距离（逻辑像素）。
+/// 并入历史提交时目标行的高度（逻辑像素）：边长 12 的勾选框上下各留 3。
+const INTO_H: f32 = 18.0;
+/// 并入目标行离卡片上沿的距离（逻辑像素）。
+const INTO_TOP: f32 = 4.0;
+/// 提交卡片里并入目标行、按钮一行与卡片边缘的距离（逻辑像素）。
 ///
 /// 取 6：按钮、勾选框的左边与信息文字的左边（`MESSAGE_PAD` 加行高里字形左右的空白，约 5.5）
 /// 对齐，按钮也不贴着卡片的边。
@@ -121,9 +121,6 @@ const CONTEXT_ROW: f32 = 24.0;
 const BANNER_ABORT_W: f32 = 40.0;
 /// 拆分按钮右边下拉箭头那一段的宽度（逻辑像素），与 `TOGGLE_W` 同宽：两个字符宽的图标。
 const BUTTON_MENU_W: f32 = 26.0;
-/// 并排的「提交」「提交并推送…」和下拉箭头之间的间隔（逻辑像素）。
-const PUSH_GAP: f32 = 4.0;
-
 /// 「上一次提交」那一栏里「撤销」文字两侧的留白（逻辑像素），与悬停底色的圆角相当。
 const UNDO_PAD: f32 = 6.0;
 /// 提交卡片、说明条左右的边距（逻辑像素），和标题行的项目名、右端按钮对齐；卡片离视图底边
@@ -150,14 +147,10 @@ const LIST_MIN: f32 = 72.0;
 /// 第一次绘制之前都是 0，按钮按最窄排；绘制时先量好再排版，同一帧里就用上了。
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub(crate) struct CommitLabels {
-    /// 「修改上次提交」：勾选框连同后面的文字。
-    pub amend: f32,
     /// 提交按钮上的文字，连同前面的对勾。
     pub button: f32,
     /// 「上一次提交」那一栏的「撤销」。
     pub undo: f32,
-    /// 「提交并推送…」按钮上的文字。
-    pub push: f32,
 }
 
 /// 改动列表里一行名字的过渡状态的键（见 `TreeLabels`）：滚动、展开收起前后不变。
@@ -480,8 +473,6 @@ pub enum CommitTarget {
     CollapseAll,
     /// 标题行的「⋯」：弹出同步、储藏、远程仓库和显示方式的菜单。
     More,
-    /// 与提交按钮并排的「提交并推送…」：确认后提交并推送。
-    CommitPush,
     /// 暂存区视图中文件行行尾的「＋」（第二项为真）或「−」：暂存或取消暂存第几个文件。
     StageFile(usize, bool),
     /// 暂存区视图中组标题行尾的「＋」或「−」：暂存这一组的全部文件，「已暂存的更改」一组是
@@ -513,7 +504,7 @@ pub enum CommitTarget {
     OtherGroup(usize, others::OtherGroup),
     /// 其他仓库更改树的目录行，在 `commit_other_rows` 中的下标。
     OtherDir(usize),
-    /// 勾选式下另一个仓库里一组标题的勾选框：勾上或取消这一组的全部文件。
+    /// 另一个仓库的分组勾选框：暂存区视图中选择是否一并提交该仓库的暂存区。
     OtherGroupFiles(usize, others::OtherGroup),
     /// 另一个仓库标题行左端的折叠箭头：折叠或展开这个仓库的一节。
     OtherFold(usize),
@@ -596,15 +587,18 @@ pub enum CommitTarget {
     Branch,
     /// 分支行右端的同步控件：同步、发布或获取，见 [`App::git_sync`]。
     Sync,
+    /// 多选仓库时取代单仓库的分支与同步控件。
+    PushSelected,
+    FetchSelected,
+    ClearRepositories,
     /// 提交卡片底行的「生成提交信息」：用设置的模型生成；生成期间再次点击即取消。
     Generate,
     /// 拆分按钮左边的「提交」。
     Commit,
-    /// 拆分按钮右边的下拉箭头：弹「提交并推送」；卡片太窄、放不下勾选框时还有「修改上一次
-    /// 提交」。
+    /// 拆分按钮右边的下拉箭头：其他提交操作与选项。
     CommitMenu,
-    /// 提交卡片底行左边的「修改上次提交」勾选框和文字。
-    Amend,
+    /// 取消修正或压缩到指定的历史提交。
+    CancelInto,
     /// 没有更改时空状态下面的按钮：推送、拉取或发布，见 [`App::git_sync`]。
     NextStep,
     /// 「上一次提交」那一栏的「撤销」。
@@ -663,7 +657,7 @@ pub(crate) struct CommitParts {
     ///
     /// 没有进行中的操作时为 `None`。
     pub banner: Option<(Rect, Rect)>,
-    /// 视图底部的提交卡片：提交信息和底行的勾选框、按钮都在里面。
+    /// 视图底部的提交卡片，包含提交信息和底行按钮。
     ///
     /// 不显示（见 [`App::commit_compose_shown`]）时为 `None`，下面几项都是空矩形。
     pub card: Option<Rect>,
@@ -671,17 +665,14 @@ pub(crate) struct CommitParts {
     pub message: Rect,
     /// 框高过渡结束后提交信息区的外框；文字按它排版，过渡途中只绘制在 `message` 之内。
     pub message_settled: Rect,
-    /// 卡片底行左边的「修改上次提交」勾选框和文字；卡片太窄时收进按钮的菜单，为 `None`。
-    pub amend: Option<Rect>,
+    /// 仅在修正或压缩到历史提交时显示的目标行。
+    pub into: Option<Rect>,
     /// 拆分按钮左边的「提交」。
     pub commit: Rect,
     /// 拆分按钮右边的下拉箭头。
     pub commit_menu: Rect,
-    /// 下拉箭头左侧的「生成提交信息」；未开启「AI 生成提交信息」或底行空间不足时为 `None`。
+    /// 卡片底行右端的「生成提交信息」；未开启「AI 生成提交信息」或底行空间不足时为 `None`。
     pub generate: Option<Rect>,
-    /// 与提交按钮并排的「提交并推送…」按钮；底行放不下、或者这时不能推送时为 `None`，推送在
-    /// 下拉菜单中。
-    pub push: Option<Rect>,
     /// 位置选择面板对着的区域：标题行里内容的范围；只有一个位置时没有。
     pub location: Option<Rect>,
     /// 分支行。
@@ -703,10 +694,14 @@ pub(crate) struct CommitParts {
 
 /// 后台交回来的结果。
 enum Outcome {
-    /// 提交完成：新提交的提交号，或者失败的原因。
-    ///
-    /// 第二项是提交的信息，第三项是在哪个仓库里提交的，第四项是成功以后是否继续推送。
-    Committed(Result<String, String>, String, PathBuf, bool),
+    /// 提交完成。仅勾选了其他仓库时，当前仓库没有产生提交，后续也不推送它。
+    Committed {
+        result: Result<String, String>,
+        message: String,
+        root: PathBuf,
+        pushes: bool,
+        own: bool,
+    },
     /// 取到了上一次提交的信息（打开「修改上一次提交」时）。
     LastMessage(String),
     /// 取到了 `HEAD` 指向的提交（`HEAD` 变了以后），第二项是在哪个仓库里取的。
@@ -810,7 +805,7 @@ pub(crate) struct CommitState {
     /// 时是勾选式，勾选记在下面几项中，提交时才写入暂存区。
     staging: bool,
     /// 勾选式下的勾选，提交时才写入暂存区。
-    picks: picks::Checks,
+    pub(super) picks: Checks,
     /// 各仓库的自定义本地变更列表与持久化勾选状态（键为仓库根目录）。
     pub(in crate::app::git) changelists: HashMap<PathBuf, crow_config::RepoChangelists>,
     /// 各仓库上次状态中已见的已跟踪非冲突文件（相对路径），用于把新出现的改动自动归入活动列表。
@@ -821,27 +816,21 @@ pub(crate) struct CommitState {
     committed_partial: Vec<PathBuf>,
     /// 提交视图中按下或正在拖动的文件。
     pub(crate) drag: Option<changelists::CommitDrag>,
+    /// 在仓库标题上用 ⌘/Ctrl 加选的仓库，只用于标题行右键菜单，与提交勾选无关。
+    pub(crate) selected_repositories: HashSet<PathBuf>,
     /// 勾选式下在其他仓库中勾上的文件：提交时连同当前仓库勾上的文件，各自提交到所在的仓库。
     /// 其他仓库的文件默认都不勾。
     other_checked: HashSet<PathBuf>,
-    /// 其他仓库中勾上的文件里取消勾选的各处改动（换仓库时由当前仓库带过来）：这些文件只提交
-    /// 其余的改动。
-    other_skipped: HashMap<PathBuf, FileSkips>,
-    /// 只勾上一个文件之前的 `other_checked` 和 `other_skipped`，与 [`picks::Checks::kept`] 一同
-    /// 恢复。
-    other_kept: Option<others::OtherChecks>,
-    /// 其他仓库在换仓库那一刻的 `HEAD`：它们的 `HEAD` 变了以后，带过来的按处取消勾选的记录
-    /// 作废（与当前仓库的 [`CommitState::head_is`] 相同）。
-    other_heads: HashMap<PathBuf, Option<String>>,
+    /// 本次提交明确选中的其他仓库暂存区，切换仓库或提交完成后清空。
+    other_indexes: HashSet<PathBuf>,
+    /// 只勾上一个文件之前，明确选择一并提交的其他仓库文件。
+    other_kept: Option<HashSet<PathBuf>>,
     /// 这次提交一并写入的其他仓库的根目录：提交成功后据此清掉它们的勾选，「提交并推送」
     /// 「提交并同步」时一并推送。
     committed_with: Vec<PathBuf>,
     /// 这次提交时其他仓库中勾上、暂存了而没有一并提交的文件数（修改上一次提交、该仓库有合并
     /// 或变基进行中）：提交成功后说明。
     others_left: usize,
-    /// 刚在多仓库的列表里换到当前仓库，它在其他仓库里的勾选还没有改记成当前仓库的勾选（见
-    /// [`App::carry_checks_in`]）。
-    pub(in crate::app::git) carry_in: bool,
     /// 多仓库时折叠着的其他仓库（组为 `None`）和其中折叠着的组，按仓库的根目录记。
     other_folds: HashSet<(PathBuf, Option<others::OtherGroup>)>,
     /// 其他仓库更改树中收起的目录：仓库、分组、相对目录。
@@ -851,7 +840,7 @@ pub(crate) struct CommitState {
     /// 其他仓库各行的缓存（见 [`App::commit_other_rows`]）。
     other_rows: RefCell<Option<(others::OtherRowsKey, OtherRows)>>,
     /// 上一次见到的 `HEAD`：变化（切换分支、在别处提交）时按处的勾选作废，记下的行号不再对应。
-    head: Option<String>,
+    pub(super) head: Option<String>,
     /// 刚在这里提交的新提交的短提交号：`HEAD` 变为该提交时按处的勾选仍然有效。
     own_head: Option<String>,
     /// 等待写入暂存区的操作，按顺序逐个执行（见 [`App::pump_staging`]）。
@@ -1009,6 +998,8 @@ impl CommitState {
         if self.staging != on {
             self.staging = on;
             self.reset_checks();
+            self.other_checked.clear();
+            self.selected_repositories.clear();
             self.index.clear();
             self.layout += 1;
         }
@@ -1017,6 +1008,7 @@ impl CommitState {
     /// 清除勾选式下的全部勾选，回到默认（提交完成以后）。
     pub(super) fn reset_checks(&mut self) {
         self.restore_other_checks();
+        self.other_indexes.clear();
         self.picks.reset();
     }
 
@@ -1057,13 +1049,12 @@ impl Default for CommitState {
             committed_paths: Vec::new(),
             committed_partial: Vec::new(),
             drag: None,
+            selected_repositories: HashSet::new(),
             other_checked: HashSet::new(),
-            other_skipped: HashMap::new(),
+            other_indexes: HashSet::new(),
             other_kept: None,
-            other_heads: HashMap::new(),
             committed_with: Vec::new(),
             others_left: 0,
-            carry_in: false,
             other_folds: HashSet::new(),
             other_collapsed_dirs: HashSet::new(),
             quiet_open: None,

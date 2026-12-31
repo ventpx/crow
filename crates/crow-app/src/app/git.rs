@@ -76,15 +76,36 @@ const LOG_RELOAD_COALESCE: Duration = Duration::from_millis(300);
 /// （用户可能刚安装 `git`）。每个 [`Git`] 各自记录仓库的信任状态，共用同一个实例才能使用户对
 /// 仓库配置的信任决定在各任务之间一致。
 #[derive(Debug, Clone, Default)]
-pub(crate) struct SharedGit(Arc<Mutex<Option<Git>>>);
+pub(crate) struct SharedGit(Arc<Mutex<GitSlot>>);
+
+#[derive(Debug, Default)]
+struct GitSlot {
+    git: Option<Git>,
+    trusted: Vec<(PathBuf, u64)>,
+    trust_all: bool,
+}
 
 impl SharedGit {
+    fn lock(&self) -> std::sync::MutexGuard<'_, GitSlot> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// 返回已找到的 `git`；尚未查找或未找到时返回 `None`。
     pub(crate) fn get(&self) -> Option<Git> {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.lock().git.clone()
+    }
+
+    /// 界面线程同步所有仓库的授权。查找 Git 期间撤销的授权不能被先前启动的任务恢复。
+    fn sync_trust(&self, trusted: &[(PathBuf, u64)], all: bool) {
+        let mut slot = self.lock();
+        if slot.trusted == trusted && slot.trust_all == all {
+            return;
+        }
+        slot.trusted = trusted.to_vec();
+        slot.trust_all = all;
+        if let Some(git) = &slot.git {
+            git.restore_trust(trusted, all);
+        }
     }
 
     /// 返回共用的 `git`，尚未找到时就地查找并写入；两个任务同时找到时保留先写入的结果。
@@ -99,13 +120,11 @@ impl SharedGit {
             return Ok(git);
         }
         let found = Git::find_with(shell, program)?;
-        let mut slot = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        Ok(slot.get_or_insert(found).clone())
-    }
-
-    /// 记录已找到的 `git`，之后不再查找。
-    pub(super) fn keep(&self, git: Git) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(git);
+        let mut slot = self.lock();
+        if slot.git.is_none() {
+            found.restore_trust(&slot.trusted, slot.trust_all);
+        }
+        Ok(slot.git.get_or_insert(found).clone())
     }
 }
 
@@ -175,7 +194,7 @@ struct ScannedRepositories {
     /// 确认已不存在的已知仓库列表。
     missing: Vec<PathBuf>,
 }
-/// 多仓库「推送提交」对话框中的单个仓库条目。
+/// 「推送所选仓库」预览中的单个仓库条目。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PushRepoEntry {
     /// 仓库根目录。
@@ -186,6 +205,8 @@ pub struct PushRepoEntry {
     pub color_index: usize,
     /// 当前本地分支名。
     pub branch: String,
+    /// 预览时的分支尖端，防止确认时附带预览之后产生的提交。
+    head: String,
     /// 推送目标远程名（如 `origin`）。
     pub remote: String,
     /// 推送目标分支名（如 `main`）。
@@ -194,7 +215,7 @@ pub struct PushRepoEntry {
     pub publish: bool,
     /// 会送出的提交预览。
     pub commits: git::TransferPreview,
-    /// 是否勾选一并推送（有待推提交或待发布时默认勾选）。
+    /// 只列出明确选中的仓库，预览时可以取消勾选。
     pub checked: bool,
 }
 
@@ -216,38 +237,44 @@ impl PushRepoEntry {
     /// 在后台读出工作区内仓库 `root` 的当前分支、推送目标和待推提交。
     ///
     /// 处于分离头指针或没有可用远程仓库时返回 `None`。
-    pub fn read(git: &crow_editor::git::Git, root: &Path, color_index: usize) -> Option<Self> {
-        let branch = git
-            .operate(root, &["symbolic-ref", "--short", "HEAD"])
-            .ok()?
-            .trim()
-            .to_owned();
-        if branch.is_empty() {
+    pub fn read(
+        git: &crow_editor::git::Git,
+        root: &Path,
+        color_index: usize,
+        preview: bool,
+    ) -> Option<Self> {
+        // 仓库被移除时不能让 Git 向上找到父仓库。空分支也没有可推送的提交。
+        if !git::is_repository(root) {
             return None;
         }
+        let head = git.operate(root, &["rev-parse", "--verify", "HEAD"]).ok()?;
+        let branch = git.current_branch(root, &Default::default())?;
         let (remote, target) = git.push_destination(root, None)?;
         let publish = !repo_has_upstream(git, root);
-        let intent = if publish {
-            commit::PushIntent::Publish(remote.clone())
+        let commits = if preview {
+            let intent = if publish {
+                commit::PushIntent::Publish(remote.clone())
+            } else {
+                commit::PushIntent::Push
+            };
+            let dest = (remote.clone(), target.clone());
+            let outgoing = PushPreview::outgoing(&intent, Some(&dest));
+            git.outgoing(root, outgoing, "HEAD", commit::PUSH_PREVIEW)
+                .unwrap_or_default()
         } else {
-            commit::PushIntent::Push
+            Default::default()
         };
-        let dest = (remote.clone(), target.clone());
-        let outgoing = PushPreview::outgoing(&intent, Some(&dest));
-        let commits = git
-            .outgoing(root, outgoing, "HEAD", commit::PUSH_PREVIEW)
-            .unwrap_or_default();
-        let checked = commits.total > 0 || publish;
         Some(Self {
             name: crow_editor::display_name(root).into_owned(),
             root: root.to_path_buf(),
             color_index,
             branch,
+            head,
             remote,
             target,
             publish,
             commits,
-            checked,
+            checked: true,
         })
     }
 }
@@ -262,7 +289,7 @@ pub struct PushPreview {
     /// 实际推到的（远程，目标），见 `Git::push_destination`；取不到时为 `None`，对话框按上游或
     /// 同名分支填写。
     pub destination: Option<(String, String)>,
-    /// 多仓库工作区中全部可推送仓库的统一列表（含当前仓库；单仓库或按提交/指定分支推送时为空）。
+    /// 仅「推送所选仓库…」使用的仓库列表。
     pub repos: Vec<PushRepoEntry>,
 }
 
@@ -477,10 +504,10 @@ pub(crate) struct GitState {
     stepped: Option<stepping::Stepped>,
     /// 最近一次预览请求的序号。
     pub(super) preview_seq: u64,
-    /// 本次运行中已询问过是否信任的仓库配置指纹（[`git::Risks::fingerprint`]）。
+    /// 按仓库记录上次询问的配置指纹，相同的 hooks 不共用信任决定。
     ///
     /// 用户选择不信任后本次运行不再询问，下次启动时重新询问。
-    asked_trust: Vec<u64>,
+    asked_trust: HashMap<PathBuf, u64>,
     /// 需要询问是否信任、但提示框未能弹出（窗口上已有其他提示框）；为 `true` 时由
     /// [`App::tick`] 再次询问。
     trust_due: bool,
@@ -507,7 +534,7 @@ pub(crate) struct GitState {
     pub location_all: bool,
     /// 后台读到的、等着确认的推送：要做的推送、会送出的提交的标题和总数（见
     /// [`App::ask_push`]）。
-    pub push_preview: Arc<Mutex<Option<PushPreview>>>,
+    pub push_preview: Arc<Mutex<Option<Result<PushPreview, String>>>>,
     /// 推送或拉取对话框改了目标后在后台读到的提交（见 [`App::refresh_transfer_list`]）。
     pub(super) transfer_commits: Arc<Mutex<Option<git::TransferPreview>>>,
     /// 克隆对话框的目标目录在后台检查的结果，按完成的先后排列（见 [`App::refresh_clone_check`]）。
@@ -602,7 +629,7 @@ impl Default for GitState {
             combined: None,
             stepped: None,
             preview_seq: 0,
-            asked_trust: Vec::new(),
+            asked_trust: HashMap::new(),
             trust_due: false,
             sender,
             receiver,
@@ -1002,13 +1029,11 @@ impl App {
     ) {
         let (tool, shell) = (self.git.tool.clone(), self.format.formatter.shell().clone());
         let program = self.config.git_path.clone();
-        // 共用的 `git` 只在这里取得：是否信任所有仓库、是否借用本机的提交者身份由各副本共用。
-        let trust_all = self.config.git_trust_all_repositories == Some(true);
+        self.sync_git_trust();
         let identity = self.config.remote_git_identity == Some(true);
         self.spawn_blocking_then(done, move || {
             let git = tool.resolve(&shell, program.as_deref());
             if let Ok(git) = &git {
-                git.trust_all(trust_all);
                 git.borrow_identity(identity);
             }
             work(git)
@@ -1091,7 +1116,6 @@ impl App {
                     if !both_clean {
                         self.git_count_lines();
                     }
-                    self.carry_checks_in();
                     self.carry_commit_rows(old, rows);
                     if let Some(refs) = outcome.refs {
                         let before = std::mem::replace(&mut self.git.branches, refs.branches);
@@ -1229,16 +1253,12 @@ impl App {
         let Some(risks) = git.known_untrusted(&root) else {
             return;
         };
-        if self.state.trusted_repo(&root) == Some(risks.fingerprint) {
-            git.trust(&root, risks.fingerprint);
-            return;
-        }
-        if self.git.asked_trust.contains(&risks.fingerprint) {
+        if self.git.asked_trust.get(&root) == Some(&risks.fingerprint) {
             return;
         }
         // 窗口已有其他提示框时不显示，也不记录指纹，其他提示框关闭后再询问。
         if self.ask_git_trust(&root, &risks) {
-            self.git.asked_trust.push(risks.fingerprint);
+            self.git.asked_trust.insert(root, risks.fingerprint);
         } else {
             self.git.trust_due = true;
         }
@@ -1304,12 +1324,17 @@ impl App {
         }
     }
 
+    fn sync_git_trust(&self) {
+        self.git.tool.sync_trust(
+            self.state.trusted_repos(),
+            self.config.git_trust_all_repositories == Some(true),
+        );
+    }
+
     /// 「信任所有仓库」改变后按新的设置使用各仓库的配置：读取状态时是否运行仓库配置的命令随之
     /// 改变，重新读取。
     pub(in crate::app) fn git_trust_all_changed(&mut self) {
-        if let Some(git) = self.git.tool.get() {
-            git.trust_all(self.config.git_trust_all_repositories == Some(true));
-        }
+        self.sync_git_trust();
         self.git_refresh();
     }
 
@@ -1320,9 +1345,7 @@ impl App {
         }
         let trusted = root.to_path_buf();
         self.update_state(move |state| state.trust_repo(&trusted, fingerprint));
-        if let Some(git) = self.git.tool.get() {
-            git.trust(root, fingerprint);
-        }
+        self.sync_git_trust();
         self.sync_settings_listed();
         self.git_refresh();
     }
@@ -1359,19 +1382,10 @@ impl App {
     /// 在本窗口中使对 `root`（`None` 表示全部）的 Git 信任失效并刷新状态。
     pub(crate) fn apply_git_untrust(&mut self, root: Option<&Path>) {
         match root {
-            Some(path) => {
-                self.state.untrust_repo(path);
-                if let Some(git) = self.git.tool.get() {
-                    git.untrust(path);
-                }
-            }
-            None => {
-                self.state.clear_trusted_repos();
-                if let Some(git) = self.git.tool.get() {
-                    git.clear_trusted();
-                }
-            }
+            Some(path) => self.state.untrust_repo(path),
+            None => self.state.clear_trusted_repos(),
         }
+        self.sync_git_trust();
         self.git.asked_trust.clear();
         self.sync_settings_listed();
         self.git_refresh();

@@ -279,8 +279,7 @@ pub enum UserEvent {
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     FolderItem(PathBuf),
     /// 文件树拖动后确认了「移动」：第一个参数中的各个路径移入第二个参数指定的目录；
-    /// 勾选「不再询问」时第三个参数为 `true`。
-    Move(Vec<PathBuf>, PathBuf, bool),
+    Move(Vec<PathBuf>, PathBuf),
     /// 「要在哪里打开」提示框中做了选择：目录、是否在新窗口打开、是否勾选了「不再询问」。
     OpenFolderIn(PathBuf, bool, bool),
     /// 「要在哪里打开」提示框中选择了「添加到此项目」：该目录加入当前项目。
@@ -439,17 +438,18 @@ pub enum UserEvent {
     Terminal,
     /// 确认框中确认关闭参数所指的终端（其中仍有程序在运行）：为真时关掉它所在的整个标签。
     TerminalClose(u16, bool),
+    TerminalCloseMany(Vec<(u16, Option<String>)>),
     /// 确认框中确认重新启动参数所指的终端标签（伪终端已断开，其中的程序可能仍在运行）。
     TerminalRestart(u16),
     /// 提示框中回答了是否为终端加载第一个参数所指的 Python 环境。
-    PythonEnvironment(PathBuf, bool),
+    PythonEnvironment(PathBuf, bool, bool),
     /// 需要授权的 `crow` 命令安装或卸载已结束。
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     ShellCommandDone(crate::shell_command::Done),
     /// 本机可用 shell 的检测已完成。
     TerminalShells(Vec<terminal::shells::ShellChoice>),
     /// 退出或关闭窗口前的确认结果（终端中有程序在运行）：用户确认时为真，取消时为假。
-    TerminalQuit(bool),
+    TerminalQuit(bool, Vec<(DocumentId, u64)>),
     /// 关闭前确认（`confirm_close`）的结果：用户确认时为真，取消时为假。
     CloseConfirmed(bool),
     /// 确认框中确认把文字粘贴到指定的终端标签（多行文字，且程序未开启括号粘贴）。
@@ -533,8 +533,8 @@ pub enum UserEvent {
     FilesCompared,
     /// 后台已找出与当前文件相关的下一个文件。
     RelatedFound,
-    /// 确认框上确认了全部替换；参数为弹出确认框时结果列表中的匹配总数。
-    ReplaceAllConfirmed(usize),
+    /// 确认框上确认了全部替换；记录确认时的总数、结果版本与替换文本。
+    ReplaceAllConfirmed(usize, u64, String),
 }
 
 /// 正在进行的鼠标拖动。

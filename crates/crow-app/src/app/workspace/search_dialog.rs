@@ -70,6 +70,8 @@ pub enum DialogPart {
     Dock,
     /// 复制全部匹配行。
     CopyAll,
+    /// 带着范围和筛选条件转到替换输入框。
+    Replace,
     /// 在编辑器中打开结果。
     OpenInEditor,
     /// 停止正在进行的搜索，只在搜索途中显示。
@@ -130,6 +132,7 @@ pub(crate) struct DialogParts {
     pub dock: Rect,
     pub open_in_editor: Rect,
     pub copy_all: Rect,
+    pub replace: Rect,
     /// 范围左边的「停止搜索」，没有搜索在进行时宽度为 0。
     pub stop: Rect,
     /// 范围分段控件的底槽和其中的四段（整个项目、目录、当前文件、打开的文件）。
@@ -276,6 +279,7 @@ pub(crate) struct DockParts {
     pub options: [Rect; 3],
     pub actions_divider: Rect,
     pub copy_all: Rect,
+    pub replace: Rect,
     pub open_in_editor: Rect,
     /// 结果列表，按快速打开面板的行排布。
     pub list: PickerParts,
@@ -325,6 +329,80 @@ impl App {
         self.open_search_dialog_with(seed);
     }
 
+    /// 从浮动或停靠的查找结果转入替换，沿用查询条件和原来的范围。
+    pub(in crate::app) fn replace_in_files(&mut self) {
+        if self.search_dialog.open || self.focus_in_docked_search() {
+            self.replace_from_results();
+        } else {
+            self.open_global_search(true);
+        }
+    }
+
+    fn replace_from_results(&mut self) {
+        let d = &self.search_dialog;
+        if d.pinned.is_some() {
+            return;
+        }
+        let q = d.query_of();
+        if d.scope == SearchScope::File {
+            let Some(index) = d.file_doc.and_then(|id| self.editor.index_of(id)) else {
+                return;
+            };
+            self.close_search_dialog();
+            self.activate_tab(index);
+            self.open_find(true, false);
+            self.bars.find.input.set_text(&q.text);
+            let find = &mut self.bars.search;
+            find.query = q.text;
+            find.case_sensitive = q.case_sensitive;
+            find.whole_word = q.whole_word;
+            find.regex = q.regex;
+            if self.bars.find.replace_open && !find.query.is_empty() {
+                self.bars.find.replace_input.select_all();
+                self.set_focus(Focus::Replace);
+            }
+            self.search_changed();
+            return;
+        }
+        let directory = if d.scope == SearchScope::Directory {
+            let Some(dir) = d.dir.clone() else { return };
+            Some(dir)
+        } else {
+            None
+        };
+        let selected = d
+            .places
+            .as_ref()
+            .and_then(|p| p.items.get(d.selected))
+            .filter(|_| !d.stale && d.due.is_none())
+            .and_then(|p| {
+                let file = d.engine.results.iter().find(|f| f.path == p.path)?;
+                let index = file
+                    .matches
+                    .iter()
+                    .position(|m| m.line == p.line && Some(m.cols.start) == p.col)?;
+                Some((p.path.clone(), Some(index)))
+            });
+        let g = &mut self.panels.global;
+        g.directory = directory;
+        g.open_only = d.scope == SearchScope::Open;
+        g.query.set_text(&q.text);
+        g.case_sensitive = q.case_sensitive;
+        g.whole_word = q.whole_word;
+        g.regex = q.regex;
+        g.include_ignored = q.include_ignored;
+        g.include.set_text(&q.include);
+        g.exclude.set_text(&q.exclude);
+        g.mask_off = false;
+        g.details_open = d.mask_on || g.open_only;
+        if d.open {
+            self.close_search_dialog();
+        }
+        self.show_global_search(true, None);
+        self.run_global_search();
+        self.panels.global.selected = selected;
+    }
+
     /// 从侧栏的搜索面板打开对话框，带上面板的查询、范围、过滤条件和搜索选项；面板没有查询时与
     /// [`Self::open_search_dialog`] 相同。
     pub(in crate::app) fn open_search_dialog_from_panel(&mut self) {
@@ -340,14 +418,16 @@ impl App {
         // 只搜索打开的文件时，目录仍是文件掩码，不能改为遍历整个目录。「排除」里有路径时同样如此：
         // 路径相对于工作区的根目录，而不是所选的目录。
         let whole = open_only || exclude.contains(['/', '\\']);
-        let dir = (!whole && !include.is_empty() && !include.contains([',', '*', '?', '[', '{']))
-            .then(|| {
-                let root = self.editor.root()?;
-                let rel = include.strip_prefix("./").unwrap_or(&include);
-                let path = root.join(rel);
-                crow_backend::fs::is_dir(&path).then_some(path)
-            })
-            .flatten();
+        let dir = g.directory.clone().or_else(|| {
+            (!whole && !include.is_empty() && !include.contains([',', '*', '?', '[', '{']))
+                .then(|| {
+                    let root = self.editor.root()?;
+                    let rel = include.strip_prefix("./").unwrap_or(&include);
+                    let path = root.join(rel);
+                    crow_backend::fs::is_dir(&path).then_some(path)
+                })
+                .flatten()
+        });
         let d = &mut self.search_dialog;
         let scope = if open_only {
             SearchScope::Open
@@ -356,7 +436,7 @@ impl App {
         } else {
             SearchScope::Project
         };
-        let masked = dir.is_none() && !include.is_empty();
+        let masked = (dir.is_none() || g.directory.is_some()) && !include.is_empty();
         let before = d.query_of();
         let moved = d.scope != scope || (dir.is_some() && d.dir != dir);
         (d.case_sensitive, d.whole_word, d.regex) = (case, word, regex);
@@ -956,18 +1036,19 @@ impl App {
         let bar = row(card.y + INSET, BUTTON);
         let button = |right: f32| Rect::new(right - BUTTON, bar.y, BUTTON, BUTTON);
         // 叉的右边对齐在 `SIDE`，按钮的悬停底色伸进边距；右端从右往左：关闭、「在底部显示」、
-        // 「在编辑器中打开结果」、「复制全部匹配行」、范围。
+        // 「在编辑器中打开结果」、「复制全部匹配行」、「替换」、范围。
         let close = button(card.right() - SIDE + (BUTTON - CLOSE_MARK) / 2.0);
         let dock = button(close.x - BUTTON_GAP);
         let open_in_editor = button(dock.x - BUTTON_GAP);
         let copy_all = button(open_in_editor.x - BUTTON_GAP);
+        let replace = button(copy_all.x - BUTTON_GAP);
         let mut widths = search_scope_labels().map(|label| {
             (measure(label) + SEGMENT_PAD * 2.0)
                 .ceil()
                 .max(SEGMENT_MIN_W)
         });
         // 左边留出「停止搜索」的位置。
-        let max_inner = (copy_all.x - 8.0 - (card.x + SIDE) - 4.0 - 8.0 - BUTTON).max(0.0);
+        let max_inner = (replace.x - 8.0 - (card.x + SIDE) - 4.0 - 8.0 - BUTTON).max(0.0);
         let sum: f32 = widths.iter().sum();
         if sum > max_inner && sum > 0.0 {
             let scale = max_inner / sum;
@@ -975,7 +1056,7 @@ impl App {
         }
         let track_w = widths.iter().sum::<f32>() + 4.0;
         let track = Rect::new(
-            copy_all.x - 8.0 - track_w,
+            replace.x - 8.0 - track_w,
             bar.y + (bar.h - FIELD_H) / 2.0,
             track_w,
             FIELD_H,
@@ -1049,6 +1130,7 @@ impl App {
             dock,
             open_in_editor,
             copy_all,
+            replace,
             stop,
             track,
             scopes,
@@ -1124,6 +1206,9 @@ impl App {
         if parts.open_in_editor.contains(x, y) {
             return Some(DialogPart::OpenInEditor);
         }
+        if parts.replace.contains(x, y) {
+            return Some(DialogPart::Replace);
+        }
         if parts.copy_all.contains(x, y) {
             return Some(DialogPart::CopyAll);
         }
@@ -1179,6 +1264,7 @@ impl App {
         let rect = self.search_dialog_rect();
         match part {
             DialogPart::Dock => return self.dock_search_results(),
+            DialogPart::Replace => return self.replace_from_results(),
             DialogPart::CopyAll => return self.copy_all_docked_results(),
             DialogPart::OpenInEditor => {
                 if self.docked_has_results() {

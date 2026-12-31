@@ -263,6 +263,12 @@ impl App {
             }
         }
         self.git.kept.retain(|path, _| !evicted.contains(path));
+        if evicted
+            .iter()
+            .any(|root| self.git.commit.selected_repositories.contains(root))
+        {
+            self.git.commit.selected_repositories.clear();
+        }
         {
             let mut summaries = self
                 .git
@@ -593,18 +599,9 @@ impl App {
         }
         self.git.auto_fetch.cancel_cleanup();
         self.close_git_repository_overlays();
-        // 未完成的提交信息按位置保存，切换回来时恢复。多仓库时列表里的各个仓库共用一条提交信息、
-        // 各文件的勾选也仍然留着：在列表里点另一个仓库只换当前仓库，不换要提交的内容。
-        let carried = self
-            .commit_shows_others()
-            .then(|| self.git.commit.draft_text());
-        let carrying = carried.is_some() && self.git.root.is_some();
-        self.carry_checks_out();
-        if let Some(old) = self.git.root.clone().filter(|_| carried.is_none()) {
-            self.git.commit.keep_draft(old);
-        }
-        // 保存即将离开的仓库的状态，切换回来时可立即显示。
+        // 草稿和文件勾选归各自仓库，显示全部仓库也不扩大提交范围。
         if let Some(old) = self.git.root.clone() {
+            self.git.commit.keep_draft(old.clone());
             // 分支、标签和储藏随后清空，直接移走；工作树列表仍用于判断是否为同一仓库。
             let kept = location_picker::KeptRefs {
                 branches: std::mem::take(&mut self.git.branches),
@@ -612,6 +609,12 @@ impl App {
                 stashes: std::mem::take(&mut self.git.stashes),
                 worktrees: self.git.worktrees.clone(),
                 last: self.git.commit.last.clone(),
+                picks: (!self.git.commit.staging() && !self.git.commit.busy).then(|| {
+                    (
+                        self.git.commit.head.take(),
+                        std::mem::take(&mut self.git.commit.picks),
+                    )
+                }),
             };
             self.git.kept.insert(old, kept);
         }
@@ -624,10 +627,10 @@ impl App {
         }
         self.git.summaries_changed();
         // 仅更换仓库时 `git` 不变，无需重新查找，也无需重新检查已检查过的仓库配置。
-        let tool = root.as_ref().and(self.git.tool.get());
+        let tool = root.as_ref().map(|_| self.git.tool.clone());
         self.git.clear_for(root.as_deref());
         if let Some(tool) = tool {
-            self.git.tool.keep(tool);
+            self.git.tool = tool;
         }
         self.git.changes.forget();
         self.git.blame.clear();
@@ -637,21 +640,12 @@ impl App {
         self.git.branch.finished = None;
         self.reset_commit_view();
         self.git.root = root;
-        self.load_commit_directories();
-        self.restore_kept_refs();
-        // 换到的仓库的状态读到以后（下面已知的，或稍后刷新读到的），把它的勾选带回来。
-        self.git.commit.carry_in = carrying;
-        match carried {
-            Some(text) => self.git.commit.message.set_text(&text),
-            None => {
-                if let Some(root) = self.git.root.clone() {
-                    self.git.commit.restore_draft(&root);
-                }
-            }
-        }
-        if !carrying && let Some(root) = self.git.root.clone() {
+        if let Some(root) = self.git.root.clone() {
+            self.git.commit.restore_draft(&root);
             self.git.commit.restore_picks_for(&root);
         }
+        self.restore_kept_refs();
+        self.load_commit_directories();
         // 先显示上次读取的状态，后台读取完成后再更新，避免提交视图短暂显示「正在读取」。
         let known = self.git.root.as_ref().and_then(|root| {
             self.git
@@ -668,7 +662,6 @@ impl App {
             self.git.ignored_paths = status.ignored.iter().cloned().collect();
             self.git.status = Some(status);
             self.git.generation += 1;
-            self.carry_checks_in();
         }
         self.retarget_logs();
         // 不再位于仓库中时提交视图不可用，切换回文件树；焦点位于提交视图时同样移出，

@@ -121,7 +121,7 @@ fn repository_picker_has_no_footer_but_worktrees_keep_the_new_button() {
 }
 
 #[test]
-fn narrow_commit_card_prioritizes_push() {
+fn commit_action_depends_on_remote_and_branch_not_sidebar_width() {
     use crate::app::input::context_menu::{MenuCommand, MenuEntry};
     let mut app = blank_app(true);
     let path = PathBuf::from("main.rs");
@@ -139,20 +139,34 @@ fn narrow_commit_card_prioritizes_push() {
     app.set_commit_checked(&[path], true);
     app.git.commit.message.set_text("change");
     app.git.commit.labels.button = 80.0;
-    app.git.commit.labels.push = 70.0;
+    app.git.status.as_mut().unwrap().head = Some(crow_editor::git::Head::Branch("topic".into()));
     app.track_commit_bars();
-    app.layout.sidebar.w = 500.0;
-    assert!(app.commit_parts().push.is_some());
     assert!(!app.commit_pushes());
-    app.layout.sidebar.w = 190.0;
-    assert!(app.commit_parts().push.is_none());
-    assert!(app.commit_pushes());
-    assert!(matches!(
-        app.commit_button_menu().first(),
-        Some(MenuEntry::Item(MenuCommand::CommitRun, true))
-    ));
+    assert!(!app.commit_button_menu().iter().any(|e| matches!(
+        e,
+        MenuEntry::Item(
+            MenuCommand::CommitPush | MenuCommand::CommitReview | MenuCommand::CommitSync,
+            _
+        )
+    )));
+    app.git.remotes.push("origin".into());
+    for width in [190.0, 230.0, 300.0, 500.0] {
+        app.layout.sidebar.w = width;
+        let parts = app.commit_parts();
+        assert_eq!(parts.commit.right(), parts.commit_menu.x);
+        assert!(parts.commit_menu.right() <= parts.card.unwrap().right());
+        assert!(app.commit_pushes());
+        assert!(matches!(
+            app.commit_button_menu().first(),
+            Some(MenuEntry::Item(MenuCommand::CommitRun, true))
+        ));
+    }
+    app.config.git_confirm_push = Some(true);
     app.press_commit(CommitTarget::Commit);
     assert!(app.overlays.alert.is_some());
+    app.git.status.as_mut().unwrap().head = Some(crow_editor::git::Head::Detached("abc".into()));
+    assert!(!app.commit_pushes());
+    app.git.status.as_mut().unwrap().head = Some(crow_editor::git::Head::Branch("topic".into()));
     app.git.commit.amend = true;
     assert!(!app.commit_pushes());
 }

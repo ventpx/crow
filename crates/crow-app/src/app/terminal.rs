@@ -208,10 +208,11 @@ enum ResizeDivider {
 #[derive(Clone, Copy)]
 pub(in crate::app) struct KeyResize {
     divider: ResizeDivider,
-    pub clock: Clock,
-    pub from: f32,
-    pub to: f32,
-    pub current: f32,
+    column: bool,
+    direction: f32,
+    pub begin: Instant,
+    pub last: Instant,
+    remainder: f32,
 }
 
 /// 终端面板的状态。
@@ -325,21 +326,12 @@ pub(crate) struct TerminalPanel {
     pub pending_notice: Option<String>,
     /// 标签栏的动画和拖动。
     pub strip: strip::Strip,
-    /// 键盘调整分隔线的显示进度，布局与会话保存使用最终份额。
+    /// 按住方向键连续调整分隔线的状态。
     pub(in crate::app) key_resize: Option<KeyResize>,
     pub(crate) swap: Option<Box<swap::Preview>>,
 }
 
 impl TerminalPanel {
-    fn pane_resize(&self) -> Option<(usize, f32)> {
-        let motion = self.key_resize?;
-        let ResizeDivider::Pane(id, index) = motion.divider else {
-            return None;
-        };
-        self.tab()?.pane_index(id)?;
-        Some((index, motion.current))
-    }
-
     /// 正在看的标签。
     pub fn tab(&self) -> Option<&TermTab> {
         self.tabs.get(self.active)
@@ -762,36 +754,62 @@ impl App {
             && (self.terminal.all_tabs().flat_map(TermTab::panes)).any(|t| t.busy().is_some())
     }
 
-    /// 退出、关闭窗口、换目录或关闭目录（`request`）前，终端中仍有程序在运行时先确认
-    /// （`terminal.confirmClose`）。
-    ///
-    /// 已弹出确认框或正在确认时返回真。用户确认后，由 [`UserEvent::TerminalQuit`] 继续处理
-    /// 关闭请求 `request`；用户取消时不执行任何操作。
-    pub(super) fn confirm_terminal_quit(&mut self, request: CloseRequest) -> bool {
-        if self.closing.confirming.is_some() {
-            return true;
-        }
+    pub(in crate::app) fn terminal_tasks(&self, request: &CloseRequest) -> Vec<(u16, String)> {
         if self.config.terminal_confirm_close == Some(false) {
-            return false;
+            return Vec::new();
         }
-        let busy: Vec<&str> = (self.terminal.all_tabs().flat_map(TermTab::panes))
-            .filter(|tab| match &request {
-                CloseRequest::Tabs(_, ids) => self
+        self.terminal
+            .all_tabs()
+            .flat_map(TermTab::panes)
+            .filter(|tab| match request {
+                CloseRequest::Tabs(pane, ids) => self
                     .terminal
                     .group_of(tab.id)
                     .and_then(|at| self.terminal.editor_at(at))
-                    .is_some_and(|id| ids.contains(&id)),
+                    .is_some_and(|id| {
+                        ids.contains(&id) && !Self::tab_survives(&self.editor, *pane, id)
+                    }),
                 _ => true,
             })
-            .filter_map(|t| t.busy())
-            .collect();
-        let (name, count) = match &busy[..] {
+            .filter_map(|tab| Some((tab.id, tab.busy()?.to_owned())))
+            .collect()
+    }
+
+    pub(in crate::app) fn terminal_task_summary(tasks: &[(u16, String)]) -> String {
+        let mut names = tasks
+            .iter()
+            .take(4)
+            .map(|(_, name)| crate::app::lifecycle::alert::preview_line(name, 48))
+            .collect::<Vec<_>>();
+        if tasks.len() > names.len() {
+            names.push("…".into());
+        }
+        t!(
+            "terminal-ending-tasks",
+            count = tasks.len(),
+            names = names.join(" · ")
+        )
+    }
+
+    /// 没有文件需要询问时，单独确认终端。保留已明确放弃的文档版本。
+    pub(super) fn confirm_terminal_quit(
+        &mut self,
+        request: CloseRequest,
+        tasks: &[(u16, String)],
+        discarded: &[(crow_editor::DocumentId, u64)],
+    ) -> bool {
+        if self.closing.confirming.is_some() {
+            return true;
+        }
+        let count = tasks.len();
+        let name = match tasks {
             [] => return false,
-            &[one] => (Some(one), 1),
-            many => (None, many.len()),
+            [(_, name)] => Some(crate::app::lifecycle::alert::preview_line(name, 48)),
+            _ => None,
         };
-        let message = match (&request, name) {
-            (CloseRequest::Tabs(..), _) => t!("terminal-close-confirm", name = busy.join(", ")),
+        let message = match (&request, name.as_deref()) {
+            (CloseRequest::Tabs(..), Some(name)) => t!("terminal-close-confirm", name = name),
+            (CloseRequest::Tabs(..), None) => t!("terminal-close-tabs-confirm").to_owned(),
             (CloseRequest::Quit, Some(name)) => t!("terminal-quit-confirm-one", name = name),
             (CloseRequest::Quit, None) => t!("terminal-quit-confirm-many", count = count),
             (CloseRequest::Switch(_), Some(name)) => {
@@ -828,8 +846,14 @@ impl App {
         if self.window.handle.is_some() {
             // macOS 上关闭最后一个窗口时窗口只是隐藏，终端继续运行：先显示窗口，确认框才可见。
             self.show_window();
-            let shown = self.show_confirm(&message, detail, button, move |ok| {
-                Some(UserEvent::TerminalQuit(ok))
+            let detail = if count > 1 {
+                Self::terminal_task_summary(tasks)
+            } else {
+                detail.to_owned()
+            };
+            let discarded = discarded.to_vec();
+            let shown = self.show_confirm(&message, &detail, button, move |ok| {
+                Some(UserEvent::TerminalQuit(ok, discarded.clone()))
             });
             // 没有弹出时不记「正在确认」：否则退出、关窗口一直等一个不会来的回答。这次关闭
             // 不进行，与取消相同。
@@ -855,7 +879,21 @@ impl App {
 
     /// 新建一个终端标签。
     pub(super) fn new_terminal_tab(&mut self) {
-        self.new_terminal_tab_in(Vec::new());
+        if self.focus.in_terminal() {
+            self.new_terminal_here(None);
+        } else {
+            self.new_terminal_tab_in(Vec::new());
+        }
+    }
+
+    /// 面板的加号和右键菜单以所在的终端为准，即使点击前焦点仍在编辑器中。
+    pub(in crate::app) fn new_terminal_here(&mut self, shell: Option<String>) {
+        let cwd = self
+            .terminal
+            .tab()
+            .map(|tab| tab.cwd.clone())
+            .unwrap_or_default();
+        self.new_terminal_tab_with(cwd, shell);
     }
 
     /// 在 `cwd` 新建一个终端标签（空的是打开的目录）。
@@ -907,14 +945,55 @@ impl App {
 
     /// 关掉编号是 `keep` 的标签以外的各个标签；其中仍有程序在运行的同样先确认。
     pub(in crate::app) fn close_other_terminal_tabs(&mut self, keep: u16) {
-        let others: Vec<u16> = (self.terminal.tabs.iter())
-            .map(|tab| tab.id)
-            .filter(|&id| id != keep)
+        let panes: Vec<_> = self
+            .terminal
+            .tabs
+            .iter()
+            .filter(|tab| !tab.panes().any(|pane| pane.id == keep))
+            .flat_map(TermTab::panes)
+            .map(|tab| (tab.id, tab.busy().map(str::to_owned)))
             .collect();
-        for id in others {
-            if let Some(index) = self.terminal.index_of(id) {
-                self.close_terminal_tab(index);
-            }
+        self.ask_terminal_panes(panes, t!("terminal-close-others-confirm"));
+    }
+
+    fn ask_terminal_panes(&mut self, panes: Vec<(u16, Option<String>)>, message: &str) {
+        let tasks: Vec<_> = panes
+            .iter()
+            .filter_map(|(id, name)| Some((*id, name.clone()?)))
+            .collect();
+        if !tasks.is_empty()
+            && self.config.terminal_confirm_close != Some(false)
+            && self.window.handle.is_some()
+        {
+            self.show_confirm(
+                message,
+                &Self::terminal_task_summary(&tasks),
+                t!("common-close"),
+                move |ok| ok.then(|| UserEvent::TerminalCloseMany(panes.clone())),
+            );
+        } else {
+            self.close_terminal_panes(&panes);
+        }
+    }
+
+    pub(in crate::app) fn close_terminal_panes(&mut self, panes: &[(u16, Option<String>)]) {
+        // 只关闭列出的分屏。等待确认时任务有变化，整批停止。
+        if panes.iter().any(|(id, task)| {
+            self.terminal
+                .tabs
+                .iter()
+                .flat_map(TermTab::panes)
+                .find(|p| p.id == *id)
+                .is_none_or(|p| p.busy().is_some_and(|name| Some(name) != task.as_deref()))
+        }) {
+            self.notify(
+                crate::app::NoticeKind::Warning,
+                t!("terminal-tasks-changed"),
+            );
+            return;
+        }
+        for &(id, _) in panes {
+            self.confirmed_terminal_close(id, false);
         }
     }
 
@@ -939,8 +1018,14 @@ impl App {
         let Some(tab) = self.terminal.tabs.get(index) else {
             return;
         };
-        let busy = tab.panes().find_map(TermTab::busy).map(str::to_owned);
-        self.confirm_terminal_close(tab.id, busy, true);
+        if tab.pane_count() > 1 {
+            let panes = tab
+                .panes()
+                .map(|p| (p.id, p.busy().map(str::to_owned)))
+                .collect();
+            return self.ask_terminal_panes(panes, t!("terminal-close-tab-confirm"));
+        }
+        self.confirm_terminal_close(tab.id, tab.busy().map(str::to_owned), false);
     }
 
     /// 关掉当前标签里前台的那个终端（⌘W、终端里的菜单）；标签里只有它时标签也关掉。
@@ -959,7 +1044,10 @@ impl App {
         if let Some(busy) = busy
             && self.window.handle.is_some()
         {
-            let message = t!("terminal-close-confirm", name = busy);
+            let message = t!(
+                "terminal-close-confirm",
+                name = crate::app::lifecycle::alert::preview_line(&busy, 48)
+            );
             let detail = t!("terminal-close-confirm-detail");
             self.show_confirm(&message, detail, t!("common-close"), move |ok| {
                 ok.then_some(UserEvent::TerminalClose(id, whole))

@@ -61,7 +61,7 @@ impl App {
             let choice = self.config.smooth_caret_movement.unwrap_or_default();
             (crow_layout::smooth_caret_label(choice).to_owned(), false)
         } else if setting == Setting::OpenFolderInNewWindow {
-            let label = crow_layout::open_folder_label(self.config.open_folder_in_new_window);
+            let label = crow_layout::open_worktree_label(self.config.open_folder_location());
             (label.to_owned(), false)
         } else if setting == Setting::DropFolder {
             let choice = self.config.drop_folder.unwrap_or_default();

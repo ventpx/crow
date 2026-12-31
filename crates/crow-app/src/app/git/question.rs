@@ -569,13 +569,15 @@ impl App {
         root: Option<&Path>,
         what: &str,
         message: String,
+        fetch: Option<&Path>,
     ) {
         let branch = &self.git.branch;
         if branch.started == id && branch.declined.swap(false, Ordering::Relaxed) {
             self.flash(t!("git-op-canceled", what = what));
         } else {
             let action = self
-                .git_trust_action(root)
+                .git_trust_action(fetch.or(root))
+                .or_else(|| fetch.map(|repo| NoticeAction::GitFetch(repo.to_owned())))
                 .unwrap_or(NoticeAction::GitOutput);
             self.notify_with(NoticeKind::Error, message, action);
         }

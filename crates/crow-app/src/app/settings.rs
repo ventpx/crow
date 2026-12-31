@@ -370,6 +370,7 @@ impl App {
         self.finish_name_input();
 
         self.settings.open = true;
+        self.settings.listed.advanced = None;
         self.sync_settings_listed();
         self.settings.custom_commit_prompt = !matches!(self.read_commit_prompt(), Ok(None));
         self.settings.motion = if self.is_settings_window() {
@@ -660,6 +661,9 @@ impl App {
         {
             self.settings.selected = before;
         }
+        if !self.settings_searching() && self.settings.selected.advanced() {
+            self.settings_scroll_into_view();
+        }
         self.request_redraw();
     }
 
@@ -674,7 +678,7 @@ impl App {
 
     /// 从搜索框进入结果列表：键盘焦点回到浮层，选中第一条结果；没有结果时不处理。搜索框为空时
     /// 回到当前页。
-    pub(super) fn settings_enter_results(&mut self) {
+    pub(super) fn settings_enter_results(&mut self, activate: bool) {
         if !self.settings_searching() {
             {
                 self.settings_show_page(self.settings.selected.page());
@@ -682,7 +686,8 @@ impl App {
             self.settings.keyboard = true;
             return;
         }
-        let Some(&first) = self.settings_items().first() else {
+        let items = self.settings_items();
+        let Some(&first) = items.first() else {
             return;
         };
         self.settings.before_search = None;
@@ -690,6 +695,16 @@ impl App {
         self.settings.keyboard = true;
         self.set_focus(Focus::Settings);
         self.settings_scroll_into_view();
+        // 仅打开可取消的编辑或选择界面，不能因搜索唯一就直接切换或执行。
+        if activate
+            && items.len() == 1
+            && matches!(
+                first.control(),
+                SettingControl::Font | SettingControl::Choice | SettingControl::Command
+            )
+        {
+            self.settings_activate();
+        }
         self.request_redraw();
     }
 
@@ -852,6 +867,10 @@ impl App {
 
     /// 滚动设置页，使选中的设置项进入可见范围。
     pub(in crate::app) fn settings_scroll_into_view(&mut self) {
+        if !self.settings_searching() && self.settings.selected.advanced() {
+            self.settings.listed.advanced = Some(self.settings.selected.page());
+            self.settings.cache = None;
+        }
         let layout = self.settings_layout();
         let selected = self.settings.selected;
 

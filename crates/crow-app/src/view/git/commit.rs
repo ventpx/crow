@@ -1,6 +1,6 @@
 //! 侧栏的提交视图：标题行与工具按钮、Git 上下文（位置、分支和同步）、说明条（合并、变基暂停时）、
-//! 分组并按目录排成树的改动列表，以及底部的提交卡片（多行提交信息、「修改上次提交」、写明提交
-//! 范围的「提交 ⌄」拆分按钮）；没有更改时空状态下面是下一步，底部是还没推送的上一次提交。
+//! 分组并按目录排成树的改动列表，以及底部的提交卡片（多行提交信息和写明提交范围的「提交 ⌄」
+//! 拆分按钮）；没有更改时空状态下面是下一步，底部是还没推送的上一次提交。
 //!
 //! 每个文件占一行：勾选框、文件图标、文件名（平铺时其后以淡色显示所在目录）、右端着色的
 //! 状态字母及其左侧的文本增删行数（`+N −M`）；悬停时增删行数替换为操作按钮。分组标题行常态
@@ -62,13 +62,10 @@ const CONTEXT_PICK_TAIL: f32 = 18.0;
 const LOCATION_LEAD: (f32, f32) = (12.0, 24.0);
 /// 同步控件里提交数左边的留白（逻辑像素）。
 const SYNC_TEXT_LEFT: f32 = 8.0;
-/// 「修改上次提交」的勾选框中心离那一段左边的距离（逻辑像素）：边长 12 的勾选框左边留 1。
-const AMEND_CHECK: f32 = 7.0;
-/// 「修改上次提交」的文字离该区域左边的距离（逻辑像素）：勾选框右边再隔 8，与设置里勾选项中
-/// 勾选框与文字的间隔相同。
-const AMEND_TEXT: f32 = 21.0;
-/// 「修改上次提交」文字右边可点击的宽度（逻辑像素）。
-const AMEND_END: f32 = 6.0;
+/// 并入目标行的勾选框中心、文字起点和文字右侧的可点击留白（逻辑像素）。
+const INTO_CHECK: f32 = 7.0;
+const INTO_TEXT: f32 = 21.0;
+const INTO_END: f32 = 6.0;
 /// 数量徽标的高度（逻辑像素）：各处的徽标一样高，在所在行中上下居中。
 const COUNT_PILL: f32 = 14.0;
 
@@ -87,15 +84,12 @@ pub(in crate::view) fn draw_commit(app: &mut App, frame: &mut Frame<'_>) -> Opti
     let wrap = wrap_ui_area(app, frame, width, &mut field, focused);
     app.git.commit.message = field;
     app.set_commit_message_lines(wrap.lines());
-    // 底行的勾选框、按钮和「撤销」按文字宽度排：先量好，排版时就用上了。
+    // 提交和撤销按钮按文字宽度排。
     let size = app.fonts.ui_small;
-    // 始终测量普通提交文案，避免临界宽度下两种布局来回切换。
     let text = commit_button_text(app);
     app.set_commit_labels(CommitLabels {
-        amend: AMEND_TEXT + frame.measure(Font::ui(size), &amend_text(app)) + AMEND_END,
         button: frame.measure(Font::ui(size), &text),
         undo: frame.measure(Font::ui(size), t!("git-commit-undo")),
-        push: frame.measure(Font::ui(size), t!("git-commit-push-button")),
     });
     app.drop_outdated_commit_motion();
     let parts = app.commit_parts();
@@ -906,8 +900,7 @@ fn message_area(app: &App, rect: Rect) -> Rect {
     rect.inset(side, MESSAGE_PAD)
 }
 
-/// 绘制底部的提交卡片：提交信息（折好的行是 `wrap`），底行左边是「修改上次提交」，右边是「提交 ⌄」
-/// 拆分按钮。不显示卡片时什么也不画。
+/// 绘制底部的提交卡片：提交信息（折好的行是 `wrap`）和底行的「提交 ⌄」拆分按钮。
 ///
 /// 整张卡片就是提交信息的输入框：平时没有边框，铺一层比侧栏深一点的中性底色；有焦点时换成编辑区的底
 /// 色，外圈画强调色，和搜索框一样。
@@ -964,31 +957,31 @@ fn draw_card(
     app.git.commit.message = field;
     let clip = panel.intersect(card);
 
-    // 「修改上次提交」整段可点击。悬停时加深勾选框的边框和文字，不铺底色：勾选框与按钮左对齐，
-    // 底色的边缘会与它重合。
-    if let Some(amend) = parts.amend {
-        let hovered = app.pointer.hover == Hover::Commit(CommitTarget::Amend);
-        let cy = amend.y + amend.h / 2.0;
-        let state = (app.git.commit.amend || app.git.commit.into.is_some()).then_some(true);
+    // 修正或压缩到历史提交时，点击勾选框或目标文字取消并入。
+    let size = app.fonts.ui_small;
+    let into = if let (Some(mut row), Some(target)) = (parts.into, &app.git.commit.into) {
+        let commit = crate::app::git::log::short(&target.oid);
+        let label = match target.squash {
+            true => t!("git-commit-into-squash", commit = commit),
+            false => t!("git-commit-into-fixup", commit = commit),
+        };
+        let width = INTO_TEXT + frame.measure(Font::ui(size), &label) + INTO_END;
+        row.w = row.w.min(width);
+        let hovered = app.pointer.hover == Hover::Commit(CommitTarget::CancelInto);
         let border = p.text_dim.alpha(if hovered { 1.0 } else { 0.55 });
         let ink = if hovered { p.text } else { p.text_muted };
-        let check = (amend.x + AMEND_CHECK, cy);
-        controls::checkbox(frame, p, check, state, border, clip);
-        let x = amend.x + AMEND_TEXT;
-        ui_text_small(frame, app, x, amend, &amend_text(app), ink, clip);
-        hits.push((amend, CommitTarget::Amend));
-    }
-
-    // 「提交 ⌄」：强调色的拆分按钮，左边「✓ 提交」，右边一道细竖线隔开下拉箭头。无法提交（见
-    // `CommitState::blocker`）时按钮整体变淡且悬停不变色；变基暂停时无需勾选即可继续；正在提交时保
-    // 持强调色、不响应悬停。底行放得下时「提交并推送…」排在提交按钮旁边，放不下时推送在下拉菜单里。
-    let (main, menu) = (parts.commit, parts.commit_menu);
-    // 下拉箭头紧贴提交按钮时两者连成一个拆分按钮，否则各自成块。
-    let joined = parts.push.is_none() && (menu.x - main.right()).abs() < 0.5;
-    let whole = match joined {
-        true => Rect::new(main.x, main.y, menu.right() - main.x, main.h),
-        false => main,
+        let check = (row.x + INTO_CHECK, row.y + row.h / 2.0);
+        controls::checkbox(frame, p, check, Some(true), border, clip);
+        ui_text_small(frame, app, row.x + INTO_TEXT, row, &label, ink, clip);
+        hits.push((row, CommitTarget::CancelInto));
+        Some(row)
+    } else {
+        None
     };
+
+    // 主操作和下拉箭头共用一个拆分按钮。
+    let (main, menu) = (parts.commit, parts.commit_menu);
+    let whole = Rect::new(main.x, main.y, menu.right() - main.x, main.h);
     let busy = app.git.commit.busy;
     let ready = !busy
         && app
@@ -998,8 +991,6 @@ fn draw_card(
             .is_some_and(|s| app.commit_blocker(s).is_none());
     // 刚提交成功时提交信息已清空，按钮本应变淡；显示「已提交」期间仍使用强调色。
     let done = app.git.commit.committed.as_ref().filter(|_| !busy);
-    // 不能提交时铺一层很淡的强调色、字用淡强调色：仍看得出这是主按钮，旁边灰色的「提交并推送…」
-    // 是次要按钮。不把蓝底和白字一起调淡：浅色主题里那样的对比度不足。
     let (fill, ink, shade) = if ready || busy || done.is_some() {
         (
             p.accent_fill,
@@ -1017,53 +1008,40 @@ fn draw_card(
     }
     hits.push((main, CommitTarget::Commit));
     let menu_lit = hover(CommitTarget::CommitMenu) || open;
-    if let Some(push) = parts.push {
-        draw_push_button(app, frame, push, ready, panel.intersect(card));
-        hits.push((push, CommitTarget::CommitPush));
-    }
     if let Some(rect) = parts.generate {
         draw_generate_button(app, frame, rect, panel.intersect(card));
         hits.push((rect, CommitTarget::Generate));
     }
-    if !joined {
-        Button::new(menu, menu_lit)
-            .selected(open)
-            .tool(frame, p, panel.intersect(card));
-        let arrow = if menu_lit { p.text } else { p.text_muted };
-        icons::chevron(frame, center(menu), 6.0, Direction::Down, arrow, menu);
-    } else {
-        if menu_lit {
-            frame.rect_clipped(menu, RADIUS_ROW, shade, whole);
-        }
-        let divider = Rect::new(menu.x, menu.y + 6.0, 1.0, menu.h - 12.0);
-        frame.rect_clipped(divider, 0.0, ink.alpha(ink.a * 0.3), whole);
-        icons::chevron(frame, center(menu), 6.0, Direction::Down, ink, whole);
+    if menu_lit {
+        frame.rect_clipped(menu, RADIUS_ROW, shade, whole);
     }
-    hits.push((menu, CommitTarget::CommitMenu));
-    let size = app.fonts.ui_small;
-    let text = if app.commit_pushes() {
-        t!("git-commit-push-button").to_owned()
+    let divider = Rect::new(menu.x, menu.y + 6.0, 1.0, menu.h - 12.0);
+    frame.rect_clipped(divider, 0.0, ink.alpha(ink.a * 0.3), whole);
+    let arrow = if ready || busy || done.is_some() {
+        ink
     } else {
-        commit_button_text(app)
+        p.text
     };
+    icons::chevron(frame, center(menu), 6.0, Direction::Down, arrow, whole);
+    hits.push((menu, CommitTarget::CommitMenu));
+    let text = commit_button_text(app);
     let text_w = frame.measure(Font::ui(size), &text);
     let x = (main.x + (main.w - text_w) / 2.0).round();
     let clip = panel.intersect(main);
     ui_text_small(frame, app, x, main, &text, ink, clip);
 
-    // 首行的格式提示（过长、没有空行）：不阻止提交，用提示色靠右写在「修改上次提交」一行；
-    // 没有那一行时写在按钮和下拉箭头之间。放不下时不写。
+    // 首行的格式提示放在并入目标或拆分按钮右侧，放不下时不写。
     if let Some(hint) = app.commit_message_hint() {
-        let (left, row) = match parts.amend {
-            Some(amend) => (amend.right() + 8.0, amend),
-            None => (
-                parts.push.map_or(main.right(), |push| push.right()) + 8.0,
-                main,
-            ),
+        let (left, row) = match into {
+            Some(row) => (row.right() + 8.0, row),
+            None => (menu.right() + 8.0, main),
         };
-        let right = match parts.amend {
-            Some(_) => menu.right() - 4.0,
-            None => parts.generate.unwrap_or(menu).x - 8.0,
+        let right = if into.is_none()
+            && let Some(generate) = parts.generate
+        {
+            generate.x - 8.0
+        } else {
+            card.right() - (main.x - card.x)
         };
         let hint_w = frame.measure(Font::ui(size), &hint);
         if right - left >= hint_w {
@@ -1074,21 +1052,6 @@ fn draw_card(
     }
 
     caret
-}
-
-/// 画与提交按钮并排的「提交并推送…」：次要按钮，淡底色、正文色的字；`ready` 为假（这时无法
-/// 提交）时字变淡，悬停不变色。
-fn draw_push_button(app: &App, frame: &mut Frame<'_>, rect: Rect, ready: bool, clip: Rect) {
-    let p = &*app.palette;
-    frame.rect_clipped(rect, RADIUS_ROW, p.hover, clip);
-    if ready && app.pointer.hover == Hover::Commit(CommitTarget::CommitPush) {
-        frame.rect_clipped(rect, RADIUS_ROW, p.hover, clip);
-    }
-    let text = t!("git-commit-push-button");
-    let width = frame.measure(Font::ui(app.fonts.ui_small), text);
-    let x = (rect.x + (rect.w - width) / 2.0).round();
-    let ink = if ready { p.text } else { p.text_dim };
-    ui_text_small(frame, app, x, rect, text, ink, clip.intersect(rect));
 }
 
 /// 绘制「生成提交信息」：无底色的图标按钮，悬停时铺底色；生成期间图标换为转动的圆弧，按钮保持
@@ -1117,6 +1080,9 @@ fn draw_generate_button(app: &App, frame: &mut Frame<'_>, rect: Rect, clip: Rect
 /// 合并、变基暂停时按钮用于完成当前操作；刚提交成功时短暂显示新提交的提交号；平时写明提交几个
 /// 文件，分支写在上方的分支行里。
 fn commit_button_text(app: &App) -> String {
+    if app.commit_pushes() {
+        return t!("git-commit-push-button").to_owned();
+    }
     let busy = app.git.commit.busy;
     let done = app.git.commit.committed.as_ref().filter(|_| !busy);
     let operation = app.git.status.as_ref().and_then(|s| s.operation);
@@ -1141,20 +1107,6 @@ fn commit_button_text(app: &App) -> String {
         Some(CommitScope::Staged(count)) => t!("git-commit-button-files", count = count),
         Some(CommitScope::All(_)) => t!("git-commit-button-all").to_owned(),
         Some(CommitScope::Nothing) | None => text,
-    }
-}
-
-/// 提交信息上方那一行勾选项的文字：「修改上次提交」，修正、压缩到历史提交时写明到哪个提交。
-fn amend_text(app: &App) -> String {
-    match &app.git.commit.into {
-        Some(into) => {
-            let commit = crate::app::git::log::short(&into.oid);
-            match into.squash {
-                true => t!("git-commit-into-squash", commit = commit),
-                false => t!("git-commit-into-fixup", commit = commit),
-            }
-        }
-        None => t!("git-commit-amend").to_owned(),
     }
 }
 

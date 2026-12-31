@@ -59,10 +59,16 @@ impl App {
             || (self.commit_shows_others() && self.others_changed())
     }
 
-    /// 放不下两个按钮时，普通提交优先显示「提交并推送…」。
+    /// 主操作仅取决于仓库和提交状态，调整侧栏宽度不会改变点击结果。
     pub(crate) fn commit_pushes(&self) -> bool {
-        let parts = self.commit_parts();
-        parts.card.is_some() && parts.push.is_none() && self.commit_push_available()
+        !self.git.commit.busy
+            && self.git.commit.committed.is_none()
+            && !self.git.commit.amend
+            && self.git.commit.into.is_none()
+            && !self.git.remotes.is_empty()
+            && self.git.status.as_ref().is_some_and(|s| {
+                s.operation.is_none() && matches!(s.head, Some(crow_editor::git::Head::Branch(_)))
+            })
     }
 
     /// 提交卡片露出的比例：0 表示完全收在视图底部下面，1 表示完全露出；滑进、滑出途中跟着时钟。

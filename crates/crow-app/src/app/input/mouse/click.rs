@@ -203,7 +203,7 @@ impl App {
             Target::LspFix if button == MouseButton::Left => {
                 self.clear_lsp_tip_selection();
                 if let Some(card) = self.hits.lsp_diagnostic_card {
-                    self.open_lsp_quick_fix(card.doc, card.at);
+                    self.open_lsp_quick_fix(card);
                 }
                 return;
             }
@@ -927,7 +927,7 @@ impl App {
                     }
                     HeaderHit::Pane(i, at) => self.select_terminal_pane(i, at),
                     HeaderHit::ClosePane(i, at) => self.close_terminal_pane_at(i, at),
-                    HeaderHit::New => self.new_terminal_tab(),
+                    HeaderHit::New => self.new_terminal_here(None),
                     HeaderHit::ShellMenu => self.open_terminal_shell_menu(),
                     HeaderHit::Restart => self.request_terminal_restart(),
                     HeaderHit::Position if self.aux_tab_shown_in_group(self.terminal.group_at) => {

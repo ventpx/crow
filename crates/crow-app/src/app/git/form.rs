@@ -122,7 +122,7 @@ pub(crate) struct TransferForm {
     pub rows: usize,
     /// 推送的源；拉取时是 [`PushSource::Head`]。
     pub source: PushSource,
-    /// 多仓库「推送提交」对话框中的全部仓库列表（非空时使用统一的多仓库批量推送版式）。
+    /// 多选后待推送的仓库，不列出选区外的仓库。
     pub repos: Vec<PushRepoEntry>,
     /// 多仓库推送列表的滚动量（逻辑像素），使用时按内容的高度收紧。
     pub scroll: f32,
@@ -599,11 +599,14 @@ impl App {
                     .iter()
                     .map(TransferForm::repo_commit_lines)
                     .collect();
-                DialogLayout::multi_push(window, &commit_lines, form.scroll)
+                DialogLayout::check_list(window, &commit_lines, form.scroll, &[], 0)
             }
             Some(FormKind::Transfer(form)) => {
                 let options: &[DialogPart] = match form.direction {
-                    Direction::Push(_) if !matches!(form.source, PushSource::Commit(_)) => {
+                    Direction::Push(_)
+                        if self.config.git_confirm_push == Some(true)
+                            && !matches!(form.source, PushSource::Commit(_)) =>
+                    {
                         &[DialogPart::Copy, DialogPart::Track, DialogPart::NewWindow]
                     }
                     Direction::Push(_) => &[DialogPart::Copy, DialogPart::Track],
@@ -729,15 +732,9 @@ impl App {
     fn transfer_plan(&self, dialog: &FormDialog, form: &TransferForm) -> FormPlan {
         if form.is_multi_push() {
             let checked = form.checked_repo_count();
-            let lease_ok = !dialog.track
-                || form
-                    .repos
-                    .iter()
-                    .filter(|r| r.checked)
-                    .all(|r| r.commits.expected.is_some());
             return FormPlan {
                 confirm: t!("git-push-confirm-push-button"),
-                enabled: checked > 0 && lease_ok,
+                enabled: checked > 0,
                 problem: None,
                 problem_in: None,
                 base: String::new(),
@@ -913,16 +910,9 @@ impl App {
             && dialog.track
             && let FormKind::Transfer(form) = &dialog.kind
             && matches!(form.direction, Direction::Push(_))
+            && !form.is_multi_push()
         {
-            let (message, detail) = if form.is_multi_push() {
-                (
-                    t!(
-                        "git-force-push-multi-confirm",
-                        count = form.checked_repo_count()
-                    ),
-                    t!("git-force-push-multi-confirm-detail").to_owned(),
-                )
-            } else {
+            let (message, detail) = {
                 let message = t!(
                     "git-force-push-to-confirm",
                     remote = dialog.base.as_deref().unwrap_or(&form.remote),
@@ -1027,7 +1017,7 @@ impl App {
             FormKind::Transfer(form) if form.is_multi_push() => {
                 let checked: Vec<PushRepoEntry> =
                     form.repos.into_iter().filter(|repo| repo.checked).collect();
-                self.submit_push_repos(checked, dialog.copy, forced);
+                self.submit_push_repos(checked);
             }
             FormKind::Transfer(form) => {
                 let remote = dialog.base.clone().unwrap_or_else(|| form.remote.clone());

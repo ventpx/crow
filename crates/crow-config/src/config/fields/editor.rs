@@ -172,7 +172,30 @@ pub(super) const EDITOR: &[Field] = &[
         },
     },
     bool_field!("detectLanguageOnPaste", detect_language_on_paste),
-    bool_field!("openFolderInNewWindow", open_folder_in_new_window),
+    Field {
+        key: "openFolderInNewWindow",
+        hint: Hint::Bool,
+        read: |config, value, name, problems| {
+            config.open_folder_in_new_window = if value.as_str() == Some("ask") {
+                Some(WorktreeOpen::Ask)
+            } else {
+                read_bool(value, name, problems).map(|new| {
+                    if new {
+                        WorktreeOpen::NewWindow
+                    } else {
+                        WorktreeOpen::CurrentWindow
+                    }
+                })
+            };
+        },
+        write: |config| {
+            Some(match config.open_folder_in_new_window? {
+                WorktreeOpen::Ask => Json::String("ask".into()),
+                WorktreeOpen::NewWindow => Json::Bool(true),
+                WorktreeOpen::CurrentWindow => Json::Bool(false),
+            })
+        },
+    },
     bool_field!("openFilesInNewWindow", open_files_in_new_window),
     Field {
         key: "dropFolder",

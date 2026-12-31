@@ -75,7 +75,10 @@ impl App {
     fn on_key_settings_search(&mut self, event: &KeyEvent, base: &str, cmd: bool) {
         match &event.logical_key {
             Key::Named(NamedKey::ArrowDown | NamedKey::Enter | NamedKey::Tab) => {
-                self.settings_enter_results();
+                self.settings_enter_results(matches!(
+                    event.logical_key,
+                    Key::Named(NamedKey::Enter)
+                ));
             }
             Key::Named(NamedKey::Escape) if self.settings.search.text().is_empty() => {
                 self.escape_settings();

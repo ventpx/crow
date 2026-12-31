@@ -461,6 +461,12 @@ fn draw_summary(app: &App, frame: &mut Frame<'_>, parts: &PanelParts) {
     };
 
     // 文本与输入框里的文字对齐。
+    let text = match &g.directory {
+        Some(dir) if engine.error().is_none() => {
+            format!("{}  ·  {text}", crow_editor::display_name(dir))
+        }
+        _ => text,
+    };
     let x = row.x + PANEL_LEFT;
     let max = (parts.query.right() - x).max(0.0);
     let text = ellipsize(frame, &text, app.fonts.ui_small, max);
@@ -919,6 +925,15 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
             };
             Some((rect, tip))
         }
+        Hover::Commit(target @ CommitTarget::OtherRepository(_)) => {
+            let rect = app.hits.commit.iter().find(|(_, t)| *t == target)?.0;
+            let key = if cfg!(target_os = "macos") {
+                "⌘"
+            } else {
+                "Ctrl"
+            };
+            Some((rect, t!("git-tip-select-repositories", key = key)))
+        }
         Hover::Commit(target @ (CommitTarget::Dir(i) | CommitTarget::OtherDir(i))) => {
             let pinned = if matches!(target, CommitTarget::Dir(_)) {
                 let rows = app.commit_rows();
@@ -952,6 +967,7 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
                 return Some((parts.commit, reason));
             }
             let name = match (status.operation, &status.head) {
+                _ if let Some(targets) = app.cross_commit_targets() => targets,
                 (Some(Operation::Rebase), _) => t!("workspace-tip-continue-rebase").to_owned(),
                 (Some(op), _) => t!("workspace-tip-finish-operation", operation = op.label()),
                 (None, _) if app.git.commit.amend => t!("workspace-tip-amend").to_owned(),
@@ -1022,6 +1038,25 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
             };
             Some((rect, label.to_owned()))
         }
+        Hover::Commit(
+            target @ CommitTarget::OtherGroupFiles(_, crate::app::OtherGroup::Staged),
+        ) => {
+            let rect = app.hits.commit.iter().find(|(_, t)| *t == target)?.0;
+            Some((rect, t!("git-tip-include-staged").to_owned()))
+        }
+        Hover::Commit(
+            target @ (CommitTarget::PushSelected
+            | CommitTarget::FetchSelected
+            | CommitTarget::ClearRepositories),
+        ) => {
+            let rect = app.hits.commit.iter().find(|(_, t)| *t == target)?.0;
+            let label = match target {
+                CommitTarget::PushSelected => t!("menu-git-push-repositories"),
+                CommitTarget::FetchSelected => t!("menu-git-fetch-repositories"),
+                _ => t!("git-clear-repository-selection"),
+            };
+            Some((rect, label.to_owned()))
+        }
         // 同步控件上没有文字，要做的事写在这里。
         Hover::Commit(target @ CommitTarget::Sync) => {
             let rect = app.hits.commit.iter().find(|(_, t)| *t == target)?.0;
@@ -1032,12 +1067,10 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
             let target = app.git.push_target.as_deref().unwrap_or(upstream);
             let label = match (app.git.branch.running.as_deref(), app.git_sync_state()) {
                 (Some(task), _) => t!("workspace-status-branch-running", task = task),
-                (None, SyncState::Publish) => {
-                    match current.and_then(|b| app.publish_elsewhere(&b.name)) {
-                        Some(target) => t!("git-tip-publish-to", target = target),
-                        None => t!("git-tip-publish").to_owned(),
-                    }
-                }
+                (None, SyncState::Publish) => match app.git.push_target.as_deref() {
+                    Some(target) => t!("git-tip-publish-to", target = target),
+                    None => t!("git-tip-publish").to_owned(),
+                },
                 (None, SyncState::InSync) => t!("git-tip-in-sync", upstream = upstream),
                 (None, SyncState::Push(count)) => {
                     t!("git-tip-push", count = count, target = target)

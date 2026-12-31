@@ -56,8 +56,8 @@ impl App {
             let message = t!("terminal-paste-confirm", count = text.lines().count());
             if self.window.handle.is_some() {
                 // 没有弹出时不粘贴，并说明原因。
-                let detail = t!("terminal-paste-confirm-detail");
-                self.show_confirm(&message, detail, t!("cmd-paste"), move |ok| {
+                let detail = paste_preview(&text);
+                self.show_confirm(&message, &detail, t!("cmd-paste"), move |ok| {
                     ok.then(|| UserEvent::TerminalPaste(id, text.clone()))
                 });
                 return;
@@ -90,7 +90,7 @@ impl App {
                     tab.selection = None;
                 }
                 self.set_clipboard(text, false);
-                self.flash(crow_i18n::t!("terminal-selection-copied"));
+                self.routine_status(crow_i18n::t!("terminal-selection-copied"));
             }
             Ok(None) => {}
             Err(range) => {
@@ -207,6 +207,7 @@ impl App {
 
     /// 等松键才发送单独的 Shift+Tab，以免调整大小时触发终端程序的反向制表。
     pub(in crate::app) fn finish_terminal_resize(&mut self) {
+        self.terminal.key_resize = None;
         if let Some((id, bytes)) = self.input.terminal_resize.take()
             && !bytes.is_empty()
             && self.focus == Focus::Terminal
@@ -216,8 +217,21 @@ impl App {
         }
     }
 
+    pub(in crate::app) fn release_terminal_resize_key(&mut self, key: &Key) {
+        if matches!(key, Key::Named(NamedKey::Tab | NamedKey::Shift)) {
+            self.finish_terminal_resize();
+        } else if self
+            .input
+            .resize_arrow
+            .is_some_and(|arrow| *key == Key::Named(arrow))
+        {
+            self.terminal.key_resize = None;
+            self.input.resize_arrow = None;
+        }
+    }
+
     pub(in crate::app) fn terminal_resize_key(&mut self, key: &Key, repeat: bool) -> bool {
-        const STEP: f32 = 16.0;
+        const STEP: f32 = 1.0;
         if !repeat {
             self.input.resize_arrow = None;
         } else if self.input.terminal_resize.is_none()
@@ -269,6 +283,10 @@ impl App {
             && shift
             && self.terminal.tab().is_some_and(|tab| tab.id == *id)
         {
+            // 长按由绘制帧驱动，系统自动重复不再叠加位移。
+            if repeat {
+                return true;
+            }
             self.input.resize_arrow = Some(*arrow);
             bytes.clear();
             self.resize_terminal_by(column, delta);
@@ -510,4 +528,28 @@ fn shifted(c: char) -> char {
         .iter()
         .find(|&&(from, _)| from == c)
         .map_or(c, |&(_, to)| to)
+}
+
+fn paste_preview(text: &str) -> String {
+    use crate::app::lifecycle::alert::preview_line;
+    let mut lines = text.lines();
+    let mut detail = t!("terminal-paste-confirm-detail").to_owned();
+    detail.push('\n');
+    for line in lines.by_ref().take(4) {
+        detail.push('\n');
+        detail.push_str(&preview_line(line, 64));
+    }
+    if lines.next().is_some() {
+        detail.push_str("\n…");
+    }
+    detail
+}
+
+#[test]
+fn interaction_paste_preview_is_bounded_and_visible() {
+    let details = paste_preview("echo one\nnext\x1b[1m\u{202e}\nabc\n第四行\nhidden");
+    assert!(details.contains("echo one") && details.contains("第四行"));
+    assert!(!details.contains(['\x1b', '\u{202e}']) && !details.contains("hidden"));
+    assert!(details.ends_with('…'));
+    assert!(paste_preview(&"长".repeat(10000)).chars().count() < 300);
 }

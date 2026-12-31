@@ -131,3 +131,9 @@ terminal-split-group = { $count ->
    *[other] { $count } terminals
 }
 terminal-git-editor-new-only = Open terminals keep their previous git editor
+terminal-ending-tasks = This will end { $count } running tasks · { $names }
+terminal-close-others-confirm = Close other terminals?
+terminal-close-tab-confirm = Close this terminal tab?
+terminal-tasks-changed = Tasks changed. Check running terminals before closing again.
+terminal-python-skip = Always Skip This Environment
+terminal-close-tabs-confirm = Close the selected tabs?

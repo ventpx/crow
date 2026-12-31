@@ -314,6 +314,36 @@ fn draw_body(app: &mut App, frame: &mut Frame<'_>, layout: &SettingsLayout) -> O
         return None;
     }
 
+    if let Some(row) = layout.advanced {
+        let expanded = app.settings.listed.advanced == Some(layout.page);
+        let ink = if app.settings.hover == Some(SettingsPart::Advanced) {
+            p.accent
+        } else {
+            p.text_muted
+        };
+        let clip = row.intersect(body);
+        icons::chevron(
+            frame,
+            (row.x + 8.0, row.y + row.h / 2.0),
+            6.5,
+            if expanded {
+                Direction::Down
+            } else {
+                Direction::Right
+            },
+            ink,
+            clip,
+        );
+        ui_text(
+            frame,
+            app,
+            row.x + 22.0,
+            row,
+            t!("settings-group-advanced"),
+            ink,
+            clip,
+        );
+    }
     for (rect, title) in &layout.headings {
         ui_text_small(
             frame,
