@@ -8,6 +8,27 @@ use super::*;
 #[cfg(any(target_os = "macos", windows))]
 #[test]
 fn a_previewed_pdf_can_be_rewritten_by_other_programs() {
+    // Windows.Data.Pdf 的驱动卸载可能使整个测试进程在退出时崩溃。只让这个用例
+    // 在子进程中加载它，验证后走与应用相同的清理和退出路径。
+    #[cfg(windows)]
+    {
+        let module = module_path!().split_once("::").unwrap().1;
+        let name = format!("{module}::a_previewed_pdf_can_be_rewritten_by_other_programs");
+        let args = ["--exact", &name, "--no-capture"];
+        if !std::env::args().skip(1).eq(args) {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(args)
+                .output()
+                .unwrap();
+            // 过滤器没有匹配到测试时也会返回成功，必须确认执行到了最后一个断言。
+            assert!(
+                output.status.success()
+                    && String::from_utf8_lossy(&output.stdout).contains("PDF rewrite verified"),
+                "{output:?}"
+            );
+            return;
+        }
+    }
     let dir = sample_folder("pdf-rewrite");
     let path = dir.join("论文.pdf");
     std::fs::write(&path, sample_pdf(3)).unwrap();
@@ -26,5 +47,12 @@ fn a_previewed_pdf_can_be_rewritten_by_other_programs() {
         app.wait_for_pdf();
     }
     assert_eq!(count(&app), 5);
+    drop(app);
     let _ = std::fs::remove_dir_all(&dir);
+    #[cfg(windows)]
+    {
+        crow_preview::pdf::remove_temporary_files();
+        println!("PDF rewrite verified");
+        crate::exit_after_cleanup(0);
+    }
 }

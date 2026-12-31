@@ -240,6 +240,15 @@ jobs:
         # Headless runners can use Mesa lavapipe or D3D12 WARP for offscreen tests.
         run: cargo test --workspace --locked --no-fail-fast --features crow-gpu-platform/ci-software-adapter
 
+      # Cargo reports only the exit code when a driver faults during process shutdown.
+      - name: Identify Windows test crash modules
+        if: failure() && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error'; Id = 1000 } -ErrorAction SilentlyContinue |
+            Where-Object { $_.Properties[0].Value -like 'crow_app-*.exe' } |
+            ForEach-Object { Write-Host $_.Message }
+
       # The step above runs on the system's ConPTY; this one repeats the end-to-end tests on the
       # version the installers ship. The files are removed so the build cache never holds them.
       - name: Test the bundled console host
