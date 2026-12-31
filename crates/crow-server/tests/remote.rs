@@ -764,10 +764,13 @@ fn the_server_watches_a_folder_and_reports_changes() {
     stopper.stop();
     assert!(messages.all(|_| true));
     let gone = Instant::now() + Duration::from_secs(10);
+    // 只检查本次测试的目录，其他窗口也可能正在监视远端项目。
+    let watcher = format!(
+        "crow-server watch .*/crow-server-{}/watch$",
+        std::process::id()
+    );
     let left = || {
-        let found = Command::new("pgrep")
-            .args(["-f", "crow-server watch"])
-            .output();
+        let found = Command::new("pgrep").args(["-f", &watcher]).output();
         found.is_ok_and(|found| !found.stdout.is_empty())
     };
     while left() && Instant::now() < gone {

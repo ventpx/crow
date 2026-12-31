@@ -1090,7 +1090,7 @@ impl State {
         if !self.skipped_python.is_empty() {
             fields.push((
                 "skippedPython",
-                Json::Array(self.skipped_python.iter().map(|p| path(p)).collect()),
+                Json::Array(self.skipped_python.iter().map(&path).collect()),
             ));
         }
         if !self.trusted_repos.is_empty() {

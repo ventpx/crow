@@ -324,7 +324,7 @@ impl App {
         if !permanent
             && let [path] = paths.as_slice()
             && self.reversible_path(path, None)
-            && std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
+            && crow_backend::fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
         {
             return self.trash_with_undo(path.clone());
         }

@@ -101,7 +101,7 @@ const MENUS: [(CommandMenuKind, &[Option<Action>]); 5] = {
 const TAG_STRIDE: isize = 100;
 
 /// 建菜单时的状态：键位表、界面文字的版本和各模块的开关；与上次相同时不重建。
-type Built = (usize, Revision, [bool; 5]);
+type Built = (usize, Revision, [bool; 4]);
 
 /// 用于计算菜单项让出的按键的状态。
 type Released = (usize, Context, Option<Stroke>);

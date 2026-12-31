@@ -390,6 +390,7 @@ fn a_folder_on_a_connected_host_opens_as_the_workspace() {
     assert!(!app.reopen_remote(&dir));
 
     // 最近列表中的远端目录已被删除：移出最近列表，连接保留，从它的上级目录开始选择。
+    app.config.open_folder_in_new_window = Some(crow_config::WorktreeOpen::CurrentWindow);
     let old = dir.join("old");
     std::fs::create_dir(&old).unwrap();
     let old = crow_backend::virtual_path(&target, old.as_os_str().as_bytes());

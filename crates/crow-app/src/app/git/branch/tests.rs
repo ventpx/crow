@@ -12,9 +12,10 @@ impl App {
         let _ = self.git.branch.results.0.send(Done {
             id: 0,
             root: Some(root.into()),
+            untrusted: None,
             what,
             result: Ok((String::new(), Then::Nothing)),
-            pushed: Vec::new(),
+            pushes: Vec::new(),
         });
         self.poll_branch_ops();
     }

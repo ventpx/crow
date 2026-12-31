@@ -1,6 +1,7 @@
 //! 短时文件撤销。只在本机同一项目内生效，不在通知历史或磁盘上保留文件副本。
 use super::*;
 use crow_backend::fs::local_file_id;
+use crow_config::files::canonicalize;
 use crow_i18n::t;
 use std::fs;
 use std::io::{self, Read, Write};
@@ -57,7 +58,8 @@ impl FileUndo {
             if !meta.is_file() || meta.len > MAX_BYTES || meta.readonly {
                 return None;
             }
-            let file = fs::File::open(path).ok()?;
+            let handle = crow_backend::fs::open(path, 0).ok()?.into_handle();
+            let file = handle.local_file()?;
             let permissions = file.metadata().ok()?.permissions();
             let mut data = Vec::new();
             file.take(MAX_BYTES + 1).read_to_end(&mut data).ok()?;
@@ -126,14 +128,13 @@ impl App {
         if path == root || dest.is_some_and(|d| ws.folder_of(d) != Some(root)) {
             return false;
         }
-        let Ok(real) = root.canonicalize() else {
+        let Ok(real) = canonicalize(root) else {
             return false;
         };
         std::iter::once(path).chain(dest).all(|p| {
             p.strip_prefix(root).is_ok_and(|rel| {
                 !crow_backend::fs::touches_git(rel)
-                    && p.canonicalize()
-                        .is_ok_and(|actual| actual == real.join(rel))
+                    && canonicalize(p).is_ok_and(|actual| actual == real.join(rel))
             })
         })
     }
@@ -217,9 +218,7 @@ impl App {
         let Some(parent) = path.parent() else {
             return failed(self, &path);
         };
-        if !parent
-            .canonicalize()
-            .is_ok_and(|p| root.canonicalize().is_ok_and(|r| p.starts_with(r)))
+        if !canonicalize(parent).is_ok_and(|p| canonicalize(root).is_ok_and(|r| p.starts_with(r)))
             || self.file_work_pending()
             || self
                 .editor

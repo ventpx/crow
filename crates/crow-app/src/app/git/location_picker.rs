@@ -81,7 +81,7 @@ pub(super) struct KeptRefs {
     pub(super) stashes: Vec<Stash>,
     pub(super) worktrees: Vec<Worktree>,
     pub(super) last: Option<LastCommit>,
-    /// 仅切回这个仓库时恢复，HEAD 发生变化时由 head_is 清除失效的分块选择。
+    /// 仅切回这个仓库时恢复，HEAD 发生变化时由 `head_is` 清除失效的分块选择。
     pub(super) picks: Option<(Option<String>, super::commit::Checks)>,
 }
 

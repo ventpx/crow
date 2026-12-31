@@ -183,6 +183,7 @@ fn switching_folders_leaves_the_old_repos_work_behind() {
     app.git.branch.running = Some("拉取".into());
 
     let other = search_folder("git-switch-target");
+    app.config.open_folder_in_new_window = Some(crow_config::WorktreeOpen::CurrentWindow);
     app.open_path(&other);
     assert_ne!(app.git.root.as_deref(), Some(root.as_path()));
     assert!(app.git.branch.running.is_none());
