@@ -146,6 +146,27 @@ fn palette_shortcuts_outline_toggle_and_open_global_config() {
 }
 
 #[test]
+fn app_icon_picker_matches_keyboard_order_in_a_narrow_window() {
+    use crow_config::AppIcon;
+
+    let mut app = blank_app(true);
+    app.frame.renderer = Some(offscreen(&app, (720.0, 560.0), SCALE));
+    app.relayout();
+    app.show_setting(Setting::AppIcon);
+    app.settings.motion = None;
+    app.settings_step(false);
+    assert_eq!(app.app_icon(), AppIcon::BlueTeal);
+    shoot_if_asked(&mut app, "app-icon-picker-narrow");
+    for icon in AppIcon::ALL {
+        let part = SettingsPart::AppIcon(icon);
+        let (x, y) = settings_point(&app, part);
+        assert_eq!(app.settings_part_at(x, y), Some(part));
+    }
+    app.settings_step(true);
+    assert_eq!(app.app_icon(), AppIcon::default());
+}
+
+#[test]
 fn about_logo_has_rounded_corners_during_and_after_its_animation() {
     use crate::app::{animation::Clock, setup::LOGO_BUILD};
     for (theme, dark) in [("light", false), ("dark", true)] {
@@ -165,7 +186,7 @@ fn about_logo_has_rounded_corners_during_and_after_its_animation() {
                 image.pixels[(y * SCALE) as usize * image.width as usize + (x * SCALE) as usize]
             };
             let background = at(logo.x - 2.0, logo.y);
-            let inset = logo.w * 0.13;
+            let inset = logo.w * 0.12;
             for x in [logo.x + inset, logo.right() - inset] {
                 for y in [logo.y + inset, logo.bottom() - inset] {
                     assert_eq!(at(x, y), background, "{theme} {phase}");
@@ -174,7 +195,7 @@ fn about_logo_has_rounded_corners_during_and_after_its_animation() {
             let center = logo.x + logo.w / 2.0;
             assert_eq!(at(center, logo.y + 1.0), background, "{theme} {phase}");
             assert!(
-                near(at(center, logo.y + logo.h * 0.25), Color::hex(0x131313)),
+                near(at(center, logo.y + logo.h * 0.25), Color::hex(0x000000)),
                 "{theme} {phase}"
             );
         }

@@ -25,8 +25,8 @@ fn images(ico: &[u8]) -> Vec<(u8, &[u8])> {
 
 #[test]
 fn the_committed_icon_matches_the_svg() {
-    let text = std::fs::read_to_string(root().join("crates/crow-app/assets/icon.svg")).unwrap();
-    let picture = crow_preview::svg::Drawing::parse(&text, None, None).unwrap();
+    let large = load_svg("crates/crow-app/assets/icon.svg").unwrap();
+    let small = load_svg("crates/crow-app/assets/icon-small.svg").unwrap();
     let ico = committed_ico();
     let images = images(&ico);
     assert_eq!(images.len(), 4);
@@ -46,7 +46,7 @@ fn the_committed_icon_matches_the_svg() {
         for corner in [0, edge - 1, pixels.len() - edge, pixels.len() - 1] {
             assert_eq!(pixels[corner][3], 0, "{size}px corner {corner}");
         }
-        // The v5 tile is inset by 10%. Sample just inside its bounding box.
+        // The tile is inset by 10%. Sample just inside its bounding box.
         let inset = edge / 8;
         let far = edge - 1 - inset;
         for y in [inset, far] {
@@ -56,6 +56,7 @@ fn the_committed_icon_matches_the_svg() {
             assert_eq!(pixels[y * edge + edge / 2][3], 255, "{size}px tile edge");
         }
         // 浮点运算在不同的处理器上有细微差别，允许每个分量差一点。
+        let picture = if size <= 32 { &small } else { &large };
         let expected = picture.render(size, size).rgba;
         let same = decoded.len() == expected.len()
             && decoded
@@ -120,21 +121,21 @@ fn the_vector_preserves_the_approved_crow_silhouette() {
     let svg = std::fs::read_to_string(icon).unwrap();
     let picture = crow_preview::svg::Drawing::parse(&svg, None, None).unwrap();
     let reference =
-        std::fs::File::open(root().join("design/brand/crow-icon-concept-v5.png")).unwrap();
+        std::fs::File::open(root().join("design/brand/crow-icon-concept-v6.png")).unwrap();
     let mut png = png::Decoder::new(std::io::BufReader::new(reference))
         .read_info()
         .unwrap();
-    let mut rgb = vec![0; png.output_buffer_size().unwrap()];
-    let info = png.next_frame(&mut rgb).unwrap();
-    assert_eq!(info.color_type, png::ColorType::Rgb);
+    let mut rgba = vec![0; png.output_buffer_size().unwrap()];
+    let info = png.next_frame(&mut rgba).unwrap();
+    assert_eq!(info.color_type, png::ColorType::Rgba);
     let drawn = picture.render(info.width, info.height);
-    // The center half of the image contains both strokes and excludes the bright tile rim.
+    // The center half of the image contains both curves.
     let width = info.width as usize;
     let height = info.height as usize;
     let mark = width * (height / 4)..width * (height * 3 / 4);
     let mut white = 0;
     let mut mismatch = 0;
-    for (source, actual) in rgb.as_chunks::<3>().0[mark.clone()]
+    for (source, actual) in rgba.as_chunks::<4>().0[mark.clone()]
         .iter()
         .zip(&drawn.rgba.as_chunks::<4>().0[mark])
     {

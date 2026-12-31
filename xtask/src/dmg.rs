@@ -523,9 +523,6 @@ fn dmg_background(work: &Path, output: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// 应用图标的源文件，相对 workspace 根目录。
-const ICON_SOURCE: &str = "crates/crow-app/assets/icon.svg";
-
 /// macOS 26 及以上版本的分层应用图标（Icon Composer 打包格式），相对 workspace 根目录。
 const ICON_COMPOSER_SOURCE: &str = "crates/crow-app/assets/crow.icon";
 
@@ -558,7 +555,7 @@ const ICON_SIZES: [(u32, u32); 10] = [
     (512, 2),
 ];
 
-/// 把 `ICON_SOURCE` 渲染成各个尺寸的 PNG，用 `iconutil` 合成 `.icns` 写到 `output`。
+/// 把应用图标渲染成各个尺寸的 PNG，用 `iconutil` 合成 `.icns` 写到 `output`。
 ///
 /// 每个尺寸都从矢量图直接渲染，不从大图缩小，小尺寸的边缘更清晰。中间文件放在 `work` 下的
 /// `.iconset` 目录里，完成后删除。
@@ -567,10 +564,7 @@ const ICON_SIZES: [(u32, u32); 10] = [
 ///
 /// 读不到或解析不了 SVG、写文件失败、`iconutil` 失败时返回原因。
 fn app_icon(work: &Path, output: &Path) -> Result<(), String> {
-    let picture = load_svg(ICON_SOURCE)?;
-    write_icns(work, ICON_NAME, output, |pixels| {
-        picture.render(pixels, pixels)
-    })
+    write_icns(work, ICON_NAME, output, crate::icons::app_renderer()?)
 }
 
 /// 用 Xcode 的 `actool` 将 [`ICON_COMPOSER_SOURCE`] 编译成 `Assets.car` 写到 `output`，供 macOS
@@ -643,20 +637,12 @@ fn app_icon_assets(work: &Path, output: &Path) -> Result<bool, String> {
 ///
 /// 同 [`app_icon`]。
 fn project_icon(work: &Path, output: &Path) -> Result<(), String> {
-    let [large, small] = PROJECT_ICON_SOURCES.map(load_svg);
+    let [large, small] = PROJECT_ICON_SOURCES.map(crate::icons::load_svg);
     let (large, small) = (large?, small?);
     write_icns(work, PROJECT_ICON, output, |pixels| {
         let picture = if pixels <= 40 { &small } else { &large };
         picture.render(pixels, pixels)
     })
-}
-
-/// 读取并解析 workspace 根目录下的 SVG 文件 `path`。
-fn load_svg(path: &str) -> Result<crow_preview::svg::Drawing, String> {
-    let source = root().join(path);
-    let text = std::fs::read_to_string(&source)
-        .map_err(|e| format!("读不到 {}：{e}", source.display()))?;
-    crow_preview::svg::Drawing::parse(&text, None, None)
 }
 
 /// 用 `render` 按 [`ICON_SIZES`] 的各个像素尺寸画出图标，经 `iconutil` 合成 `.icns` 写到

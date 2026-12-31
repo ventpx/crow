@@ -4,31 +4,34 @@ use crow_config::AppIcon;
 
 use super::*;
 
-/// 款式 `icon` 的 SVG 源码。
-pub(crate) fn svg(icon: AppIcon) -> String {
-    let source = crate::app::setup::ICON;
-    let white = ("#FFFFFF", "#F0F4FA", "#C9D1DF");
+/// 小图标在不改变底板和留白的前提下加粗曲线中段。
+pub(crate) fn svg(icon: AppIcon, size: u32) -> String {
+    let source = if size <= 32 {
+        include_str!("../../../assets/icon-small.svg")
+    } else {
+        crate::app::setup::ICON
+    };
     let (tile, wing, crown) = match icon {
         AppIcon::GraphiteBlue => return source.to_owned(),
-        AppIcon::Blue => (("#459CFF", "#1346CB", "#377DE9"), "#FFFFFF", "#FFFFFF"),
-        AppIcon::GraphiteOrange => (("#393C44", "#121318", "#50535D"), "#FF993F", "#FFFFFF"),
-        AppIcon::WhiteOrange => (white, "#F47721", "#202431"),
-        AppIcon::WhiteBlueDot => (white, "#2365DC", "#202431"),
-        AppIcon::BlueTeal => (("#2167CD", "#0A236B", "#2963B6"), "#45F6D6", "#FFFFFF"),
-        AppIcon::WhiteBlue => (white, "#165AE3", "#165AE3"),
-        AppIcon::WhiteTeal => (white, "#008F7F", "#008F7F"),
+        AppIcon::Blue => (("#547CFF", "#2921A8", "#4551D5"), "#BEEAFF", "#FFFFFF"),
+        AppIcon::GraphiteOrange => (("#453637", "#160F17", "#594246"), "#FF8052", "#FFE2AC"),
+        AppIcon::WhiteOrange => (("#FFF3C9", "#FFB194", "#F4B392"), "#CF381A", "#602234"),
+        AppIcon::WhiteBlueDot => (("#FDE4ED", "#C6BDFF", "#CDB9F0"), "#5633AB", "#AC2966"),
+        AppIcon::BlueTeal => (("#113F54", "#100D32", "#245066"), "#47E5C0", "#C3B5FF"),
+        AppIcon::WhiteBlue => (("#FFFFFF", "#D7EDFF", "#C2D8F0"), "#1646BA", "#007CA6"),
+        AppIcon::WhiteTeal => (("#F1F6CF", "#AEDCCD", "#B2D2B3"), "#006A59", "#203C35"),
     };
     // 按图层覆盖样式，避免依赖默认图标的颜色和渐变色标。
     let (top, bottom, rim) = tile;
     source.replace(
         "</defs>",
         &format!(
-            r#"<linearGradient id="surface" x2="30%" y2="100%">
+            r#"<linearGradient id="surface" x2="55%" y2="100%">
       <stop stop-color="{top}"/>
       <stop offset="1" stop-color="{bottom}"/>
     </linearGradient>
     <style>
-      #tile {{ fill: url(#surface); stroke: {rim}; }}
+      #tile {{ fill: url(#surface); stroke: {rim}; stroke-width: 3; }}
       #wing {{ fill: {wing}; }}
       #crown {{ fill: {crown}; }}
     </style>
@@ -46,7 +49,7 @@ pub(in crate::app) fn render_svg(source: &str, size: u32) -> Vec<u8> {
 
 /// 返回款式 `icon` 渲染成边长 `size`（物理像素）的 RGBA 像素（不预乘）；渲染失败时为空。
 pub(crate) fn render(icon: AppIcon, size: u32) -> Vec<u8> {
-    render_svg(&svg(icon), size)
+    render_svg(&svg(icon, size), size)
 }
 
 /// `.ico` 文件中图像的边长（物理像素）。
@@ -95,29 +98,6 @@ fn ico_file(icon: AppIcon) -> Option<Vec<u8>> {
         .map(|(size, rgba)| (*size, rgba.as_slice()))
         .collect();
     encode_ico(&images)
-}
-
-/// macOS 的应用图标底板占画布的比例（824 / 1024），小于图标 SVG 中底板的比例（920 / 1024），与
-/// 安装包中的 `.icns` 一致。
-#[cfg(target_os = "macos")]
-const MACOS_TILE: f32 = 824.0 / 920.0;
-
-/// 返回款式 `icon` 在 macOS 程序坞中的图标：边长 `size` 的 RGBA 像素，图案缩小后居中，四周留出
-/// 系统图标的边距；渲染失败时为空。
-#[cfg(target_os = "macos")]
-fn dock_pixels(icon: AppIcon, size: u32) -> Vec<u8> {
-    let inner = (size as f32 * MACOS_TILE).round() as u32;
-    let art = render(icon, inner);
-    if art.len() != inner as usize * inner as usize * 4 {
-        return Vec::new();
-    }
-    let mut canvas = vec![0; size as usize * size as usize * 4];
-    let edge = ((size - inner) / 2) as usize;
-    for (y, row) in art.chunks_exact(inner as usize * 4).enumerate() {
-        let at = ((y + edge) * size as usize + edge) * 4;
-        canvas[at..at + row.len()].copy_from_slice(row);
-    }
-    canvas
 }
 
 impl App {
@@ -179,7 +159,7 @@ impl App {
         let icon = self.app_icon();
         let default = icon == AppIcon::default();
         #[cfg(target_os = "macos")]
-        crate::macos::set_dock_icon((!default).then(|| (dock_pixels(icon, 512), 512)));
+        crate::macos::set_dock_icon((!default).then(|| (render(icon, 512), 512)));
         #[cfg(windows)]
         if let Some(window) = &self.window.handle {
             use winit::platform::windows::{IconExtWindows, WindowExtWindows};
@@ -216,7 +196,7 @@ mod tests {
     use crate::app::setup::logo_frame;
 
     #[test]
-    fn icon_styles_have_distinct_tiles_and_bird_colors() {
+    fn icon_styles_have_distinct_tiles_and_curve_colors() {
         for size in [16, 32, 64] {
             let mut seen = std::collections::HashSet::new();
             for icon in AppIcon::ALL {
@@ -227,9 +207,9 @@ mod tests {
         }
         let orange = render(AppIcon::WhiteOrange, 128);
         let pixel = |x: usize, y: usize| &orange[(y * 128 + x) * 4..][..3];
-        assert!(pixel(64, 32).iter().all(|&c| c > 235));
-        assert_eq!(pixel(60, 68), [244, 119, 33]);
-        assert_eq!(pixel(88, 43), [32, 36, 49]);
+        assert!(pixel(64, 32)[0] > pixel(64, 32)[2]);
+        assert_eq!(pixel(58, 69), [207, 56, 26]);
+        assert_eq!(pixel(71, 57), [96, 34, 52]);
     }
 
     #[test]

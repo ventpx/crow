@@ -1,6 +1,6 @@
 //! 首次设置：第一次运行时开始页只显示语言、外观、主题和模块几项，点击「继续」后是快捷键一页
 //! （选用键位方案，或从本机的其他编辑器导入），点击「完成」后换回开始操作和最近目录。页面出现
-//! 之前播放一段启动动画：应用图标在窗口中央逐层出现（底板、翼部、头部），停留片刻后淡出，
+//! 之前播放一段启动动画：应用图标在窗口中央逐层出现（底板、下弧、上弧），停留片刻后淡出，
 //! 之后标题和各行逐个淡入。
 
 use std::time::Duration;
@@ -41,17 +41,17 @@ pub(in crate::app) const OUTRO: Duration = Duration::from_millis(380);
 /// 应用图标，与各平台安装包的图标同一份。
 pub(crate) const ICON: &str = include_str!("../../assets/icon.svg");
 
-/// SVG 中依次绘制的底板、翼部与头部。
+/// SVG 中依次绘制的底板、下弧与上弧。
 const LAYERS: [&str; 3] = [
     r#"<rect id="tile""#,
     r#"<path id="wing""#,
     r#"<path id="crown""#,
 ];
 
-/// 翼部从左到右显露时裁剪矩形右边缘的起止位置（SVG 用户单位）。
-const WING_SPAN: (f32, f32) = (175.0, 755.0);
+/// 下弧从左到右显露时裁剪矩形右边缘的起止位置，覆盖两种尺寸（SVG 用户单位）。
+const WING_SPAN: (f32, f32) = (290.0, 644.0);
 
-/// 头部显露前距离终点的距离（SVG 用户单位）。
+/// 上弧显露前距离终点的距离（SVG 用户单位）。
 const CROWN_DROP: f32 = 64.0;
 
 /// 「首次设置」中快捷键一页的状态。
@@ -206,13 +206,13 @@ pub(crate) fn splash(t: f32) -> Option<Splash> {
 
 /// 返回逐层出现进行到 `build`（0 到 1）时应用图标的 RGBA 像素，边长 `size`（物理像素）。
 ///
-/// 三层依次出现：底板淡入并从略小回弹到原大，翼部从左到右显露，头部从上方落下并回弹。`build`
+/// 三层依次出现：底板淡入并从略小回弹到原大，下弧从左到右显露，上弧从上方落下并回弹。`build`
 /// 为 1 时与应用图标相同。图标的源码中找不到三层的标记时始终返回完整的图标。
 pub(crate) fn logo_frame(icon: crow_config::AppIcon, size: u32, build: f32) -> Vec<u8> {
     if build <= 0.0 {
         return vec![0; 4 * size as usize * size as usize];
     }
-    let source = super::settings::app_icon::svg(icon);
+    let source = super::settings::app_icon::svg(icon, size);
     let posed = if build < 1.0 {
         posed(&source, build)
     } else {
@@ -314,12 +314,12 @@ mod tests {
                 .count()
         };
         let wing = logo_frame(crow_config::AppIcon::GraphiteBlue, size, 0.68);
-        assert!(white(&wing, 45..size as usize) > 100);
-        assert_eq!(white(&wing, 24..37), 0);
+        assert!(white(&wing, 46..size as usize) > white(&expected, 46..size as usize) / 2);
+        assert_eq!(white(&wing, 0..46), 0);
         assert!(
             white(
                 &logo_frame(crow_config::AppIcon::GraphiteBlue, size, 0.92),
-                24..37
+                0..46
             ) > 10
         );
     }

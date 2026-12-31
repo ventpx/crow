@@ -90,7 +90,7 @@ pub(super) fn draw_icon_grid(app: &mut App, frame: &mut Frame<'_>, row: &Setting
         // 图标四周有透明边，圆环贴着可见的底板画。
         let margin = thumb.w * ICON_MARGIN;
         let body = thumb.inset(margin, margin);
-        let radius = body.w * 222.0 / 920.0;
+        let radius = body.w * 112.0 / 816.0;
         draw_tile_ring(frame, &palette, body, radius, 3.0, selected, hovered, clip);
         frame.pixels(
             (thumb.x, thumb.y),

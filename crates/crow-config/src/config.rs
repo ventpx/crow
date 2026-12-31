@@ -1029,25 +1029,25 @@ pub struct VimMapping {
     pub to: String,
 }
 
-/// 应用图标的款式（`appIcon`）：底板的颜色，以及右上角的点或最后一笔的点缀色。
+/// 应用图标的款式（`appIcon`）。枚举和配置键沿用旧名以保留用户的选择。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AppIcon {
-    /// 蔚蓝底，白色的点。
+    /// 群青。
     Blue,
-    /// 石墨底，橙色的点。
+    /// 余烬。
     GraphiteOrange,
-    /// 纯白底，橙色的点。
+    /// 杏霞。
     WhiteOrange,
-    /// 纯白底，蓝色的点。
+    /// 暮樱。
     WhiteBlueDot,
-    /// 蔚蓝底，最后一笔为青绿色。
+    /// 极光。
     BlueTeal,
-    /// 石墨底，最后一笔为蓝色。安装包里的默认图标。
+    /// 墨白，安装包中的默认图标。
     #[default]
     GraphiteBlue,
-    /// 纯白底，最后一笔为蓝色。
+    /// 冰川。
     WhiteBlue,
-    /// 纯白底，最后一笔为青绿色。
+    /// 竹影。
     WhiteTeal,
 }
 

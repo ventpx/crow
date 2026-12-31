@@ -566,8 +566,8 @@ pub fn theme_thumb(tile: Rect) -> Rect {
 
 /// 应用图标缩略图的边长（逻辑像素），含图标四周的透明边。
 const ICON_THUMB: f32 = 60.0;
-/// 应用图标 SVG 中底板四周的透明边占边长的比例（52 / 1024）。
-pub const ICON_MARGIN: f32 = 52.0 / 1024.0;
+/// 应用图标 SVG 中底板四周的透明边占边长的比例。
+pub const ICON_MARGIN: f32 = 104.0 / 1024.0;
 /// 应用图标下面一行名称的高度（逻辑像素，含与图标之间的空）。
 const ICON_NAME_H: f32 = 22.0;
 /// 应用图标两排之间的间距（逻辑像素）。

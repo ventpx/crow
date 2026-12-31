@@ -286,7 +286,7 @@ fn letters_svg(text: &str, color: &str, stroke_w: f32) -> String {
     out
 }
 
-/// 与应用图标共用翼部和头部的轮廓，去掉底板，在浅色纸面上用深色绘制。
+/// 与应用图标共用两笔曲线，去掉底板，在浅色纸面上用深色绘制。
 fn crow_mark(svg: &mut String, x: f32, y: f32, scale: f32) {
     let icon = include_str!("../../crates/crow-app/assets/icon.svg");
     let _ = writeln!(
@@ -345,7 +345,7 @@ fn large_svg(spec: &Spec) -> String {
     );
 
     match spec.emblem {
-        Emblem::Plain => crow_mark(&mut s, 128.0, 134.0, 0.15),
+        Emblem::Plain => crow_mark(&mut s, 128.0, 134.0, 0.24),
         Emblem::Letters(text) => {
             let inner = letters_svg(text, spec.color, 3.0);
             let _ = writeln!(
@@ -354,7 +354,7 @@ fn large_svg(spec: &Spec) -> String {
             );
             s.push_str(r##"  <line x1="78" y1="184" x2="178" y2="184" stroke="#E5E9F0" stroke-width="1.5" stroke-linecap="round"/>"##);
             s.push('\n');
-            crow_mark(&mut s, 128.0, 212.0, 0.075);
+            crow_mark(&mut s, 128.0, 212.0, 0.12);
         }
         Emblem::Symbol(path, width) => {
             let _ = writeln!(
@@ -364,7 +364,7 @@ fn large_svg(spec: &Spec) -> String {
             );
             s.push_str(r##"  <line x1="78" y1="184" x2="178" y2="184" stroke="#E5E9F0" stroke-width="1.5" stroke-linecap="round"/>"##);
             s.push('\n');
-            crow_mark(&mut s, 128.0, 212.0, 0.075);
+            crow_mark(&mut s, 128.0, 212.0, 0.12);
         }
     }
 
@@ -398,7 +398,7 @@ fn small_svg(spec: &Spec) -> String {
 "##,
     );
     match spec.emblem {
-        Emblem::Plain => crow_mark(&mut s, 15.8, 17.2, 0.022),
+        Emblem::Plain => crow_mark(&mut s, 15.8, 17.2, 0.035),
         Emblem::Letters(text) => {
             let inner = letters_svg(text, spec.color, 3.6);
             let _ = writeln!(

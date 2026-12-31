@@ -1,8 +1,26 @@
-//! 各平台安装包的 PNG、ICO 图标，均从应用内同一份 SVG 渲染。
+//! 各平台安装包的图标，与应用共用标准和小尺寸 SVG。
 
 use std::path::Path;
 
 use crate::root;
+
+/// 读取并解析 workspace 根目录下的 SVG 文件 `path`。
+pub(super) fn load_svg(path: &str) -> Result<crow_preview::svg::Drawing, String> {
+    let source = root().join(path);
+    let text = std::fs::read_to_string(&source)
+        .map_err(|e| format!("读不到 {}：{e}", source.display()))?;
+    crow_preview::svg::Drawing::parse(&text, None, None)
+}
+
+/// 两种尺寸只各解析一次。与应用内一致，32 像素及以下使用加粗的曲线。
+pub(super) fn app_renderer() -> Result<impl Fn(u32) -> crow_preview::image::Pixels, String> {
+    let large = load_svg("crates/crow-app/assets/icon.svg")?;
+    let small = load_svg("crates/crow-app/assets/icon-small.svg")?;
+    Ok(move |size| {
+        let picture = if size <= 32 { &small } else { &large };
+        picture.render(size, size)
+    })
+}
 
 /// 在 `out` 中生成 `crow.png`（256 像素）和含四种尺寸的 `crow.ico`。
 ///
@@ -14,13 +32,11 @@ use crate::root;
 /// 读取、解析 SVG 或写入图标失败时返回原因。
 pub fn write(out: &Path) -> Result<(), String> {
     let io = |e: std::io::Error| e.to_string();
-    let text =
-        std::fs::read_to_string(root().join("crates/crow-app/assets/icon.svg")).map_err(io)?;
-    let picture = crow_preview::svg::Drawing::parse(&text, None, None)?;
+    let render = app_renderer()?;
     std::fs::create_dir_all(out).map_err(io)?;
     let mut images = Vec::new();
     for size in [16u32, 32, 48, 256] {
-        let pixels = picture.render(size, size);
+        let pixels = render(size);
         let mut bytes = Vec::new();
         {
             let mut encoder = png::Encoder::new(&mut bytes, size, size);
